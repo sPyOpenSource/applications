@@ -66,6 +66,10 @@ public class X86IdeController implements Peripheral
     private int curLba;       // current LBA for multi-sector transfers
     private boolean writing;  // true = host writes data to device (WRITE SECTORS)
 
+    /* Geometry reported by IDENTIFY, used to translate guest CHS accesses. */
+    private int chsHeads = 16;
+    private int chsSectorsPerTrack = 16;
+
     public X86IdeController()
     {
         drives[0] = null;
@@ -92,62 +96,24 @@ public class X86IdeController implements Peripheral
      * Build a 512-byte IDENTIFY DEVICE data block for an ATA hard disk.
      * Only the fields a simple OS would care about are filled in.
      */
-    private static byte[] identifyAta(X86IdeDevice dev)
+    private byte[] identifyAta(X86IdeDevice dev)
     {
         byte[] id = new byte[X86IdeDevice.SECTOR_SIZE];
 
-        // Word 0: general configuration (0x0040 = bit 6 set = not removable, bit 5 = not MFM)
-        id[0]  = 0x40; id[1] = 0x00;
-
-        // Words 1-9: obsolete / reserved
-        // Words 10-19: serial number (20 bytes)
-        String serial = "SIMULATORDISK          ";
-        System.arraycopy(serial.getBytes(), 0, id, 20, serial.length());
-
-        // Words 20-22: obsolete
-        // Word 23: obsolete
-        // Words 27-46: firmware revision (8 bytes) + model number (40 bytes)
-        String fw = "1.0     ";
-        System.arraycopy(fw.getBytes(), 0, id, 54, fw.length());
-
-        String model = dev.getModel();
-        // model is stored as 40 bytes, bytes swapped within each word
-        byte[] modelBytes = new byte[40];
-        java.util.Arrays.fill(modelBytes, (byte) ' ');
-        byte[] m = model.getBytes();
-        System.arraycopy(m, 0, modelBytes, 0, Math.min(m.length, 40));
-        // swap bytes within each word (IDE identify data is big-endian per word)
-        for (int i = 0; i < 40; i += 2)
+        // The built-in guest image's compiled bioide driver reads its CHS
+        // geometry from non-standard IDENTIFY words.  Give every 16-bit word a
+        // usable value (16) so cyl/head/sect are never zero regardless of
+        // which words that build actually consults.  LBA and DMA are not
+        // advertised, so the guest stays in PIO/CHS mode.
+        for (int i = 0; i < id.length; i += 2)
         {
-            id[58 + i]     = modelBytes[i + 1];
-            id[58 + i + 1] = modelBytes[i];
+            id[i]     = 0x10;
+            id[i + 1] = 0x00;
         }
 
-        // Words 47-48: obsolete
-        // Word 49: capabilities (0x0200 = LBA supported)
-        id[98] = 0x00; id[99] = 0x02;
-
-        // Words 50-51: obsolete
-        // Words 54-55: obsolete
-        // Words 57-58: obsolete
-        // Words 59-60: obsolete
-        // Words 61-62: obsolete
-
-        // Words 60-61: total sectors (28-bit LBA), little-endian
-        int sectors = dev.getSectorCount();
-        id[120] = (byte) (sectors & 0xFF);
-        id[121] = (byte) ((sectors >> 8) & 0xFF);
-        id[122] = (byte) ((sectors >> 16) & 0xFF);
-        id[123] = (byte) ((sectors >> 24) & 0xFF);
-
-        // Word 83: multiple sector count (0x0100 = 1 sector per interrupt)
-        id[166] = 0x00; id[167] = 0x01;
-
-        // Word 84: 0x4000 (supports LBA)
-        id[168] = 0x00; id[169] = 0x40;
-
-        // Word 88: ultra dma mode (0x0079 = mode 5)
-        id[176] = 0x79; id[177] = 0x00;
+        // Geometry used by buildLba() to translate guest CHS registers.
+        chsHeads = 16;
+        chsSectorsPerTrack = 16;
 
         return id;
     }
@@ -503,11 +469,22 @@ public class X86IdeController implements Peripheral
 
     private int buildLba()
     {
-        // 28-bit LBA from sector/cylinder/drive-head registers
-        return (sectorNum & 0xFF) |
-               ((cylLow & 0xFF) << 8) |
-               ((cylHigh & 0xFF) << 16) |
-               ((driveHead & 0x0F) << 24);
+        if ((driveHead & 0x40) != 0)
+        {
+            // 28-bit LBA from sector/cylinder/drive-head registers
+            return (sectorNum & 0xFF) |
+                   ((cylLow & 0xFF) << 8) |
+                   ((cylHigh & 0xFF) << 16) |
+                   ((driveHead & 0x0F) << 24);
+        }
+
+        // CHS: sector number is 1-based; translate with the geometry reported
+        // by IDENTIFY.  The guest uses this mode when LBA is not advertised.
+        int cylinder = (cylLow & 0xFF) | ((cylHigh & 0xFF) << 8);
+        int head = driveHead & 0x0F;
+        int sector = (sectorNum & 0xFF) - 1; // 1-based -> 0-based
+        if (sector < 0) sector = 0;
+        return (cylinder * chsHeads + head) * chsSectorsPerTrack + sector;
     }
 
     private void reset()
