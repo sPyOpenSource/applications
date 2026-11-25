@@ -1246,7 +1246,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		};
 		importMenu.add(importDisk);
 
-		AbstractAction importFloppy = new AbstractAction("Floppy Disk Image...")
+		AbstractAction importFloppy = new AbstractAction("Floppy Image...")
 		{
 			@Override
 			public void actionPerformed(ActionEvent e)
