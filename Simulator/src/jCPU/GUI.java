@@ -5,6 +5,7 @@ package jCPU;
 
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.datatransfer.StringSelection;
 import java.io.*;
 
 import javax.swing.*;
@@ -23,7 +24,6 @@ import jCPU.x86.X86IdeDevice;
 
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.awt.datatransfer.StringSelection;
 import java.util.Enumeration;
 import java.util.Iterator;
 import java.util.jar.JarEntry;
