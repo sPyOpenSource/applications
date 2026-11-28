@@ -110,7 +110,6 @@ public final class AI
         try {
             //POST post = new POST(Init.naming);
             //post.test();
-            //test.net.WebServer.main(new String[]{"-fs", "FS", "-threads"});
             /*if(InitialNaming.getInitialNaming() == null){
                 Init.init();
                 InitialNaming.naming = Init.naming;
