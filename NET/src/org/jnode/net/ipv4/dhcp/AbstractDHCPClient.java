@@ -29,7 +29,6 @@ import jx.net.IPv4Address;
 import jx.net.NetInit;
 import jx.net.protocol.bootp.BOOTP;
 import jx.net.protocol.bootp.BOOTPFormat;
-import jx.zero.Debug;
 import jx.zero.Memory;
 
 /**
@@ -111,7 +110,7 @@ public class AbstractDHCPClient extends BOOTP {
                 msg.setOption(DHCPMessage.REQUESTED_IP_ADDRESS_OPTION, requestedIP);
                 msg.setOption(DHCPMessage.SERVER_IDENTIFIER_OPTION, serverID);
                 DatagramPacket packet1 = msg.toDatagramPacket();
-                packet1.setAddress(IPv4Address.getBroadcastAddress());
+                packet1.setAddress(IPv4Address.BROADCAST_ADDRESS);
                 packet1.setPort(SERVER_PORT);
                 socket.send(packet1);
                 return address;

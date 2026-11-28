@@ -261,7 +261,6 @@ public class NetInit implements jx.net.NetInit, Service {
             if (nics != null && nics.length != 0) break;
         }
 	NetworkDevice nic = nics[0];
-	//nic.open(null);
 
 	nic.setReceiveMode(NetworkDevice.RECEIVE_MODE_INDIVIDUAL);
 
