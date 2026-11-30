@@ -1,5 +1,7 @@
 package test.net;
 
+import static AI.AIZeroLogic.base64Encode;
+import static AI.AIZeroLogic.sha1Hash;
 import jx.zero.*;
 import jx.zero.debug.*;
 
@@ -121,138 +123,6 @@ public class TCPWebWorker {
         // Close connection after handshake - WebSocket upgrade is complete
         // (full echo loop would require fixing pre-existing TCP checksum issues)
         if (debug) Debug.out.println("WebSocket: closing connection after handshake");
-    }
-
-    // ========== Inlined SHA-1 (RFC 3174) ==========
-    private static int leftRotate(int value, int bits) {
-        return (value << bits) | (value >>> (32 - bits));
-    }
-
-    private static byte[] sha1Hash(String message) {
-        byte[] msgBytes = message.getBytes();
-        int msgLen = msgBytes.length;
-        int bitLen = msgLen * 8;
-
-        int paddedLength = msgLen + 1 + 8;
-        while (paddedLength % 64 != 0) {
-            paddedLength++;
-        }
-
-        byte[] buffer = new byte[paddedLength];
-        System.arraycopy(msgBytes, 0, buffer, 0, msgLen);
-        buffer[msgLen] = (byte) 0x80;
-
-        buffer[paddedLength - 8] = 0;
-        buffer[paddedLength - 7] = 0;
-        buffer[paddedLength - 6] = 0;
-        buffer[paddedLength - 5] = 0;
-        buffer[paddedLength - 4] = (byte) (bitLen >>> 24);
-        buffer[paddedLength - 3] = (byte) (bitLen >>> 16);
-        buffer[paddedLength - 2] = (byte) (bitLen >>> 8);
-        buffer[paddedLength - 1] = (byte) bitLen;
-
-        int h0 = 0x67452301;
-        int h1 = 0xEFCDAB89;
-        int h2 = 0x98BADCFE;
-        int h3 = 0x10325476;
-        int h4 = 0xC3D2E1F0;
-
-        int[] w = new int[80];
-        for (int chunkOffset = 0; chunkOffset < paddedLength; chunkOffset += 64) {
-            for (int i = 0; i < 16; i++) {
-                int base = chunkOffset + (i * 4);
-                w[i] = ((buffer[base]     & 0xFF) << 24) |
-                       ((buffer[base + 1] & 0xFF) << 16) |
-                       ((buffer[base + 2] & 0xFF) << 8)  |
-                       (buffer[base + 3]  & 0xFF);
-            }
-
-            for (int i = 16; i < 80; i++) {
-                w[i] = leftRotate(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-            }
-
-            int a = h0, b = h1, c = h2, d = h3, e = h4;
-
-            for (int i = 0; i < 80; i++) {
-                int f, k;
-                if (i < 20) {
-                    f = (b & c) | (~b & d);
-                    k = 0x5A827999;
-                } else if (i < 40) {
-                    f = b ^ c ^ d;
-                    k = 0x6ED9EBA1;
-                } else if (i < 60) {
-                    f = (b & c) | (b & d) | (c & d);
-                    k = 0x8F1BBCDC;
-                } else {
-                    f = b ^ c ^ d;
-                    k = 0xCA62C1D6;
-                }
-                int temp = leftRotate(a, 5) + f + e + k + w[i];
-                e = d;
-                d = c;
-                c = leftRotate(b, 30);
-                b = a;
-                a = temp;
-            }
-
-            h0 += a;
-            h1 += b;
-            h2 += c;
-            h3 += d;
-            h4 += e;
-        }
-
-        byte[] result = {
-            (byte)(h0 >> 24), (byte)(h0 >> 16), (byte)(h0 >> 8), (byte) h0,
-            (byte)(h1 >> 24), (byte)(h1 >> 16), (byte)(h1 >> 8), (byte) h1,
-            (byte)(h2 >> 24), (byte)(h2 >> 16), (byte)(h2 >> 8), (byte) h2,
-            (byte)(h3 >> 24), (byte)(h3 >> 16), (byte)(h3 >> 8), (byte) h3,
-            (byte)(h4 >> 24), (byte)(h4 >> 16), (byte)(h4 >> 8), (byte) h4
-        };
-        return result;
-    }
-
-    // ========== Inlined Base64 (RFC 4648) ==========
-    private static final char[] BASE64_ALPHABET =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toCharArray();
-
-    private static String base64Encode(byte[] data) {
-        if (data == null || data.length == 0) {
-            return "";
-        }
-
-        StringBuilder result = new StringBuilder(((data.length + 2) / 3) * 4);
-        int i = 0;
-
-        while (i < data.length - 2) {
-            int b1 = data[i++] & 0xFF;
-            int b2 = data[i++] & 0xFF;
-            int b3 = data[i++] & 0xFF;
-            int combined = (b1 << 16) | (b2 << 8) | b3;
-            result.append(BASE64_ALPHABET[(combined >> 18) & 0x3F]);
-            result.append(BASE64_ALPHABET[(combined >> 12) & 0x3F]);
-            result.append(BASE64_ALPHABET[(combined >> 6) & 0x3F]);
-            result.append(BASE64_ALPHABET[combined & 0x3F]);
-        }
-
-        int remaining = data.length - i;
-        if (remaining == 1) {
-            int b1 = data[i] & 0xFF;
-            result.append(BASE64_ALPHABET[(b1 >> 2) & 0x3F]);
-            result.append(BASE64_ALPHABET[(b1 << 4) & 0x3F]);
-            result.append("==");
-        } else if (remaining == 2) {
-            int b1 = data[i++] & 0xFF;
-            int b2 = data[i] & 0xFF;
-            int combined = (b1 << 8) | b2;
-            result.append(BASE64_ALPHABET[(combined >> 10) & 0x3F]);
-            result.append(BASE64_ALPHABET[(combined >> 4) & 0x3F]);
-            result.append(BASE64_ALPHABET[(combined << 2) & 0x3F]);
-            result.append("=");
-        }
-
-        return result.toString();
     }
 
     /**

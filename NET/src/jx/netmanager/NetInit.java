@@ -3,7 +3,6 @@ package jx.netmanager;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.SocketTimeoutException;
-
 import jx.net.protocol.ether.*;
 import jx.net.protocol.ip.*;
 import jx.net.protocol.arp.*;
@@ -101,20 +100,30 @@ public class NetInit implements jx.net.NetInit, Service {
             InitialNaming.getInitialNaming().registerPortal(this, "NIC");
             DatagramSocket clientSocket = new DatagramSocket(68);
             for(int i = 0; i < 5; i++){
+                Debug.out.println("DHCP: sending discover (attempt " + (i+1) + "/5)");
                 clientSocket.send(sendPacket);
                 byte[] receiveData = new byte[1024];
                 DatagramPacket receivePacket = new DatagramPacket(receiveData, receiveData.length);
-                clientSocket.setSoTimeout(200);
+                clientSocket.setSoTimeout(2000);
                 try {
                     clientSocket.receive(receivePacket);
+                    Debug.out.println("DHCP: received reply, len=" + receivePacket.getLength());
                 } catch (SocketTimeoutException e){
-                    localAddress = new IPv4Address(new byte[]{(byte)192,(byte)168,(byte)1,(byte)90});
+                    Debug.out.println("DHCP: timeout waiting for offer (attempt " + (i+1) + "/5)");
                     continue;
                 }
                 Memory buf = getUDPBuffer(380);
                 buf.copyFromByteArray(receivePacket.getData(), 0, 34 + 8, buf.size() - 34 - 8);
+                Debug.out.print("DHCP: reply bytes at BOOTP offset 42: ");
+                for (int j = 0; j < 12; j++) Debug.out.print(Integer.toHexString(buf.get8(42+j) & 0xff) + " ");
+                Debug.out.println("");
                 localAddress = dhcp.processResponse(id, buf, clientSocket);
+                Debug.out.println("DHCP: processResponse returned " + (localAddress == null ? "null" : localAddress.toString()));
                 break;
+            }
+            if (localAddress == null) {
+                Debug.out.println("BOOTP/DHCP failed, using fallback address 192.168.1.90");
+                localAddress = new IPv4Address(new byte[]{(byte)192,(byte)168,(byte)1,(byte)90});
             }
 	}
         Debug.out.println("IP address: " + localAddress.toString());

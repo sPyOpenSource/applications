@@ -39,7 +39,7 @@ public class AILogic extends AIZeroLogic
 	mem.getInitialNaming().registerPortal(timerManager, "TimerManager");
         //InitialNaming.getInitialNaming().registerPortal(timerManager, "TimerManager");
         sleepManager = new jx.timerpc.SleepManagerImpl();
-
+        mem.getInitialNaming().registerPortal(sleepManager, "SleepManager");
         //colorCamera  = new MotionDetection(filter, threshold);
         //depthCamera = new PointCloud();
         /*accFilter = new VectorFilter(10, 10, 0.0001, 0.1, 0.1 / 3);
