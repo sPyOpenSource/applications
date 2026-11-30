@@ -73,6 +73,7 @@ public class X86Core implements iCPU
     private final int[] regs32 = new int[REG_COUNT_32];
     private final long[] regs64 = new long[REG_COUNT_64];
     private final int[] regsVirtual = new int[REG_VIRTUAL_COUNT];
+    private final long[] mmRegs = new long[8];
     private int flags32 = 0;
     private long rflags64 = 0;
     private final int memSize;
@@ -328,6 +329,9 @@ public class X86Core implements iCPU
         for (int i = 0; i < REG_VIRTUAL_COUNT; i++) {
             regsVirtual[i] = 0;
         }
+        for (int i = 0; i < mmRegs.length; i++) {
+            mmRegs[i] = 0;
+        }
         flags32 = 0;
         rflags64 = 0;
         pc32 = 0;
@@ -409,6 +413,9 @@ public class X86Core implements iCPU
         }
         return 0;
     }
+
+    public long getMmReg(int index) { return mmRegs[index]; }
+    public void setMmReg(int index, long value) { mmRegs[index] = value; }
 
     public void setFlag(int flag, boolean value) {
         if (value) {
