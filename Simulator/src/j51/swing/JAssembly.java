@@ -88,7 +88,10 @@ public class JAssembly extends J51Panel
 						return Hex.bin2dword(pc);
 						
 					case	2:
-						return cpu.getDecodeAt(pc).substring(5);
+					{
+						String d = cpu.getDecodeAt(pc);
+						return d.length() > 5 ? d.substring(5) : d;
+					}
 					default:
 						return null;
 				}
