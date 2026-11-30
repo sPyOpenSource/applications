@@ -428,8 +428,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		updateTabs();
 
 		// Auto-load floppy and/or UEFI firmware from command-line arguments.
-		if (GUI.this.cpu instanceof jCPU.x86.CPU) {
-			jCPU.x86.CPU x86Cpu = (jCPU.x86.CPU) GUI.this.cpu;
+		if (GUI.this.cpu instanceof jCPU.x86.CPU x86Cpu) {
 			if (autoFloppyPath != null) {
 				try {
 					x86Cpu.attachFloppyImage(autoFloppyPath);
@@ -1830,7 +1829,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 				}
 			}
 		};
-		menu.add(actionDebugUefiBoot);
+		//menu.add(actionDebugUefiBoot);
 
 		AbstractAction actionDebugFloppyBoot = new AbstractAction("Floppy Boot")
 		{
@@ -1859,7 +1858,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 				}
 			}
 		};
-		menu.add(actionDebugFloppyBoot);
+		//menu.add(actionDebugFloppyBoot);
 
 		menu.setMnemonic('D');
 
