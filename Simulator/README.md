@@ -27,10 +27,7 @@ j51.jar	     |	J51 Emulator
 j51.conf     |	Default configuration
 diseqc.hex   |	Software for diseqc emulator
 blink.hex    |	RT Example program require standard P8051
-mcb900.hex   |	Example from KEIL MCB900 IDE
-cmon51.hex   |	CMON51 compiled with shared memory
 tetris52.hex |	Tetris for CMON51 or P8051 emulator (run at 0x8000)
-lpc936.hex   |	RT Example for LPC936
 
 Limitations
 ===========
