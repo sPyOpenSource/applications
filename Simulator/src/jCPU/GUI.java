@@ -112,6 +112,8 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	/** Optional command-line path to a hard disk image to auto-attach AND UEFI-boot after CPU selection. */
 	private String autoHddUefiBootPath;
 
+	private static final int MAX_GUI_CODE_SCAN = 1 << 20;
+
 	GUI(){
 		setTitle("J51 1.05 $Revision: 70 $ - Created by mario@viara.eu");
 
@@ -270,9 +272,14 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		w.start();
 	}
 
+	private int codeScanSize()
+	{
+		return cpu == null ? 0 : Math.min(cpu.getCodeSize(), MAX_GUI_CODE_SCAN);
+	}
+
 	private void erase()
 	{
-		for (int i = 0 ; i < cpu.getCodeSize() ; i++){
+		for (int i = 0 ; i < codeScanSize() ; i++){
 			cpu.code(i, 0xff);
 		}
 	}
@@ -1508,7 +1515,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	void performProfile()
 	{
 		SortedLong sl = new SortedLong();
-		for (int i = 0 ; i < cpu.getCodeSize() ; i++)
+		for (int i = 0 ; i < codeScanSize() ; i++)
 		{
 			long counter = cpu.getExecutionCounter(i);
 			if (counter > 0)
