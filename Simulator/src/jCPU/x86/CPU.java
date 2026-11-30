@@ -170,6 +170,18 @@ public class CPU extends jx.disass.x86
 		return core;
 	}
 
+    @Override
+    public int code(int address)
+    {
+        return core.readMem8(address) & 0xFF;
+    }
+
+    @Override
+    public int getCodeSize()
+    {
+        return core.getMemSize();
+    }
+
 	/**
 	 * Run the UEFI boot sequence: locate the ESP via GPT, load
 	 * \EFI\BOOT\BOOTIA32.EFI via FAT+PE, and return its entry point.
