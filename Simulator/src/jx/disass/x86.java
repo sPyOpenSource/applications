@@ -2,7 +2,7 @@ package jx.disass;
 
 import jCPU.iCPU;
 
-public abstract class x86 implements iCPU {
+public class x86 implements iCPU {
     static String[] sreg_mod01_rm32   = {"DS", "DS", "DS", "DS", "??", "SS", "DS", "DS"};
     static String[] sreg_mod10_rm32   = {"DS", "DS", "DS", "DS", "??", "SS", "DS", "DS"};
     static String[] sreg_mod00_base32 = {"DS", "DS", "DS", "DS", "SS", "DS", "DS", "DS"};
@@ -57,5 +57,15 @@ public abstract class x86 implements iCPU {
         }
         dis.disasmInstr();
         return dis.codePosition;
+    }
+
+    @Override
+    public int step() throws Exception {
+        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+    }
+
+    @Override
+    public void go(int i) throws Exception {
+        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
     }
 }
