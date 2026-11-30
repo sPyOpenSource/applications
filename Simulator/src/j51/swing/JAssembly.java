@@ -132,7 +132,7 @@ public class JAssembly extends J51Panel
 
 
 		jt = new JTable(tm);
-		jt.setDefaultRenderer(String.class,new Renderer());
+		jt.setDefaultRenderer(String.class, new Renderer());
 		JScrollPane sc = new JScrollPane(jt);
 		sc.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS );
 		sc.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_ALWAYS );
@@ -146,7 +146,7 @@ public class JAssembly extends J51Panel
                 g.insets = new Insets(1, 1, 1, 1);
 		g.anchor = GridBagConstraints.CENTER;
 
-		add(sc,g);
+		add(sc, g);
 	}
 
 	private int pc(int r)
