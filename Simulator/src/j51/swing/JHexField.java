@@ -93,8 +93,15 @@ public class JHexField extends JFixedField  implements KeyListener
 	public int getValue() throws Exception
 	{
 		String s = getText();
-		int value = 0;
+		if (s == null) {
+			s = "";
+		}
+		s = s.trim();
+		if (s.isEmpty()) {
+			s = "0";
+		}
 
+		int value = 0;
 		try
 		{
 			for (int i = 0 ; i < s.length() ; i++)
@@ -117,24 +124,19 @@ public class JHexField extends JFixedField  implements KeyListener
 		if (len == 4)
 		{
 			s = Hex.bin2word(value);
+		} else if (len == 8) {
+			s = Hex.bin2dword(value);
 		} else {
 			s = Hex.bin2byte(value);
-                }
+		}
 
 		String old = getText();
 
 		if (old == null)
 			old = "";
 
-		if (s.equals(old))
-		{
-			if (getSelected())
-				setSelected(false);
-		} else {
-			setSelected(true);
-			setText(s);
-		}
-
+		if (!s.equals(old))
+			super.setText(s);
 	}
 
 	public void keyPressed(KeyEvent e)
