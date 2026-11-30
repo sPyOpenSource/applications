@@ -1458,6 +1458,17 @@ public class X86Amd64 implements X86Core.iExecutor
                 setReg(reg, opSize, imul(getReg(reg, opSize), readRm(opSize), opSize));
                 return;
             }
+            case 0x6E: case 0x7E: {   // MOVD r32, mm/m64 / MOVD mm, r32/m64
+                decodeModRm(0);
+                if (op2 == 0x6E) {
+                    long v = mod == 3 ? core.getMmReg(rm) : readRm(4);
+                    setReg(reg, 4, v);
+                } else {
+                    long v = mod == 3 ? getReg(rm, 4) : readRm(4);
+                    core.setMmReg(reg, v);
+                }
+                return;
+            }
             case 0xB0:                              // CMPXCHG r/m8, r8
             case 0xB1: {                            // CMPXCHG r/m, r
                 int size = op2 == 0xB0 ? 1 : opSize;
