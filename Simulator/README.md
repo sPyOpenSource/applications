@@ -1,6 +1,4 @@
-# RISC-V
-
-A simple RISC-V instruction set architecture simulator written in Java. The program supports reading in programs as binary files and it produces a small text file indicating the content of each of the registers in the register file. The simulator is not pipelined - it implements a simple single-cycle processor.
+This is a qemu project for Java.
 
 Guide
 =====
@@ -51,8 +49,12 @@ Java Bytecode Processor
 
 # ARM
 
-ARMv7
-=====
+Raspberry Pi 2
 
-ARM9
-====
+# x86
+
+Full computer simulator.
+
+# RISC-V
+
+A simple RISC-V instruction set architecture simulator written in Java. The program supports reading in programs as binary files and it produces a small text file indicating the content of each of the registers in the register file. The simulator is not pipelined - it implements a simple single-cycle processor.
