@@ -21,6 +21,12 @@ public class JCode extends JData
 	}
 
         @Override
+	public void setWideAddresses(boolean wide)
+	{
+		super.setWideAddresses(wide);
+	}
+
+        @Override
 	public int getByte(int address)
 	{
 		if (cpu == null)
