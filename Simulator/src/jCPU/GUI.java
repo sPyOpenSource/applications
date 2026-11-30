@@ -238,6 +238,8 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					Class c = Class.forName(name);
 					setProgress("Loading class");
 					iCPU newCpu = (iCPU)c.newInstance();
+					SwingUtilities.invokeLater(() ->
+							code.setWideAddresses(newCpu instanceof jCPU.x86.CPU));
 					info.reset.setValue(0);
 					GUI.this.cpu = newCpu;
 					setProgress("Reset cpu");
@@ -442,6 +444,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					messages("Failed to auto-load OVMF firmware: " + autoOvmfPath);
 				} else {
 					x86Cpu.setPC(x86Cpu.getOvmfResetVector());
+					showX86BootAddress(x86Cpu);
 					messages("Auto-loaded OVMF firmware: " + size + " bytes. PC set to reset vector 0x"
 							+ Integer.toHexString(x86Cpu.getOvmfResetVector())
 							+ ". Click Go to start.");
@@ -454,6 +457,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					boolean ok = x86Cpu.floppyBoot();
 					if (ok) {
 						messages("Auto-booted floppy: PC jumped to 0x7C00");
+						showX86BootAddress(x86Cpu);
 					} else {
 						messages("Auto-boot floppy failed: no bootable sector found");
 					}
@@ -469,6 +473,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					if (entryPoint != 0) {
 						messages("UEFI boot entry point: 0x" + Long.toHexString(entryPoint));
 						x86Cpu.setPC64(entryPoint);
+						showX86BootAddress(x86Cpu);
 					} else {
 						messages("UEFI boot failed: no bootable ESP found on disk");
 					}
@@ -988,6 +993,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			}
 			// Reset vector is 16 bytes below the top of physical memory.
 			x86Cpu.setPC(x86Cpu.getOvmfResetVector());
+			showX86BootAddress(x86Cpu);
 			messages("Loaded OVMF.fd: " + size + " bytes ending at 0x"
 					+ Integer.toHexString(x86Cpu.getOvmfResetVector() + 16)
 					+ ". PC set to reset vector 0x"
@@ -1238,6 +1244,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
                                                         } else {
                                                                 x86Cpu.setPC((int) entryPoint);
                                                         }
+                                                        showX86BootAddress(x86Cpu);
                                                         messages("UEFI boot: entry point at 0x" + Long.toHexString(entryPoint)
                                                                         + ". PC set. Click Go to start execution.");
                                                 } else {
@@ -1279,6 +1286,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
                                                 boolean ok = x86Cpu.floppyBoot();
                                                 if (ok) {
                                                         x86Cpu.setPC(0x7C00);
+                                                        showX86BootAddress(x86Cpu);
                                                         messages("Floppy boot: boot sector loaded at 0x7C00, DL=0x00. PC set to 0x7C00. Click Go to start.");
                                                 } else {
                                                         messages("Floppy boot: no bootable 0x55AA sector found on attached floppy image.");
@@ -1811,6 +1819,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 						} else {
 							x86Cpu.setPC((int) entryPoint);
 						}
+						showX86BootAddress(x86Cpu);
 						messages("UEFI boot: entry point at 0x" + Long.toHexString(entryPoint)
 								+ ". PC set. Click Go to start execution.");
 					} else {
@@ -1840,6 +1849,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					boolean ok = x86Cpu.floppyBoot();
 					if (ok) {
 						x86Cpu.setPC(0x7C00);
+						showX86BootAddress(x86Cpu);
 						messages("Floppy boot: boot sector loaded at 0x7C00, DL=0x00. PC set to 0x7C00. Click Go to start.");
 					} else {
 						messages("Floppy boot: no bootable 0x55AA sector found on attached floppy image.");
@@ -1891,6 +1901,17 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			Logger.getLogger(GUI.class.getName()).log(Level.SEVERE, null, ex);
 			System.exit(1);
 		}
+	}
+
+	private void showX86BootAddress(jCPU.x86.CPU x86Cpu)
+	{
+		int address = (int) x86Cpu.getPC64();
+		SwingUtilities.invokeLater(() -> {
+			code.setWideAddresses(true);
+			code.setAddress(address);
+			assembly.setStartAddress(address);
+			updatePanel(true);
+		});
 	}
 
 	public void updatePanel(boolean force)
