@@ -28,6 +28,7 @@ public class JAssembly extends J51Panel
 	private FastArray breakPoint = new FastArray();
 	private FastArray pcs = new FastArray();
 	private boolean completed = false;
+	private int startAddress;
 	
 	class Renderer  extends DefaultTableCellRenderer
 	{
@@ -84,7 +85,7 @@ public class JAssembly extends J51Panel
 						return breakPoint.get(r);
 						
 					case	1:
-						return Hex.bin2word(pc);
+						return Hex.bin2dword(pc);
 						
 					case	2:
 						return cpu.getDecodeAt(pc).substring(5);
@@ -158,7 +159,7 @@ public class JAssembly extends J51Panel
 		int pc;
 		int count = 0;
 		if (pcs.size() == 0){
-			pc = 0;
+			pc = startAddress;
                 } else {
 			pc = pc(pcs.size() - 1);
 			pc += cpu.getLengthAt(pc);
@@ -221,6 +222,21 @@ public class JAssembly extends J51Panel
 	{
 		super.setCpu(cpu);
 		createTable();
+	}
+
+	public void setStartAddress(int address)
+	{
+		startAddress = Math.max(0, address);
+		createTable();
+		update(false);
+	}
+
+	String getFirstAddressText()
+	{
+		if (jt.getRowCount() == 0) {
+			decode(-1, 0);
+		}
+		return (String) tm.getValueAt(0, 1);
 	}
 
 
