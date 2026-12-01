@@ -25,6 +25,9 @@ import jCPU.MCS51.SfrWriteListener;
 import javax.swing.JFrame;
 
 import java.awt.GraphicsEnvironment;
+import java.awt.event.KeyEvent;
+import java.awt.event.KeyListener;
+import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -96,6 +99,8 @@ public class CPU extends jx.disass.x86
 	private X86IdeController ide;
 	private X86FloppyDrive floppy;
 	private X86BiosFirmware bios;
+	private X86KeyboardController keyboard;
+	private X86MouseController mouse;
 	private boolean traceExecution;
 
 	public CPU() throws Exception
@@ -162,7 +167,14 @@ public class CPU extends jx.disass.x86
 		// INT 0x10 / 0x13 BIOS services (used by boot-sector code).
 		core.setIntHandler((c, vector) -> bios.handleInt(vector));
 
-		//enableVga(vga);
+		// PS/2 keyboard controller (ports 0x60/0x64) and auxiliary mouse channel.
+		mouse = new X86MouseController();
+		keyboard = new X86KeyboardController(bios, mouse);
+		mouse.setKeyboardController(keyboard);
+		core.registerPort(0x60, keyboard);
+		core.registerPort(0x64, keyboard);
+
+		enableVga(vga);
 		setOscillator(11184000);
 	}
 
@@ -431,6 +443,116 @@ public class CPU extends jx.disass.x86
 		vgaFrame.pack();
 		vgaFrame.setLocationRelativeTo(null);
 		vgaFrame.setVisible(true);
+
+		// Forward host keyboard input to the emulated keyboard controller so
+		// guest software can read keys via INT 0x16 or the PS/2 data port.
+		vgaFrame.addKeyListener(new KeyListener() {
+			private int scanOf(int keyCode) {
+				switch (keyCode) {
+					case KeyEvent.VK_ESCAPE: return 0x01;
+					case KeyEvent.VK_BACK_SPACE: return 0x0E;
+					case KeyEvent.VK_TAB: return 0x0F;
+					case KeyEvent.VK_ENTER: return 0x1C;
+					case KeyEvent.VK_CONTROL: return 0x1D;
+					case KeyEvent.VK_SHIFT: return 0x2A;
+					case KeyEvent.VK_ALT: return 0x38;
+					case KeyEvent.VK_CAPS_LOCK: return 0x3A;
+					case KeyEvent.VK_SPACE: return 0x39;
+					case KeyEvent.VK_LEFT: return 0x6B;
+					case KeyEvent.VK_RIGHT: return 0x6D;
+					case KeyEvent.VK_UP: return 0x6C;
+					case KeyEvent.VK_DOWN: return 0x70;
+					case KeyEvent.VK_DELETE: return 0x71;
+					case KeyEvent.VK_END: return 0x6F;
+					case KeyEvent.VK_HOME: return 0x6E;
+					case KeyEvent.VK_PAGE_UP: return 0x69;
+					case KeyEvent.VK_PAGE_DOWN: return 0x71;
+					case KeyEvent.VK_INSERT: return 0x70;
+					case KeyEvent.VK_F1: return 0x3B;
+					case KeyEvent.VK_F2: return 0x3C;
+					case KeyEvent.VK_F3: return 0x3D;
+					case KeyEvent.VK_F4: return 0x3E;
+					case KeyEvent.VK_F5: return 0x3F;
+					case KeyEvent.VK_F6: return 0x40;
+					case KeyEvent.VK_F7: return 0x41;
+					case KeyEvent.VK_F8: return 0x42;
+					case KeyEvent.VK_F9: return 0x43;
+					case KeyEvent.VK_F10: return 0x44;
+					case KeyEvent.VK_F11: return 0x57;
+					case KeyEvent.VK_F12: return 0x58;
+					default:
+						// Number row: 1->0x02 ... 9->0x0A, 0->0x0B
+						if (keyCode >= KeyEvent.VK_1 && keyCode <= KeyEvent.VK_9)
+							return 0x02 + (keyCode - KeyEvent.VK_1);
+						if (keyCode == KeyEvent.VK_0)
+							return 0x0B;
+						// QWERTYUIOP: scancodes 0x10-0x19
+						if (keyCode >= KeyEvent.VK_Q && keyCode <= KeyEvent.VK_P)
+							return 0x10 + (keyCode - KeyEvent.VK_Q);
+						// ASDFGHJKL: scancodes 0x1E-0x26
+						if (keyCode >= KeyEvent.VK_A && keyCode <= KeyEvent.VK_L)
+							return 0x1E + (keyCode - KeyEvent.VK_A);
+						switch (keyCode) {
+							case KeyEvent.VK_Z: return 0x2C;
+							case KeyEvent.VK_X: return 0x2D;
+							case KeyEvent.VK_C: return 0x2E;
+							case KeyEvent.VK_V: return 0x2F;
+							case KeyEvent.VK_B: return 0x30;
+							case KeyEvent.VK_N: return 0x31;
+							case KeyEvent.VK_M: return 0x32;
+							default: return 0;
+						}
+				}
+			}
+			@Override
+			public void keyTyped(KeyEvent e) {}
+			@Override
+			public void keyPressed(KeyEvent e) {
+				int scan = scanOf(e.getKeyCode());
+				if (scan != 0)
+					keyboard.pushKey(scan, e.getKeyChar());
+			}
+			@Override
+			public void keyReleased(KeyEvent e) {
+				int scan = scanOf(e.getKeyCode());
+				if (scan != 0)
+					keyboard.pushKey(scan | 0x80, 0);
+			}
+		});
+
+		// Forward host mouse input to the emulated PS/2 mouse device.
+		vgaFrame.addMouseListener(new java.awt.event.MouseAdapter() {
+			@Override
+			public void mousePressed(MouseEvent e) {
+				mouse.pushMouse(0, 0, buttonsOf(e));
+			}
+			@Override
+			public void mouseReleased(MouseEvent e) {
+				mouse.pushMouse(0, 0, buttonsOf(e));
+			}
+			private int buttonsOf(MouseEvent e) {
+				int b = 0;
+				if ((e.getModifiers() & MouseEvent.BUTTON1_MASK) != 0) b |= 0x01;
+				if ((e.getModifiers() & MouseEvent.BUTTON3_MASK) != 0) b |= 0x02;
+				if ((e.getModifiers() & MouseEvent.BUTTON2_MASK) != 0) b |= 0x04;
+				return b;
+			}
+		});
+		vgaFrame.addMouseMotionListener(new java.awt.event.MouseAdapter() {
+			int lastX = -1, lastY = -1;
+			@Override
+			public void mouseMoved(MouseEvent e) {
+				if (lastX < 0) { lastX = e.getX(); lastY = e.getY(); return; }
+				int dx = e.getX() - lastX;
+				int dy = e.getY() - lastY;
+				lastX = e.getX(); lastY = e.getY();
+				mouse.pushMouse(dx, dy, mouse.getButtons());
+			}
+			@Override
+			public void mouseDragged(MouseEvent e) {
+				mouseMoved(e);
+			}
+		});
 	}
 
         @Override
