@@ -255,6 +255,39 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
         private final SparseRamRegion ram = new SparseRamRegion(0x40000000L);
         @Override
 	public SparseRamRegion getMemorySpace() { return ram; }
+
+	@Override
+	public int getCodeSize() {
+		return (int) getMemorySpace().getRegionSize();
+	}
+
+	@Override
+	public int code(int i) {
+		return getMemorySpace().backingReadByte(i) & 0xFF;
+	}
+
+	@Override
+	public void code(int i, int code) {
+		getMemorySpace().backingWriteByte(i, (byte) code);
+	}
+
+	@Override
+	public int getLengthAt(int pc) {
+		return 4;
+	}
+
+	@Override
+	public String getDecodeAt(int pc) {
+		// Read instruction bytes from the emulated RAM (getMemorySpace()) instead
+		// of the empty nl.lxtreme.arm.CPU.code Memory, so the disassembly panel
+		// shows the loaded code instead of printing "Ignoring read from invalid
+		// address".  Reads from unwritten pages simply return 0.
+		int b0 = getMemorySpace().backingReadByte(pc) & 0xFF;
+		int b1 = getMemorySpace().backingReadByte(pc + 1) & 0xFF;
+		int b2 = getMemorySpace().backingReadByte(pc + 2) & 0xFF;
+		int b3 = getMemorySpace().backingReadByte(pc + 3) & 0xFF;
+		return String.format("     %02x%02x%02x%02x", b0, b1, b2, b3) + super.getDecodeAt((b0<<24)|(b1<<16)|(b2<<8)|(b3));
+	}
 	private final VirtualMemorySpace vm;
 	public VirtualMemorySpace getVirtualMemorySpace() { return vm; }
 	public int instructionReadWord(int address, boolean privileged) throws BusErrorException, AlignmentException, EscapeRetryException, EscapeCompleteException {

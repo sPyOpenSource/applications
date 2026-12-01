@@ -18,7 +18,7 @@ import nl.lxtreme.arm.memory.*;
 /**
  * Provides a simplistic version of an ARM-core.
  */
-public class CPU implements iCPU
+public abstract class CPU implements iCPU
 {
   // VARIABLES
   private final int[] gpr;
@@ -179,6 +179,7 @@ public class CPU implements iCPU
         return gpr[r];
     }
         
+    @Override
     public void setBreakPoint(int pc, boolean mode)
     {
 	if (mode){
@@ -494,18 +495,19 @@ public class CPU implements iCPU
 
     /**
      * Parses the next ARM (32-bit) instruction.
-     * @param pc
+     * @param opcode
      * @return 
      */
   @Override
-  public String getDecodeAt(int pc)
+  public String getDecodeAt(int opcode)
   {
-      if(cpsr.t || true) return parseThumb(pc);
-    System.out.printf("%08X [A] ", pc);
+      //System.out.println(opcode);
+      if(cpsr.t || true) return parseThumb(opcode);
+    //System.out.printf("%08X [A] ", pc);
 
     /* Read opcode */
-    int opcode = this.code.read32(pc);
-String ins = String.format("     %08X ", opcode);
+    //int opcode = this.code.read32(pc);
+String ins = "   ";//String.format(" %08X ", opcode);
     //System.out.printf("(%08x) ", opcode);
 
     /* Update PC */
@@ -1499,7 +1501,7 @@ ins += "mrc ...";
       }
     }
     //if(this.cpsr.t)
-        return parseThumb(pc);
+        return parseThumb(opcode);
 //ins += String.format("Unknown opcode! (0x%08X", opcode);
     //System.out.printf("Unknown opcode! (0x%08X)\n", opcode);
 //return ins;
@@ -1551,8 +1553,8 @@ ins += "mrc ...";
     }
   }
 
-    public boolean isThumb2(int pc){
-        int opcode = this.code.read16(pc) & 0xFFFF;
+    public boolean isThumb2(int opcode){
+        //int opcode = this.code.read16(pc) & 0xFFFF;
         int test = (opcode >> 11) & 0b11111;
         return (test == 0b11101 || test == 0b11110 || test == 0b11111);
     }
@@ -1560,20 +1562,20 @@ ins += "mrc ...";
   /**
    * Parses a THUMB (16-bit) instruction.
    */
-  protected String parseThumb(int pc)
+  protected String parseThumb(int opcode)
   {
     //System.out.printf("%08X [T] ", this.gpr[15]);
 
     /* Read opcode */
-    int opcode = this.code.read16(pc) & 0xFFFF;
+    //int opcode = this.code.read16(pc) & 0xFFFF;
     int test = (opcode >> 11) & 0b11111;
-    String ins = "     ";
-    if(isThumb2(pc)){
+    String ins = "   ";
+    /*if(isThumb2(opcode)){
         ins += String.format("%08x ", this.code.read32(pc));
     } else {
         ins += String.format("%04x ", opcode);
     }
-    System.out.printf("(%04x) ", opcode);
+    System.out.printf("(%04x) ", opcode);*/
 
     /* Update PC */
     this.gpr[15] += 2; // 16-bit
@@ -2042,8 +2044,8 @@ ins += "mrc ...";
       int Rd = (opcode >> 8) & 7;
       int Imm = (opcode & 0xFF);
       int addr = this.gpr[15] + (Imm << 2) + 2; // 16-bit
-if(running)
-      this.gpr[Rd] = this.code.read32(addr);
+      if(running)
+        this.gpr[Rd] = this.code.read32(addr);
 
       ins += String.format("ldr r%d, =0x%08X\n", Rd, this.gpr[Rd]);
       return ins;
@@ -2438,6 +2440,7 @@ if(running)
     }
 
     ins += String.format("Unknown opcode! (0x%04X)\n", opcode);
+    System.out.println(ins);
     return ins;
   }
 

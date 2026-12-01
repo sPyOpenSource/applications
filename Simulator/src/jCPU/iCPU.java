@@ -87,7 +87,7 @@ public interface iCPU {
 
     default int getCodeSize() { return 0; }
 
-    default void code(int i, int i0) {}
+    default void code(int i, int code) {}
 
     default void reset() {}
 

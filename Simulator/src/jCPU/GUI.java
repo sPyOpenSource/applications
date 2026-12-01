@@ -839,14 +839,19 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			fis.close();
                         if (cpu instanceof jCPU.arm.CPU){
                             SparseRamRegion ram = method().getMemorySpace();
+                            if (ram == null) {
+                                throw new IOException("ARM CPU has no memory space; cannot load raw binary");
+                            }
                             ram.load(code);
                         } else {
                             for(int i = 0; i < code.length; i++){
-                                    cpu.code(i, code[i]);
+                                cpu.code(i, code[i]);
                             }
                         }
 		} catch (IOException ex) {
 			throw new IOException("Failed to load raw binary " + path + ": " + ex.getMessage(), ex);
+		} catch (RuntimeException | Error ex) {
+			throw new IOException("Failed to load raw binary " + path + ": " + ex, ex);
 		}
 		messages("Raw binary loaded: " + path);
 	}
