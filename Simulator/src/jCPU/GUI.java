@@ -402,6 +402,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			// Defer: the DocumentListener fires while holding the document write lock;
 			// setCharacterAttributes would mutate during notification and throw.
 			SwingUtilities.invokeLater(new Runnable(){
+                                @Override
 				public void run(){ refreshHighlight(); }
 			});
 		}
