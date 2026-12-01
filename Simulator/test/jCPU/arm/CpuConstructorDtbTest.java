@@ -9,7 +9,7 @@ public class CpuConstructorDtbTest
     public void testConstructorDoesNotThrow() throws Exception
     {
         // new CPU() maps 1 GiB of RAM so Pi2BootParams.install() (called by
-        // Pi2Loader.loadImage) can write the DTB at 0x02000000 without a
+        // Pi2.loadImage) can write the DTB at 0x02000000 without a
         // BusErrorException.
         CPU cpu = new CPU();
         cpu.stopSimulation();
@@ -18,7 +18,7 @@ public class CpuConstructorDtbTest
     @Test
     public void testLoadImageWritesDtb() throws Exception
     {
-        CPU cpu = Pi2Loader.loadImage(new byte[4]);
+        CPU cpu = Pi2.loadImage(new byte[4]);
         VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
         assertEquals("DTB magic must be written at DTB_ADDRESS",
                 0xD00DFEED, vm.readInt(Pi2BootParams.DTB_ADDRESS, false, true));

@@ -1,12 +1,12 @@
 package jCPU.arm;
 
 import j51.swing.VgaPeripheral;
-import static jCPU.arm.Pi2Loader.HIGH_VECTOR_BASE;
-import static jCPU.arm.Pi2Loader.HIGH_VECTOR_SIZE;
-import static jCPU.arm.Pi2Loader.PAGE_OFFSET;
-import static jCPU.arm.Pi2Loader.PAGE_OFFSET_3G;
-import static jCPU.arm.Pi2Loader.findRam;
-import static jCPU.arm.Pi2Loader.wireTimer;
+import static jCPU.arm.Pi2.HIGH_VECTOR_BASE;
+import static jCPU.arm.Pi2.HIGH_VECTOR_SIZE;
+import static jCPU.arm.Pi2.PAGE_OFFSET;
+import static jCPU.arm.Pi2.PAGE_OFFSET_3G;
+import static jCPU.arm.Pi2.findRam;
+import static jCPU.arm.Pi2.wireTimer;
 import java.io.PrintStream;
 import java.util.HashMap;
 import java.util.TreeSet;

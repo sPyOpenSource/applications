@@ -12,7 +12,7 @@ import java.nio.file.Paths;
  * {@link #loadImage(byte[])} replaces it with a lazily allocated region
  * covering the board's whole RAM space (up to the peripheral window).
  */
-public final class Pi2Loader {
+public final class Pi2 {
 
 	/** Linux ARM 2G/2G split: PAGE_OFFSET (virt = phys + this). */
 	public static final int PAGE_OFFSET = 0x80000000;
@@ -22,7 +22,7 @@ public final class Pi2Loader {
 	public static final int HIGH_VECTOR_BASE = 0xFFFF0000;
 	public static final int HIGH_VECTOR_SIZE = 0x10000;
 
-	private Pi2Loader() {}
+	private Pi2() {}
 
 	/**
 	 * Maps {@code image} bytes into RAM at {@link Pi2MemoryMap#RAM_BASE}.
@@ -93,7 +93,7 @@ public final class Pi2Loader {
 
 	public static void main(String[] args) throws Exception {
 		/*if (args.length < 1) {
-			System.err.println("Usage: Pi2Loader <kernel.img> [sd.img]");
+			System.err.println("Usage: Pi2 <kernel.img> [sd.img]");
 			System.exit(1);
 		}
 		byte[] image = readImage(args[0]);

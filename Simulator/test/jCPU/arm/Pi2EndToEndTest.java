@@ -12,7 +12,7 @@ public class Pi2EndToEndTest {
         image[2] = (byte) 0xA0;
         image[3] = (byte) 0xE3;
 
-        CPU cpu = Pi2Loader.loadImage(image);
+        CPU cpu = Pi2.loadImage(image);
         cpu.reset();
         cpu.execute(); // fetch at PC=0, execute MOV, advance PC to 4
 

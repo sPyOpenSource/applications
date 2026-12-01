@@ -7,7 +7,7 @@ public class Pi2LoaderTest {
     @Test
     public void testLoadImagePopulatesRamAtAddressZero() throws Exception {
         byte[] image = new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF};
-        CPU cpu = Pi2Loader.loadImage(image);
+        CPU cpu = Pi2.loadImage(image);
         VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 
         assertEquals((byte) 0xDE, vm.read(Pi2MemoryMap.RAM_BASE + 0));
@@ -21,7 +21,7 @@ public class Pi2LoaderTest {
         byte[] image = new byte[0x567700]; // size of the kernel7.img from the bug report
         for (int i = 0; i < image.length; i++) image[i] = (byte) (i * 31 + 7);
 
-        CPU cpu = Pi2Loader.loadImage(image);
+        CPU cpu = Pi2.loadImage(image);
         VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 
         int addr = 0x5676c0;
@@ -37,7 +37,7 @@ public class Pi2LoaderTest {
 
     @Test
     public void testRamCoversKernelRuntimeWritesFarBeyondImage() throws Exception {
-        CPU cpu = Pi2Loader.loadImage(new byte[] {1, 2, 3, 4});
+        CPU cpu = Pi2.loadImage(new byte[] {1, 2, 3, 4});
         VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 
         int addr = 0x1314420; // address from the kernel boot bug report
@@ -49,7 +49,7 @@ public class Pi2LoaderTest {
     @Test
     public void testKernelVirtualAddressAliasesPhysicalRam() throws Exception {
         byte[] image = new byte[] {(byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF};
-        CPU cpu = Pi2Loader.loadImage(image);
+        CPU cpu = Pi2.loadImage(image);
         VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 
         // 2G/2G split: kernel virtual 0x80000000 aliases physical 0x0
@@ -67,7 +67,7 @@ public class Pi2LoaderTest {
 
     @Test
     public void testHighVectorPageIsMappedAndWritable() throws Exception {
-        CPU cpu = Pi2Loader.loadImage(new byte[] {1, 2, 3, 4});
+        CPU cpu = Pi2.loadImage(new byte[] {1, 2, 3, 4});
         VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 
         int vectorAddr = 0xFFFF000C; // prefetch-abort vector with V set

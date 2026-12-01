@@ -11,7 +11,7 @@ public class TimerEmmcIrqTest {
         java.nio.file.Files.write(sdPath, new byte[512 * 10]);
 
         try {
-            CPU cpu = Pi2Loader.loadImageWithSd(kernel, sdPath.toString());
+            CPU cpu = Pi2.loadImageWithSd(kernel, sdPath.toString());
             cpu.reset();
             VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 
