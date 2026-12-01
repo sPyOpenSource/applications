@@ -205,7 +205,7 @@ public class JAssembly extends J51Panel
 					comp = new JTextField(50);
 					break;
 				case	1:
-					comp = new JTextField(4);
+					comp = new JTextField(8);
 					break;
 				case	0:
 					comp = new JCheckBox();
