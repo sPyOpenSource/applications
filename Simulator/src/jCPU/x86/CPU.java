@@ -467,10 +467,4 @@ public class CPU extends jx.disass.x86
 	{
 		core.go(limit);
 	}
-
-        @Override
-	public String getDecodeAt(int pc)
-	{
-		return core.getDecodeAt(pc);
-	}
 }
