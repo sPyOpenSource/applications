@@ -1,6 +1,11 @@
 package jCPU.arm;
 
 import j51.swing.VgaPeripheral;
+import static jCPU.arm.Pi2Loader.HIGH_VECTOR_BASE;
+import static jCPU.arm.Pi2Loader.HIGH_VECTOR_SIZE;
+import static jCPU.arm.Pi2Loader.PAGE_OFFSET;
+import static jCPU.arm.Pi2Loader.PAGE_OFFSET_3G;
+import static jCPU.arm.Pi2Loader.wireTimer;
 import java.io.PrintStream;
 import java.util.HashMap;
 import java.util.TreeSet;
@@ -340,8 +345,23 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 			vm.registerPeripheral(Pi2MemoryMap.UART_EARLYCON_FIXMAP_BASE, Pi2MemoryMap.UART_SIZE, uart);
 		}
 		vm.registerPeripheral(VgaPeripheral.VGA_BASE, new VgaPeripheral());
-		mem.mapRegion(Pi2MemoryMap.RAM_BASE, new ByteArrayRegion(0x100000)); /* 1MB RAM at 0x0 */
+		/* A real Pi 2 has 1 GiB of RAM (0x0–0x3FFFFFFF). Map it lazily so
+		 * both large kernel images and runtime writes far beyond the image
+		 * are handled. The 3G alias (0xC0000000) must cover kernel virtual
+		 * addresses up to ~0xFF000000, so the region needs the full 1 GiB. */
+		SparseRamRegion ram = new SparseRamRegion(0x40000000L);
+		mem.mapRegion(Pi2MemoryMap.RAM_BASE, ram);
 		
+		/* With SCTLR.V set, exceptions vector through 0xFFFF0000. That page
+		 * must be backed or the abort handler cannot be reached. */
+		mem.mapRegion(HIGH_VECTOR_BASE, new ByteArrayRegion(HIGH_VECTOR_SIZE));
+		//ram.load(image);
+
+		/* A Pi 2 kernel needs r0/r1/r2 boot parameters — in particular a DTB
+		 * in r2 — or it fails before console initialisation. */
+		Pi2BootParams.install(this);
+
+		wireTimer(this);
 		coprocessors[10] = new FPU(this);
 		coprocessors[11] = coprocessors[10];
 		coprocessors[14] = cp14 = new CP14(this);
