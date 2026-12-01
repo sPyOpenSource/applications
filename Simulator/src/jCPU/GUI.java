@@ -18,6 +18,11 @@ import j51.swing.*;
 import jCPU.JVM.ByteCode;
 import jCPU.MCS51.CPU;
 import jCPU.MCS51.MCS51Performance;
+import jCPU.arm.PhysicalMemorySpace;
+import static jCPU.arm.Pi2Loader.PAGE_OFFSET;
+import static jCPU.arm.Pi2Loader.PAGE_OFFSET_3G;
+import jCPU.arm.Pi2MemoryMap;
+import jCPU.arm.SparseRamRegion;
 import jCPU.x86.X86FatFileSystem;
 import jCPU.x86.X86IdeController;
 import jCPU.x86.X86IdeDevice;
@@ -385,8 +390,11 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	private void installHighlightListener()
 	{
 		codeText.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                        @Override
 			public void insertUpdate(javax.swing.event.DocumentEvent e) { requestHighlight(); }
+                        @Override
 			public void removeUpdate(javax.swing.event.DocumentEvent e) { requestHighlight(); }
+                        @Override
 			public void changedUpdate(javax.swing.event.DocumentEvent e) { requestHighlight(); }
 		});
 	}
@@ -833,14 +841,23 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			FileInputStream fis = new FileInputStream(file);
 			byte[] code = fis.readAllBytes();
 			fis.close();
-			for(int i = 0; i < code.length; i++){
-				cpu.code(i, code[i]);
-			}
+                        if (cpu instanceof jCPU.arm.CPU){
+                            SparseRamRegion ram = method().getMemorySpace();
+                            ram.load(code);
+                        } else {
+                            for(int i = 0; i < code.length; i++){
+                                    cpu.code(i, code[i]);
+                            }
+                        }
 		} catch (IOException ex) {
 			throw new IOException("Failed to load raw binary " + path + ": " + ex.getMessage(), ex);
 		}
 		messages("Raw binary loaded: " + path);
 	}
+
+    iCPU method() {
+        return cpu;
+    }
 
 	private void loadClass(String path) throws Exception
 	{

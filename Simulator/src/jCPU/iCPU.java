@@ -2,6 +2,7 @@
 package jCPU;
 
 import jCPU.MCS51.MCS51Performance;
+import jCPU.arm.SparseRamRegion;
 
 /**
  *
@@ -159,4 +160,6 @@ public interface iCPU {
     default String getCsrName(int index) { return ""; }
 
     default int csr(int index) { return 0; }
+    
+    default SparseRamRegion getMemorySpace() { return null; }
 }

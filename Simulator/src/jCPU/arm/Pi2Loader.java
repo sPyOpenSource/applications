@@ -15,12 +15,12 @@ import java.nio.file.Paths;
 public final class Pi2Loader {
 
 	/** Linux ARM 2G/2G split: PAGE_OFFSET (virt = phys + this). */
-	private static final int PAGE_OFFSET = 0x80000000;
+	public static final int PAGE_OFFSET = 0x80000000;
 	/** Alternate 3G/1G PAGE_OFFSET, mapped for kernels built with that split. */
-	private static final int PAGE_OFFSET_3G = 0xC0000000;
+	public static final int PAGE_OFFSET_3G = 0xC0000000;
 	/** High-vector page used when SCTLR.V is set. */
-	private static final int HIGH_VECTOR_BASE = 0xFFFF0000;
-	private static final int HIGH_VECTOR_SIZE = 0x10000;
+	public static final int HIGH_VECTOR_BASE = 0xFFFF0000;
+	public static final int HIGH_VECTOR_SIZE = 0x10000;
 
 	private Pi2Loader() {}
 
@@ -31,32 +31,31 @@ public final class Pi2Loader {
 	 */
 	public static CPU loadImage(byte[] image) {
 		CPU cpu = new CPU();
-		PhysicalMemorySpace mem = cpu.getMemorySpace();
+		SparseRamRegion mem = cpu.getMemorySpace();
 
 		/* A real Pi 2 has 1 GiB of RAM (0x0–0x3FFFFFFF). Map it lazily so
 		 * both large kernel images and runtime writes far beyond the image
 		 * are handled. The 3G alias (0xC0000000) must cover kernel virtual
 		 * addresses up to ~0xFF000000, so the region needs the full 1 GiB. */
-		SparseRamRegion ram = new SparseRamRegion(0x40000000L);
-		mem.unmapRegion(Pi2MemoryMap.RAM_BASE, findRam(mem));
-		mem.mapRegion(Pi2MemoryMap.RAM_BASE, ram);
+		//mem.unmapRegion(Pi2MemoryMap.RAM_BASE, findRam(mem));
+		//mem.mapRegion(Pi2MemoryMap.RAM_BASE, ram);
 		/* Linux is linked with a 2G/2G split (PAGE_OFFSET 0x80000000): its
 		 * virtual addresses map 1:1 onto physical RAM (virt = phys + PAGE_OFFSET).
 		 * jCPU has no MMU, so alias the same backing region there to let the
 		 * kernel execute after it switches to virtual addresses. Also cover the
 		 * 3G/1G PAGE_OFFSET for kernels built with that configuration. */
-		mem.mapRegion(PAGE_OFFSET, ram);
-		mem.mapRegion(PAGE_OFFSET_3G, ram);
+		//mem.mapRegion(PAGE_OFFSET, ram);
+		//mem.mapRegion(PAGE_OFFSET_3G, ram);
 		/* With SCTLR.V set, exceptions vector through 0xFFFF0000. That page
 		 * must be backed or the abort handler cannot be reached. */
-		mem.mapRegion(HIGH_VECTOR_BASE, new ByteArrayRegion(HIGH_VECTOR_SIZE));
-		ram.load(image);
-
+		//mem.mapRegion(HIGH_VECTOR_BASE, new ByteArrayRegion(HIGH_VECTOR_SIZE));
+		mem.load(image);
+                
 		/* A Pi 2 kernel needs r0/r1/r2 boot parameters — in particular a DTB
 		 * in r2 — or it fails before console initialisation. */
-		Pi2BootParams.install(cpu);
+		//Pi2BootParams.install(cpu);
 
-		wireTimer(cpu);
+		//wireTimer(cpu);
 		return cpu;
 	}
 
@@ -77,13 +76,13 @@ public final class Pi2Loader {
 		return cpu;
 	}
 
-	private static void wireTimer(CPU cpu) {
+	public static void wireTimer(CPU cpu) {
 		SystemTimer timer = new SystemTimer(cpu);
 		cpu.setSystemTimer(timer);
 		cpu.getVirtualMemorySpace().registerPeripheral(Pi2MemoryMap.SYSTEM_TIMER_BASE, 0x1000, timer);
 	}
 
-	private static MemoryRegion findRam(PhysicalMemorySpace mem) {
+	public static MemoryRegion findRam(PhysicalMemorySpace mem) {
 		for (PhysicalMemorySpace.MappedRegion mr : mem.getMappedRegions()) {
 			if (mr.getBase() == Pi2MemoryMap.RAM_BASE) {
 				return mr.getRegion();
@@ -99,7 +98,7 @@ public final class Pi2Loader {
 		}
 		byte[] image = readImage(args[0]);
 		CPU cpu = args.length >= 2 ? loadImageWithSd(image, args[1]) : loadImage(image);*/
-                CPU cpu = loadImage(readImage("/Users/xuyi/Downloads/OVMF-X64-r15214/qemu-rpi-kernel-master/native-emuation/5.4.51/kernel7.img"));
+                CPU cpu = loadImage(readImage("/Users/xuyi/Downloads/OVMF-X64-r15214/rpi-kernel/native-emuation/5.4.51/kernel7.img"));
 		cpu.reset();
 		cpu.go(0);
 	}
