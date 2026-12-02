@@ -168,7 +168,8 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		// screen). Clamp both sides to a minimum height and position the
 		// divider once the pane has a real size.
 		bottomSplit.setDividerLocation(0.58);
-		assembly.setMinimumSize(new Dimension(0, 170));
+		assembly.setMinimumSize(new Dimension(0, 220));
+		assembly.setPreferredSize(new Dimension(0, 220));
 		tp.setMinimumSize(new Dimension(0, 140));
 		bottomSplit.addComponentListener(new java.awt.event.ComponentAdapter() {
 			@Override

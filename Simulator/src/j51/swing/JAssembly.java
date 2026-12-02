@@ -305,7 +305,9 @@ public class JAssembly extends J51Panel
 			createTable();
                 }
 		int current = cpu.pc();
-		decode(current, 1000);
+		// Decode a full page of disassembly (maxPc = -1: no PC cap) so the
+		// table shows more than just the single current instruction.
+		decode(-1, 1000);
 
 		// If the PC left the decoded window (jumped backwards, or further than
 		// the decode cap), rebuild the table starting at the new PC so the
@@ -313,7 +315,7 @@ public class JAssembly extends J51Panel
 		if (current >= 0 && !containsPc(current)) {
 			startAddress = current;
 			createTable();
-			decode(current, 1000);
+			decode(-1, 1000);
 		}
 
 		int row = 0;
