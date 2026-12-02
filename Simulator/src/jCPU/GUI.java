@@ -71,6 +71,15 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	private final JTextPane codeText;
 	private final JInfo info;
 	private final JTextArea messages;
+	private final JX86Registers x86Registers;
+
+	private final JLabel statusCpu = new JLabel("CPU: -");
+	private final JLabel statusMode = new JLabel("Mode: -");
+	private final JLabel statusPc = new JLabel("PC: -");
+	private final JLabel statusState = new JLabel("State: -");
+	private final JLabel statusEvent = new JLabel(" ");
+	private final Timer debugTimer = new Timer(250, e -> refreshDebugState());
+	private boolean emulating;
 
 	private JToolBar toolBar = new JToolBar();
 	private final JTabbedPane tp;
@@ -135,6 +144,11 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		messages.setEditable(false);
 		messages.setFont(new Font("Monospaced", Font.PLAIN, 12));
 
+		x86Registers = new JX86Registers();
+		x86Registers.setVisible(false);
+		debugTimer.setRepeats(true);
+		debugTimer.setInitialDelay(0);
+
 		createMenuBar();
 		register.setChangeListener(this);
 
@@ -166,6 +180,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 
 		JPanel leftPanel = new JPanel(new BorderLayout());
 		//leftPanel.add(register, BorderLayout.NORTH);
+		leftPanel.add(x86Registers, BorderLayout.NORTH);
 		leftPanel.add(bottomSplit, BorderLayout.CENTER);
 
 		JScrollPane peripheralScroll = new JScrollPane(peripheral);
@@ -178,10 +193,14 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		JScrollPane messagesScroll = new JScrollPane(messages);
 		messagesScroll.setBorder(BorderFactory.createTitledBorder("Messages"));
 
+		JPanel south = new JPanel(new BorderLayout());
+		south.add(createStatusBar(), BorderLayout.NORTH);
+		south.add(messagesScroll, BorderLayout.CENTER);
+
 		setLayout(new BorderLayout());
 		add(toolBar, BorderLayout.NORTH);
 		add(mainSplit, BorderLayout.CENTER);
-		add(messagesScroll, BorderLayout.SOUTH);
+		add(south, BorderLayout.SOUTH);
 
 		panels.add(info);
 		panels.add(assembly);
@@ -191,6 +210,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		panels.add(code);
 		panels.add(csr);
 		panels.add(register);
+		panels.add(x86Registers);
 		panels.add(peripheral);
 
 		addWindowListener(new WindowAdapter()
@@ -239,8 +259,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					Class c = Class.forName(name);
 					setProgress("Loading class");
 					iCPU newCpu = (iCPU)c.newInstance();
-					SwingUtilities.invokeLater(() ->
-							code.setWideAddresses(newCpu instanceof jCPU.x86.CPU));
+					final boolean isX86 = newCpu instanceof jCPU.x86.CPU;
 					info.reset.setValue(0);
 					GUI.this.cpu = newCpu;
 					setProgress("Reset cpu");
@@ -258,6 +277,21 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					emulation(false);
 					messages(cpu.toString());
 					updateTabs();
+					SwingUtilities.invokeLater(() -> {
+						if (GUI.this.cpu != newCpu) {
+							return;
+						}
+						code.setWideAddresses(isX86);
+						x86Registers.setVisible(isX86);
+						if (x86Registers.getParent() != null) {
+							x86Registers.getParent().revalidate();
+						}
+						x86Registers.update(true);
+						updateStatusBar();
+						if (isX86) {
+							showX86BootAddress((jCPU.x86.CPU) newCpu);
+						}
+					});
 					setProgress("Garbage collection");
 					System.gc();
 				} catch (ClassNotFoundException ex) {
@@ -511,6 +545,10 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		SwingUtilities.invokeLater(() -> {
 			messages.append(msg + "\n");
 			messages.setCaretPosition(messages.getDocument().getLength());
+			if (!msg.startsWith("CPU Usage")) {
+				setStatusEvent(msg, msg.startsWith("[ERROR]"));
+			}
+			updateStatusBar();
 		});
 	}
 
@@ -524,6 +562,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 
 	private void emulation(boolean mode)
 	{
+		emulating = mode;
 		if (cpu != null){
 			cpu.setEmulation(mode);
 		}
@@ -533,7 +572,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		actionDebugReset.setEnabled(!mode);
 		actionDebugGo.setEnabled(!mode);
 		actionDebugTrace.setEnabled(!mode);
-		actionDebugStep.setEnabled(!mode);
+		actionDebugStep.setEnabled(!mode && (cpu == null || cpu.supportsStepOver()));
 		actionFileLoad.setEnabled(!mode);
 		actionFileExit.setEnabled(!mode);
 		actionToolsStatistics.setEnabled(!mode);
@@ -545,6 +584,12 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			panels.get(i).setEmulation(mode);
 		}
 
+		if (mode) {
+			debugTimer.start();
+		} else {
+			debugTimer.stop();
+		}
+		updateStatusBar();
 		updatePanel(false);
 	}
 
@@ -675,6 +720,90 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			b.setToolTipText(s);
 
 		return b;
+	}
+
+	private JComponent statusSeparator()
+	{
+		JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
+		separator.setPreferredSize(new Dimension(1, 16));
+		return separator;
+	}
+
+	private JPanel createStatusBar()
+	{
+		statusPc.setFont(new Font("Monospaced", Font.PLAIN, 12));
+		statusEvent.setFont(new Font("Monospaced", Font.PLAIN, 12));
+		statusEvent.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+
+		JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+		left.add(statusCpu);
+		left.add(statusSeparator());
+		left.add(statusMode);
+		left.add(statusSeparator());
+		left.add(statusPc);
+		left.add(statusSeparator());
+		left.add(statusState);
+
+		JPanel bar = new JPanel(new BorderLayout());
+		bar.add(left, BorderLayout.WEST);
+		bar.add(statusEvent, BorderLayout.CENTER);
+		Color separator = UIManager.getColor("Separator.foreground");
+		bar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
+				separator == null ? Color.GRAY : separator));
+		return bar;
+	}
+
+	private void updateStatusBar()
+	{
+		if (cpu == null) {
+			statusCpu.setText("CPU: -");
+			statusMode.setText("Mode: -");
+			statusPc.setText("PC: -");
+			statusState.setText("State: -");
+			return;
+		}
+
+		statusCpu.setText("CPU: " + cpu.getClass().getSimpleName());
+		if (cpu instanceof jCPU.x86.CPU x86) {
+			String mode = x86.isLongMode() ? "Long"
+					: (x86.getCore().isProtectedMode() ? "Protected" : "Real");
+			statusMode.setText("Mode: " + mode);
+			statusPc.setText(String.format("RIP: 0x%016X", x86.getPC64()));
+		} else {
+			statusMode.setText("Mode: -");
+			statusPc.setText(String.format("PC: 0x%08X", cpu.pc()));
+		}
+		statusState.setText("State: " + (emulating ? "Running" : "Paused"));
+	}
+
+	private void setStatusEvent(String message, boolean error)
+	{
+		String text = message == null ? "" : message;
+		int newline = text.indexOf('\n');
+		if (newline >= 0) {
+			text = text.substring(0, newline);
+		}
+		if (text.length() > 160) {
+			text = text.substring(0, 157) + "...";
+		}
+		statusEvent.setText(text);
+		Color normal = UIManager.getColor("Label.foreground");
+		statusEvent.setForeground(error ? Color.RED
+				: (normal == null ? Color.BLACK : normal));
+	}
+
+	private void refreshDebugState()
+	{
+		if (cpu == null) {
+			return;
+		}
+		if (x86Registers.isVisible()) {
+			x86Registers.update(false);
+		}
+		if (cpu instanceof jCPU.x86.CPU && code.isShowing()) {
+			code.update(false);
+		}
+		updateStatusBar();
 	}
 
 	void createMenuBar()
@@ -1674,6 +1803,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					}
 					cpu.step();
 					updatePanel(false);
+					updateStatusBar();
 				} catch (Exception ex) {
 					showError("Failed to execute step: " + ex.getMessage(), ex);
 				}
@@ -1735,6 +1865,10 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			{
 				if (cpu == null) {
 					showError("No simulator loaded. Select a CPU from the CPU menu first.", null);
+					return;
+				}
+				if (!cpu.supportsStepOver()) {
+					messages("Step over is not implemented for this CPU. Use Step into instead.");
 					return;
 				}
 				thread = new Thread(() -> {

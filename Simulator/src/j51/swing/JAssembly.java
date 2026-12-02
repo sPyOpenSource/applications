@@ -5,6 +5,8 @@
 package j51.swing;
 
 import java.awt.*;
+import java.util.HashSet;
+import java.util.Set;
 import javax.swing.*;
 import javax.swing.table.*;
 
@@ -25,7 +27,7 @@ public class JAssembly extends J51Panel
 {
 	private final AbstractTableModel tm;
 	private final JTable jt;
-	private FastArray breakPoint = new FastArray();
+	private final Set<Integer> breakPoints = new HashSet<>();
 	private FastArray pcs = new FastArray();
 	private boolean completed = false;
 	private int startAddress;
@@ -82,7 +84,7 @@ public class JAssembly extends J51Panel
 				pc = pc(r);
 				switch (c){
 					case	0:
-						return breakPoint.get(r);
+						return breakPoints.contains(pc(r));
 						
 					case	1:
 						return Hex.bin2dword(pc);
@@ -128,8 +130,13 @@ public class JAssembly extends J51Panel
 			public void setValueAt(Object v,int r,int c)
 			{
 				Boolean b = (Boolean)v;
-				breakPoint.set(r,b);
-				cpu.setBreakPoint(pc(r), b);
+				int address = pc(r);
+				if (b) {
+					breakPoints.add(address);
+				} else {
+					breakPoints.remove(address);
+				}
+				cpu.setBreakPoint(address, b);
 			}
 		};
 
@@ -180,7 +187,6 @@ public class JAssembly extends J51Panel
 				break;
 			count++;
 			pcs.add(pc);
-			breakPoint.add(false);
 			pc += cpu.getLengthAt(pc);
 			tm.fireTableRowsInserted(pcs.size() - 1, pcs.size() - 1);
 		}
@@ -191,7 +197,6 @@ public class JAssembly extends J51Panel
 	private void createTable()
 	{
 		pcs.clear();
-		breakPoint.clear();
 		completed = false;
 
 		for(int i = 0; i < tm.getColumnCount(); i++) 
@@ -224,12 +229,14 @@ public class JAssembly extends J51Panel
 	public void setCpu(iCPU cpu)
 	{
 		super.setCpu(cpu);
+		breakPoints.clear();
 		createTable();
 	}
 
 	public void setStartAddress(int address)
 	{
 		startAddress = Math.max(0, address);
+		breakPoints.clear();
 		createTable();
 		update(false);
 	}
@@ -242,20 +249,51 @@ public class JAssembly extends J51Panel
 		return (String) tm.getValueAt(0, 1);
 	}
 
+	boolean isBreakPointAt(int row)
+	{
+		return row >= 0 && row < pcs.size() && breakPoints.contains(pc(row));
+	}
+
+	void setBreakPointAt(int row, boolean value)
+	{
+		tm.setValueAt(value, row, 0);
+	}
+
+	private boolean containsPc(int address)
+	{
+		for (int i = 0; i < pcs.size(); i++){
+			if (pc(i) == address){
+				return true;
+			}
+		}
+		return false;
+	}
+
 
         @Override
 	public void update(boolean force)
 	{
 		if (force){
+			breakPoints.clear();
 			createTable();
                 }
+		int current = cpu.pc();
+		decode(current, 1000);
+
+		// If the PC left the decoded window (jumped backwards, or further than
+		// the decode cap), rebuild the table starting at the new PC so the
+		// selected row is always the live instruction.
+		if (current >= 0 && !containsPc(current)) {
+			startAddress = current;
+			createTable();
+			decode(current, 1000);
+		}
+
 		int row = 0;
-		decode(cpu.pc(), 1000);
-		
 		for (int i = 0 ; i < pcs.size() ; i++){
 			//System.out.println("Row "+i+" = "+Hex.bin2word(pc(i))+" Search "+Hex.bin2word(cpu.pc()));
 
-			if (pc(i) >= cpu.pc()){
+			if (pc(i) >= current){
 				row = i;
 				break;
 			}

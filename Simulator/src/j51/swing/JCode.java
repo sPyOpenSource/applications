@@ -15,9 +15,39 @@ import java.awt.Graphics;
  */
 public class JCode extends JData
 {
+	private boolean followingPc;
+
 	public JCode()
 	{
 		super("Code", 0, 0x10000);
+	}
+
+	@Override
+	public void update(boolean force)
+	{
+		if (cpu != null) {
+			int pc = cpu.pc();
+			boolean visiblePc = pc >= 0 && pc < cpu.getCodeSize();
+			if (visiblePc) {
+				int visible = getVisibleByteCount();
+				if (!followingPc && visible > 0
+						&& (pc < getBaseAddress() || pc >= getBaseAddress() + visible)) {
+					followingPc = true;
+					try {
+						moveAddress(pc & ~0xf);
+					} finally {
+						followingPc = false;
+					}
+				}
+
+				int length = Math.max(1, Math.min(16, cpu.getLengthAt(pc)));
+				setHighlight(pc, length);
+			} else {
+				setHighlight(-1, 0);
+			}
+		}
+
+		super.update(force);
 	}
 
         @Override

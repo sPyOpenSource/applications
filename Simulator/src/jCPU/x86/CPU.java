@@ -355,6 +355,30 @@ public class CPU extends jx.disass.x86
 		core.setPC(pc);
 	}
 
+	@Override
+	public int pc()
+	{
+		return core.getPC();
+	}
+
+	@Override
+	public void pc(int address)
+	{
+		core.setPC(address);
+	}
+
+	@Override
+	public boolean supportsStepOver()
+	{
+		return false;
+	}
+
+	@Override
+	public void reset()
+	{
+		core.reset();
+	}
+
 	/**
 	 * Enable 64-bit long mode and switch the instruction executor to the
 	 * x86-64 decoder.  Call this before starting execution of a PE32+

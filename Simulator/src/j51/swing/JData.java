@@ -3,12 +3,14 @@ package j51.swing;
 
 import j51.util.Hex;
 import java.awt.CardLayout;
+import java.awt.Color;
 import java.awt.GridBagConstraints;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.UIManager;
 
 /**
  *
@@ -28,6 +30,9 @@ public abstract class JData extends J51Panel
 	private JHexField jtop;
 	private JHexField jtopWord, jtopDword;
 	private JPanel jtopPanel;
+	private int highlightAddress = -1;
+	private int highlightLength;
+	private static final Color HIGHLIGHT_BACKGROUND = new Color(255, 245, 160);
 	
 	JData(String title, int _bottom, int _top)
 	{
@@ -191,14 +196,72 @@ public abstract class JData extends J51Panel
 
 	public void setAddress(int base)
 	{
+		moveAddress(base);
+		update(false);
+	}
+
+	/**
+	 * Move the visible window without triggering a data refresh. Subclasses use
+	 * this when they need to follow the program counter and still apply their
+	 * own highlight before the single refresh.
+	 */
+	protected void moveAddress(int base)
+	{
 		this.base = base;
 		for (int i = 0; i < row; i++){
 			address[i].setText(wideAddresses
 					? Hex.bin2dword(base + 16 * i)
 					: Hex.bin2word(base + 16 * i));
 		}
+	}
 
-		update(false);
+	protected int getBaseAddress()
+	{
+		return base;
+	}
+
+	protected int getVisibleByteCount()
+	{
+		return row * 16;
+	}
+
+	/**
+	 * Mark the bytes at {@code address} as the current instruction. The
+	 * highlight is applied on the next {@link #update(boolean)}; pass a
+	 * non-positive length to clear it.
+	 */
+	public void setHighlight(int address, int length)
+	{
+		highlightAddress = address;
+		highlightLength = length;
+	}
+
+	boolean isHighlighted(int address)
+	{
+		return highlightAddress >= 0 && highlightLength > 0
+				&& address >= highlightAddress
+				&& address < highlightAddress + highlightLength;
+	}
+
+	private void applyHighlight()
+	{
+		Color normal = UIManager.getColor("TextField.background");
+		if (normal == null) {
+			normal = Color.WHITE;
+		}
+		for (int i = 0; i < row * 16; i++){
+			bytes[i].setBackground(normal);
+		}
+
+		if (highlightAddress < 0 || highlightLength <= 0){
+			return;
+		}
+
+		int start = Math.max(highlightAddress, base);
+		int end = Math.min(highlightAddress + highlightLength, base + row * 16);
+		for (int address = start; address < end; address++){
+			bytes[address - base].setBackground(HIGHLIGHT_BACKGROUND);
+		}
 	}
 
         @Override
@@ -209,6 +272,7 @@ public abstract class JData extends J51Panel
 				bytes[i * 16 + j].setValue(getByte(base + i * 16 + j));
                         }
                 }
+		applyHighlight();
 	}
 
 	public void setTop(int top)

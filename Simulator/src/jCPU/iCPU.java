@@ -111,6 +111,9 @@ public interface iCPU {
 
     default void pass() throws Exception {}
 
+    /** Whether this CPU implements method-level single stepping. */
+    default boolean supportsStepOver() { return true; }
+
     public int step() throws Exception;
 
     public void go(int i) throws Exception;
