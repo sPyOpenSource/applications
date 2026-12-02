@@ -2,6 +2,7 @@ package AI;
 
 import AI.Models.Info;
 import jx.timer.TimerManager;
+import jx.timerpc.SleepManagerImpl;
 import jx.timerpc.TimerManagerImpl;
 import jx.zero.IRQ;
 import jx.zero.InitialNaming;
@@ -38,7 +39,7 @@ public class AILogic extends AIZeroLogic
         timerManager = new TimerManagerImpl();
 	mem.getInitialNaming().registerPortal(timerManager, "TimerManager");
         //InitialNaming.getInitialNaming().registerPortal(timerManager, "TimerManager");
-        sleepManager = new jx.timerpc.SleepManagerImpl();
+        sleepManager = new SleepManagerImpl();
         mem.getInitialNaming().registerPortal(sleepManager, "SleepManager");
         //colorCamera  = new MotionDetection(filter, threshold);
         //depthCamera = new PointCloud();
