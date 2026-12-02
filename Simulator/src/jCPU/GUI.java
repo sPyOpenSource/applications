@@ -288,6 +288,12 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 						}
 						x86Registers.update(true);
 						updateStatusBar();
+						// Populate the assembler from the current PC right after
+						// CPU load so the panel is not empty until the user
+						// triggers a PC-related action. For x86 with a boot
+						// address, showX86BootAddress() re-bases from the boot
+						// PC immediately after.
+						assembly.update(false);
 						if (isX86) {
 							showX86BootAddress((jCPU.x86.CPU) newCpu);
 						}
