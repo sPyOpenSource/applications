@@ -22,6 +22,7 @@ package jCPU.x86;
 import jCPU.MCS51.MCS51Peripheral;
 import jCPU.MCS51.SfrReadListener;
 import jCPU.MCS51.SfrWriteListener;
+import jCPU.InterruptStatistic;
 import javax.swing.JFrame;
 
 import java.awt.GraphicsEnvironment;
@@ -377,6 +378,18 @@ public class CPU extends jx.disass.x86
 	public void reset()
 	{
 		core.reset();
+	}
+
+	@Override
+	public int getInterruptCount()
+	{
+		return core.getInterruptCount();
+	}
+
+	@Override
+	public InterruptStatistic getInterruptAt(int i)
+	{
+		return core.getInterruptAt(i);
 	}
 
 	/**

@@ -91,7 +91,7 @@ public class JAssembly extends J51Panel
 						
 					case	2:
 					{
-						String d = cpu.getDecodeAt(pc);
+						String d = safeDecodeAt(pc);
 						return d.length() > 5 ? d.substring(5) : d;
 					}
 					default:
@@ -172,7 +172,7 @@ public class JAssembly extends J51Panel
 			pc = startAddress;
                 } else {
 			pc = pc(pcs.size() - 1);
-			pc += cpu.getLengthAt(pc);
+			pc += safeLengthAt(pc);
 		}
 	
 		int from = pcs.size();
@@ -187,7 +187,10 @@ public class JAssembly extends J51Panel
 				break;
 			count++;
 			pcs.add(pc);
-			pc += cpu.getLengthAt(pc);
+			// The x86 decoder does not implement every opcode; an unsupported
+			// instruction must not abort the whole disassembly table. Advance by
+			// a single byte and keep decoding so the rest of the window shows.
+			pc += safeLengthAt(pc);
 			tm.fireTableRowsInserted(pcs.size() - 1, pcs.size() - 1);
 		}
 
@@ -267,6 +270,30 @@ public class JAssembly extends J51Panel
 			}
 		}
 		return false;
+	}
+
+	/** Length of the instruction at {@code pc}, or 1 when the decoder cannot
+	 *  decode it.  Never throws, so a single unsupported opcode cannot abort
+	 *  the whole disassembly table. */
+	private int safeLengthAt(int pc)
+	{
+		try {
+			int len = cpu.getLengthAt(pc);
+			return len > 0 ? len : 1;
+		} catch (Throwable t) {
+			return 1;
+		}
+	}
+
+	/** Textual decode of the instruction at {@code pc}, or the raw hex bytes
+	 *  when the decoder cannot decode it.  Never throws. */
+	private String safeDecodeAt(int pc)
+	{
+		try {
+			return cpu.getDecodeAt(pc);
+		} catch (Throwable t) {
+			return Hex.bin2dword(pc) + " ??";
+		}
 	}
 
 

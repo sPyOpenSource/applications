@@ -1,9 +1,11 @@
 package jCPU.x86;
 
+import jCPU.InterruptStatistic;
 import jCPU.iCPU;
 import jCPU.CallListener;
 import jCPU.Peripheral;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -263,6 +265,11 @@ public class X86Core implements iCPU
 
     private IntHandler intHandler;
 
+    /** Interrupt statistics delivered through {@link #handleInt}, in delivery
+     *  order.  Used by the GUI Tools -> Interrupt view. */
+    private final ArrayList<InterruptStatistic> interruptStatistics = new ArrayList<>();
+    private final HashMap<Integer, InterruptStatistic> interruptIndex = new HashMap<>();
+
     public void setIntHandler(IntHandler handler) { this.intHandler = handler; }
 
     /**
@@ -271,6 +278,26 @@ public class X86Core implements iCPU
      */
     public void handleInt(int vector) {
         if (intHandler != null) intHandler.handleInt(this, vector);
+        InterruptStatistic stat = interruptIndex.get(vector);
+        if (stat == null) {
+            stat = new InterruptStatistic(null, "INT 0x" + Integer.toHexString(vector).toUpperCase());
+            interruptIndex.put(vector, stat);
+            interruptStatistics.add(stat);
+        }
+        stat.incCounter();
+    }
+
+    /** Returns the number of distinct interrupt vectors delivered so far. */
+    public int getInterruptCount() {
+        return interruptStatistics.size();
+    }
+
+    /** Returns the {@code i}-th interrupt statistic, in delivery order. */
+    public InterruptStatistic getInterruptAt(int i) {
+        if (i >= 0 && i < interruptStatistics.size()) {
+            return interruptStatistics.get(i);
+        }
+        return null;
     }
 
     /**
