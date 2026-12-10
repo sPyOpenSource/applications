@@ -269,6 +269,9 @@ public class NetInit implements jx.net.NetInit, Service {
             nics = (NetworkDevice[]) finder.find(naming);
             if (nics != null && nics.length != 0) break;
         }
+	if (nics == null || nics.length == 0) {
+	    throw new RuntimeException("no supported network device found (NetInit only has a driver for AMD PCnet, PCI 1022:2000)");
+	}
 	NetworkDevice nic = nics[0];
 
 	nic.setReceiveMode(NetworkDevice.RECEIVE_MODE_INDIVIDUAL);
