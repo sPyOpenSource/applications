@@ -1,4 +1,4 @@
-name: Simulator x86 tests
+name: Simulator x86 tests and static analysis
 
 on:
   push:
@@ -19,3 +19,14 @@ jobs:
           java-version: '17'
       - name: Build the x86 emulator and run its tests
         run: Simulator/test/jCPU/x86/run-tests.sh
+
+  spotbugs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Static analysis of the x86 emulator with SpotBugs
+        run: Simulator/test/jCPU/x86/run-spotbugs.sh
