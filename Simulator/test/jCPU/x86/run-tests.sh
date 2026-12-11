@@ -10,7 +10,7 @@ lib=${1:-build/test-lib}
 classes=build/x86-test-classes
 mkdir -p "$lib" "$classes"
 for jar in junit/junit/4.13.2/junit-4.13.2.jar org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar; do
-    [ -f "$lib/${jar##*/}" ] || curl -sSfL -o "$lib/${jar##*/}" "https://repo1.maven.org/maven2/$jar"
+    [ -f "$lib/${jar##*/}" ] || curl -sSfL --retry 5 -o "$lib/${jar##*/}" "https://repo1.maven.org/maven2/$jar"
 done
 
 # These need code from other repositories (nasm, jx.compiler).
