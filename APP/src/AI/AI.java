@@ -11,6 +11,7 @@ import jx.zero.Naming;
 import jx.zero.debug.DebugChannel;
 import jx.zero.debug.DebugOutputStream;
 import jx.zero.debug.DebugPrintStream;
+import jx.zero.timer.SleepManager;
 
 import org.jnode.driver.block.usb.storage.scsi.USBStorageMount;
 import org.jnode.driver.bus.usb.USBHubMonitor;
@@ -41,12 +42,11 @@ public final class AI
         IO = new AIIO(naming);
         log = new AILogic(IO.getMemory());
         logThread = new Thread(log, "logic");
-        
         PCIAccess pci = (PCIAccess)IO.getMemory().getInitialNaming().lookup("PCIAccess");
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
             if(PCICodes.lookupClass(dev.getClassCode()).startsWith("USB")){
-                UHCIDriver driver = new UHCIDriver(dev, log.getSM());
+                UHCIDriver driver = new UHCIDriver(dev, (SleepManager)IO.getMemory().getInitialNaming().lookup("SleepManager"));
                 USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), log.getSM());
                 // Wire USB mass storage devices: on attach, mount a FatFileSystem
                 monitor.addAttachListener(new USBStorageMount());
@@ -73,6 +73,7 @@ public final class AI
             public void run() {
                 try {
                     NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
+
                     WebServer.main(new String[0]);
                 } catch (Exception e) {
                     Debug.out.println("WebServer: failed to start: " + e.getMessage());
