@@ -182,7 +182,7 @@ public class USBStorageSCSIHostDriver
         }
 
         @Override
-        public int executeCommand(CDB cdb, Memory data, int dataOffset, long timeout)
+        public int executeCommand(CDB cdb, Memory data, int dataOffset, int timeout)
             throws Exception, InterruptedException {
             //log.debug("*** execute command ***");
             ITransport t = storageDeviceData.getTransport();

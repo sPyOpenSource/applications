@@ -58,7 +58,7 @@ public abstract class SCSIDevice implements Device {
      * @return the number of transfered bytes.
      */
     public abstract int executeCommand(CDB cdb, Memory data,
-                                       int dataOffset, long timeout) throws SCSIException,
+                                       int dataOffset, int timeout) throws SCSIException,
         Exception, InterruptedException;
 
     /**
@@ -88,7 +88,7 @@ public abstract class SCSIDevice implements Device {
          *      byte[], int, long)
          */
         public int executeCommand(CDB cdb, Memory data, int dataOffset,
-                                  long timeout) throws SCSIException, Exception,
+                                  int timeout) throws SCSIException, Exception,
             InterruptedException {
             return dev.executeCommand(cdb, data, dataOffset, timeout);
         }

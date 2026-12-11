@@ -72,7 +72,7 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
      * (non-Javadoc)
      * @see org.jnode.driver.block.usb.storage.ITransport#transport(org.jnode.driver.bus.scsi.CDB, int)
      */
-    public void transport(CDB cdb, Memory data, int dataOffset, long timeout) throws USBException {
+    public void transport(CDB cdb, Memory data, int dataOffset, int timeout) throws USBException {
         while (!casLock.casInt(this, 0, 1)) {
             Object seen = lockChanged.get();
             lockChanged.blockIfEqual(seen);

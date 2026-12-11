@@ -31,7 +31,7 @@ public interface ITransport {
      * @param dataOffset
      * @param timeout
      */
-    public void transport(CDB cdb, Memory data, int dataOffset, long timeout) throws USBException;
+    public void transport(CDB cdb, Memory data, int dataOffset, int timeout) throws USBException;
 
     /**
      * @throws USBException
