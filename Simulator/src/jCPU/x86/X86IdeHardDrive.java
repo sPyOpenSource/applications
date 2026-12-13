@@ -22,7 +22,7 @@ public class X86IdeHardDrive extends X86IdeDevice
         // Pre-create / zero-fill the image file so the size is stable.
         if (image != null)
         {
-            image.setLength(sectorCount * SECTOR_SIZE);
+            image.setLength((long) sectorCount * SECTOR_SIZE);
         }
     }
 

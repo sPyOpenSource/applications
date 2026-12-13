@@ -213,7 +213,7 @@ public class X86FatFileSystem
                 {
                     return null; // end of directory
                 }
-                if (sector[off] == 0xE5)
+                if ((sector[off] & 0xFF) == 0xE5)
                 {
                     continue; // deleted entry
                 }
@@ -366,7 +366,7 @@ public class X86FatFileSystem
                 {
                     break; // end of directory
                 }
-                if (sector[off] == 0xE5)
+                if ((sector[off] & 0xFF) == 0xE5)
                 {
                     continue; // deleted entry
                 }

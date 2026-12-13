@@ -13,7 +13,7 @@ sha256=b9d4d25e53cd4202b2dc19c549c0ff54f8a72fc76a71a8c40dee94422c67ebea
 spotbugs=${1:-build/spotbugs/spotbugs-$version}
 if [ ! -f "$spotbugs/lib/spotbugs.jar" ]; then
     mkdir -p build/spotbugs
-    curl -sSfL -o build/spotbugs/spotbugs.tgz \
+    curl -sSfL --retry 5 -o build/spotbugs/spotbugs.tgz \
         "https://github.com/spotbugs/spotbugs/releases/download/$version/spotbugs-$version.tgz"
     echo "$sha256  build/spotbugs/spotbugs.tgz" | sha256sum -c -
     tar -xzf build/spotbugs/spotbugs.tgz -C build/spotbugs
