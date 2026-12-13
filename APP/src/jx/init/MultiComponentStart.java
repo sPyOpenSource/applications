@@ -35,8 +35,15 @@ public class MultiComponentStart {
 	Vector start = new Vector();
 
         for (ComponentSpec component : componentSpec) {
-            String initLib = component.getString("InitLib");
-            String startClass = component.getString("StartClass");
+            String initLib = null;
+            String startClass = null;
+            try {
+                initLib = component.getString("InitLib");
+                startClass = component.getString("StartClass");
+            } catch(NameNotFoundException e) {
+                Debug.out.println("Component missing InitLib or StartClass, skipping.");
+                continue;
+            }
             // optional parameters
             String[] argv = new String[]{};
             String schedulerClass = null;

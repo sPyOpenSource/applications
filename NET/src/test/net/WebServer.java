@@ -66,6 +66,10 @@ public class WebServer {
 
 	    // create buffer
 	    MemoryManager memoryManager = (MemoryManager)InitialNaming.getInitialNaming().lookup("MemoryManager");
+	    if (memoryManager == null) {
+		Debug.out.println("WebServer: MemoryManager portal not available, waiting...");
+		memoryManager = (MemoryManager)LookupHelper.waitUntilPortalAvailable(InitialNaming.getInitialNaming(), "MemoryManager");
+	    }
 	    buffer = memoryManager.alloc(1024);
 
 	    if (opt_dummyfiles) {
@@ -82,7 +86,13 @@ public class WebServer {
 	    }
 	}
 
-	ServerSocket ssock = new ServerSocket(port);
+	ServerSocket ssock = null;
+	try {
+	    ssock = new ServerSocket(port);
+	} catch (Throwable t) {
+	    Debug.out.println("WebServer: could not create ServerSocket on port " + port + ": " + t.getClass().getName() + ": " + t.getMessage());
+	    throw new Error("WebServer: could not create ServerSocket on port " + port, t);
+	}
 
 	if (opt_threads) Debug.out.println("Webserver: use one thread per connection");
 	else Debug.out.println("Webserver: use one domain per connection");
@@ -128,7 +138,7 @@ public class WebServer {
 
     private void startWorkerDomain(final Socket sock){
 	String domainName = "Servlet";
-	String mainLib = "init.jll";
+	String mainLib = "init2.jll";
 	String startClass = "test/net/TCPWebWorker";
 	String[] argv = new String[0];
 	Object[] portals = new Object [] { sock, fs };

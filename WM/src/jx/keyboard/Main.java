@@ -11,9 +11,9 @@ public class Main
 	keyboard = new KeyboardImpl();
 
 	if (keyboard.keyboardHardwareAvailable()) {
-	    Debug.out.println ("    init keyboard");
+	    //Debug.out.println ("    init keyboard");
 	    keyboard.init();
-	    Debug.out.println ("    keyboard initialized");
+	    //Debug.out.println ("    keyboard initialized");
 
 	    Naming naming = InitialNaming.getInitialNaming();
 	    String wmName = args.length > 0 ? args[0] : "WindowManager";

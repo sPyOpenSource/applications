@@ -1,6 +1,6 @@
 package jx.keyboard;
 
-import jx.zero.InitialNaming;
+
 import jx.zero.Ports;
 import jx.zero.FirstLevelIrqHandler;
 import jx.zero.IRQ;
@@ -10,6 +10,7 @@ import jx.zero.Service;
 import jx.zero.Naming;
 import jx.zero.Debug;
 import jx.zero.ThreadEntry;
+import jx.zero.InitialNaming;
 
 import jx.devices.Keyboard;
 import jx.devices.KeyListener;

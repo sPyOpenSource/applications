@@ -6,7 +6,6 @@ import jx.devices.pci.PCIDevice;
 import jx.netmanager.NetInit;
 
 import jx.zero.Debug;
-import jx.zero.InitialNaming;
 import jx.zero.Naming;
 import jx.zero.debug.DebugChannel;
 import jx.zero.debug.DebugOutputStream;
@@ -38,16 +37,18 @@ public final class AI
      */
     public AI(Naming naming)
     {
-        Debug.out = new DebugPrintStream(new DebugOutputStream((DebugChannel) InitialNaming.getInitialNaming().lookup("DebugChannel0")));
+        Debug.out = new DebugPrintStream(new DebugOutputStream((DebugChannel) naming.lookup("DebugChannel0")));
         IO = new AIIO(naming);
         log = new AILogic(IO.getMemory());
         logThread = new Thread(log, "logic");
         PCIAccess pci = (PCIAccess)IO.getMemory().getInitialNaming().lookup("PCIAccess");
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
-            if(PCICodes.lookupClass(dev.getClassCode()).startsWith("USB")){
-                UHCIDriver driver = new UHCIDriver(dev, (SleepManager)IO.getMemory().getInitialNaming().lookup("SleepManager"));
-                USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), log.getSM());
+            String name = PCICodes.lookupClass(dev.getClassCode());
+            if(name.startsWith("USB")){
+                SleepManager sleepManager = (SleepManager)IO.getMemory().getInitialNaming().lookup("SleepManager");
+                UHCIDriver driver = new UHCIDriver(dev, sleepManager);
+                USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
                 // Wire USB mass storage devices: on attach, mount a FatFileSystem
                 monitor.addAttachListener(new USBStorageMount());
                 monitor.startMonitor();
@@ -57,44 +58,49 @@ public final class AI
     
     public void start()
     {
-        logThread.start();
-        IO.start();
-        // Verify the USB mass storage mount (waits for the USBFS portal)
-        /*new Thread(new Runnable() {
+        try {
+            logThread.start();
+            IO.start();
+            // Verify the USB mass storage mount (waits for the USBFS portal)
+            /*new Thread(new Runnable() {
             @Override
             public void run() {
-                USBMassStorageTest.main(null);
+            USBMassStorageTest.main(null);
             }
-        }, "USBMassStorageTest").start();*/
-        // Start the HTTP server on port 80 (no filesystem). Blocks on the NET
-        // portal until the network stack is up, then accepts connections.
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
-
-                    WebServer.main(new String[0]);
-                } catch (Exception e) {
-                    Debug.out.println("WebServer: failed to start: " + e.getMessage());
+            }, "USBMassStorageTest").start();*/
+            // Start the HTTP server on port 80 (no filesystem). Blocks on the NET
+            // portal until the network stack is up, then accepts connections.
+            Thread thread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
+                        WebServer.main(new String[0]);
+                    } catch (Exception t) {
+                        Debug.out.println("WebServer: failed to start: " + t.getClass().getName() + ": " + t.getMessage());
+                    }
                 }
-            }
-        }, "WebServer").start();
-        // Media change / eject/insert test
-        /*new Thread(new Runnable() {
+            }, "WebServer");
+            thread.start();
+            // Media change / eject/insert test
+            /*new Thread(new Runnable() {
             @Override
             public void run() {
-                MediaChangeTest.main(null);
+            MediaChangeTest.main(null);
             }
-        }, "MediaChangeTest").start();*/
-        // Large file / multi-sector transfer test
-        /*new Thread(new Runnable() {
+            }, "MediaChangeTest").start();*/
+            // Large file / multi-sector transfer test
+            /*new Thread(new Runnable() {
             @Override
             public void run() {
-                LargeFileTest.main(null);
+            LargeFileTest.main(null);
             }
-        }, "LargeFileTest").start();*/
-        System.out.println("AI running...");
+            }, "LargeFileTest").start();*/
+            System.out.println("AI running...");
+            jx.init.Main.init(IO.getMemory().getInitialNaming());
+        } catch (Exception ex) {
+            //Logger.getLogger(AI.class.getName()).log(Level.SEVERE, null, ex);
+        }
     }
     
     public AIIO getIO(){
@@ -104,7 +110,6 @@ public final class AI
     public static void init(Naming naming) throws Exception {
         AI instance = new AI(naming);
         instance.start();
-        jx.init.Main.main(new String[] {"boot.rc"});
     }
     
     public static void main(String[] args){

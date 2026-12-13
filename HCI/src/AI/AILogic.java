@@ -41,7 +41,7 @@ public class AILogic extends AIZeroLogic
         //InitialNaming.getInitialNaming().registerPortal(timerManager, "TimerManager");
         sleepManager = new SleepManagerImpl();
         mem.getInitialNaming().registerPortal(sleepManager, "SleepManager");
-        InitialNaming.getInitialNaming().registerPortal(sleepManager, "SleepManager");
+        //InitialNaming.getInitialNaming().registerPortal(sleepManager, "SleepManager");
         //colorCamera  = new MotionDetection(filter, threshold);
         //depthCamera = new PointCloud();
         /*accFilter = new VectorFilter(10, 10, 0.0001, 0.1, 0.1 / 3);
@@ -122,9 +122,5 @@ public class AILogic extends AIZeroLogic
         for(int i = 0; i < 200; i++){
             System.out.println(LSFR32());
         }
-    }
-
-    public SleepManager getSM() {
-        return sleepManager;
     }
 }

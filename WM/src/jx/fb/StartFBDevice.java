@@ -40,8 +40,13 @@ public class StartFBDevice {
 	    dargs.copyInto(devargs);
 
 	    componentManager.load(libName);
-	    DeviceFinder finder = (DeviceFinder)Class.forName(className).newInstance();
-	    devices = finder.find(naming);
+	    try {
+		DeviceFinder finder = (DeviceFinder)Class.forName(className).newInstance();
+		devices = finder.find(naming);
+	    } catch (Exception e) {
+		Debug.out.println("Unable to load framebuffer driver " + className + ": " + e);
+		continue;
+	    }
 	    if (devices != null && devices[0] != null) {
 		FramebufferDevice fb = (FramebufferDevice) devices[0];
 		naming.registerPortal(fb, fbName);
