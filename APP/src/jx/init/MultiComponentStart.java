@@ -79,7 +79,6 @@ public class MultiComponentStart {
             start.addElement(info);
         }
 
-        
 	for(int i = 0; i < start.size(); i++) {
 	    final StartInfo info = (StartInfo)start.elementAt(i);
 	    cpuManager.start(cpuManager.createCPUState(new ThreadEntry() {

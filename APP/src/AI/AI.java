@@ -41,6 +41,7 @@ public final class AI
         IO = new AIIO(naming);
         log = new AILogic(IO.getMemory());
         logThread = new Thread(log, "logic");
+        //NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
         PCIAccess pci = (PCIAccess)IO.getMemory().getInitialNaming().lookup("PCIAccess");
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
@@ -74,14 +75,13 @@ public final class AI
                 @Override
                 public void run() {
                     try {
-                        NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
                         WebServer.main(new String[0]);
                     } catch (Exception t) {
                         Debug.out.println("WebServer: failed to start: " + t.getClass().getName() + ": " + t.getMessage());
                     }
                 }
             }, "WebServer");
-            thread.start();
+            //thread.start();
             // Media change / eject/insert test
             /*new Thread(new Runnable() {
             @Override
