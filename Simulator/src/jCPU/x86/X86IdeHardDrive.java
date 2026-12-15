@@ -10,7 +10,7 @@ import java.io.*;
  * image path is given the device is purely virtual (all reads return zero,
  * writes are silently discarded).</p>
  */
-public class X86IdeHardDrive extends X86IdeDevice
+public final class X86IdeHardDrive extends X86IdeDevice
 {
     public X86IdeHardDrive(String model, int sectorCount, String imagePath)
             throws IOException
