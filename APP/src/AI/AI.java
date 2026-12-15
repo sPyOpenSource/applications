@@ -69,19 +69,6 @@ public final class AI
             USBMassStorageTest.main(null);
             }
             }, "USBMassStorageTest").start();*/
-            // Start the HTTP server on port 80 (no filesystem). Blocks on the NET
-            // portal until the network stack is up, then accepts connections.
-            /*Thread thread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        WebServer.main(new String[0]);
-                    } catch (Exception t) {
-                        Debug.out.println("WebServer: failed to start: " + t.getClass().getName() + ": " + t.getMessage());
-                    }
-                }
-            }, "WebServer");*/
-            //thread.start();
             // Media change / eject/insert test
             /*new Thread(new Runnable() {
             @Override
@@ -122,7 +109,6 @@ public final class AI
             }*/
             //AI instance = new AI();
             //instance.start();
-            //jx.keyboard.Main.main(new String[]{"WindowManager"});
             //ConsoleImpl.init(InitialNaming.getInitialNaming());
         } catch (Exception ex) {
             //Logger.getLogger(AI.class.getName()).log(Level.SEVERE, null, ex);
