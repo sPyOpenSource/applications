@@ -4,6 +4,9 @@
 # a directory that already holds them is given.
 #
 # Usage: Simulator/test/jCPU/x86/run-tests.sh [jar directory]
+#
+# Extra options for the JVM that runs the tests (e.g. a coverage agent) can
+# be given in X86_TEST_JAVA_OPTS.
 set -e
 cd "$(dirname "$0")/../../.."                   # Simulator/
 lib=${1:-build/test-lib}
@@ -20,5 +23,5 @@ tests=$(ls test/jCPU/x86/*Test.java | grep -Ev "$skip")
 # RESERVED.java is listed because its package does not match its directory.
 javac -nowarn -encoding UTF-8 -d "$classes" -sourcepath src -cp "$lib/*" \
     src/jCPU/x86/X86*.java src/jCPU/x86/i8086.java src/jCPU/MCS51/graph/RESERVED.java $tests
-java -Djava.awt.headless=true -cp "$classes:$lib/*" org.junit.runner.JUnitCore \
+java $X86_TEST_JAVA_OPTS -Djava.awt.headless=true -cp "$classes:$lib/*" org.junit.runner.JUnitCore \
     $(echo "$tests" | sed 's#test/jCPU/x86/#jCPU.x86.#; s#\.java$##')
