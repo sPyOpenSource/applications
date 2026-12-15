@@ -41,7 +41,7 @@ public final class AI
         IO = new AIIO(naming);
         log = new AILogic(IO.getMemory());
         logThread = new Thread(log, "logic");
-        //NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
+        NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
         PCIAccess pci = (PCIAccess)IO.getMemory().getInitialNaming().lookup("PCIAccess");
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
@@ -71,7 +71,7 @@ public final class AI
             }, "USBMassStorageTest").start();*/
             // Start the HTTP server on port 80 (no filesystem). Blocks on the NET
             // portal until the network stack is up, then accepts connections.
-            Thread thread = new Thread(new Runnable() {
+            /*Thread thread = new Thread(new Runnable() {
                 @Override
                 public void run() {
                     try {
@@ -80,7 +80,7 @@ public final class AI
                         Debug.out.println("WebServer: failed to start: " + t.getClass().getName() + ": " + t.getMessage());
                     }
                 }
-            }, "WebServer");
+            }, "WebServer");*/
             //thread.start();
             // Media change / eject/insert test
             /*new Thread(new Runnable() {
