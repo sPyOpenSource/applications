@@ -10,7 +10,7 @@ import java.io.*;
  * the device the BIOS reads the boot sector from when booting from floppy
  * (drive {@code 0x00}).</p>
  */
-public class X86FloppyDrive extends X86IdeDevice
+public final class X86FloppyDrive extends X86IdeDevice
 {
     public X86FloppyDrive(String model, int sectorCount, String imagePath)
             throws IOException
