@@ -26,6 +26,9 @@ import test.net.WebServer;
  */
 public final class AI
 {
+    // PCI class code (class, subclass, programming interface) of a UHCI controller
+    private static final int CLASSCODE_UHCI = 0x0c0300;
+
     // instance variables
     private final AIIO IO;
     private final AILogic log;
@@ -41,12 +44,23 @@ public final class AI
         IO = new AIIO(naming);
         log = new AILogic(IO.getMemory());
         logThread = new Thread(log, "logic");
-        NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
+        // A machine without a supported network card must still start USB and the desktop
+        try {
+            NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
+        } catch (Throwable t) {
+            Debug.out.println("AI: continuing without network: " + t.getMessage());
+        }
         PCIAccess pci = (PCIAccess)IO.getMemory().getInitialNaming().lookup("PCIAccess");
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
             String name = PCICodes.lookupClass(dev.getClassCode());
             if(name.startsWith("USB")){
+                // OHCI, EHCI and xHCI controllers are USB too, but UHCIDriver would
+                // take their memory address for an I/O port
+                if(dev.getClassCode() != CLASSCODE_UHCI){
+                    Debug.out.println("AI: skipping USB controller, not UHCI: class code 0x" + Integer.toHexString(dev.getClassCode()));
+                    continue;
+                }
                 SleepManager sleepManager = (SleepManager)IO.getMemory().getInitialNaming().lookup("SleepManager");
                 UHCIDriver driver = new UHCIDriver(dev, sleepManager);
                 USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
