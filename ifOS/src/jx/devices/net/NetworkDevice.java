@@ -15,7 +15,7 @@ public interface NetworkDevice extends Device, Portal {
 
     public void setReceiveMode(int mode);
     public Memory transmit(Memory buf);
-    public Memory transmit1(Memory buf, int offset, int size);
+    public Memory transmit(Memory buf, int offset, int size);
     public byte[] getMACAddress();
     public int getMTU();
     public boolean registerNonBlockingConsumer(NonBlockingMemoryConsumer consumer);
