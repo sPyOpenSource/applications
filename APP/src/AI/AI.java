@@ -16,8 +16,6 @@ import org.jnode.driver.block.usb.storage.scsi.USBStorageMount;
 import org.jnode.driver.bus.usb.USBHubMonitor;
 import org.jnode.driver.bus.usb.uhci.UHCIDriver;
 
-import test.net.WebServer;
-
 /**
  * This is a class initialize an artificial intelligence service.
  * 
