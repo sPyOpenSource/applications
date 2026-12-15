@@ -61,6 +61,12 @@ public class WebServer {
             }
         }
 
+	// The network is set up before the components start, so it will not appear later
+	if (naming.lookup("NET") == null) {
+	    Debug.out.println("WebServer: no network, not starting");
+	    return;
+	}
+
 	if (opt_use_fs)	{
 	    Debug.out.println("Webserver: use filesystem with name " + fsname);
 	    fs = (FS)LookupHelper.waitUntilPortalAvailable(naming, fsname);
