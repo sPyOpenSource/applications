@@ -3,6 +3,7 @@ package jx.netmanager;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.SocketTimeoutException;
+
 import jx.net.protocol.ether.*;
 import jx.net.protocol.ip.*;
 import jx.net.protocol.arp.*;
@@ -14,10 +15,10 @@ import jx.net.IPAddress;
 import jx.net.UnknownAddressException;
 import jx.net.IPProducer;
 import jx.net.EtherProducer;
+import jx.net.IPv4Address;
 
 import jx.devices.net.NetworkDevice;
 import jx.devices.pci.PCIAccess;
-import jx.net.IPv4Address;
 
 import jx.zero.Memory;
 import jx.zero.MemoryManager;
@@ -215,12 +216,7 @@ public class NetInit implements jx.net.NetInit, Service {
     @Override
     public Memory getUDPBuffer(int size) {
 	Memory buf = memMgr.alloc(size);// ETHER FRAME SIZE   // 14+20+8 + size);
-	//Memory[] arr = new Memory[3];
-	//buf.split3(14 + 20 + 8, size, arr); /* parts size: 14+20+8, size, rest */
-	//Memory[] arr1 = new Memory[3];
-	//arr[0].split3(14, 20, arr1); /* parts size: 14, 20, 8 */
-	//cpuManager.dump("UDPBUFFER: ", arr[1]);
-	return buf;//arr[1];
+	return buf;
     }
 
     // TODO: make this independent from Ethernet

@@ -43,6 +43,16 @@ public class DWordIOAccess extends IOAccess implements LanceConstants {
     }
 
     @Override
+    public int getSelectedRegister() {
+        return io.inl(iobase + DWIO_RAP) & 0xFFFF;
+    }
+
+    @Override
+    public void selectRegister(int nr) {
+        io.outl(iobase + DWIO_RAP, nr);
+    }
+
+    @Override
     public int getCSR(int csrnr) {
         io.outl(iobase + DWIO_RAP, csrnr);
         return io.inl(iobase + DWIO_RDP);

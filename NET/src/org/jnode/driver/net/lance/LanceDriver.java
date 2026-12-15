@@ -96,7 +96,7 @@ public class LanceDriver implements NetworkDevice {
     }
 
     @Override
-    public Memory transmit1(Memory buf1, int offset, int size) {
+    public Memory transmit(Memory buf1, int offset, int size) {
         cpuManager.recordEvent(event_snd);
         Buffer2 h = (Buffer2)usableBufs.nonblockingUndockFirstElement();
         Memory ret;

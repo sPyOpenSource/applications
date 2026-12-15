@@ -42,6 +42,14 @@ public abstract class IOAccess {
     public abstract void reset();
 
     /**
+     * Gets the number of the register that is selected in RAP. An interrupt handler
+     * must restore it: the interrupted thread may be between RAP and RDP.
+     */
+    public abstract int getSelectedRegister();
+
+    public abstract void selectRegister(int nr);
+
+    /**
      * Gets the contents of a Control and Status Register.
      *
      * @param csrnr

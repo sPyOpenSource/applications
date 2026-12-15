@@ -20,7 +20,6 @@
  
 package org.jnode.driver.net.lance;
 
-import jx.zero.Debug;
 import jx.zero.Memory;
 
 /**
@@ -50,17 +49,20 @@ public class TxDescriptorRing extends DescriptorRing {
         }
     }
 
-    public void transmit(Memory skbuf) {
+    /**
+     * Called with interrupts disabled, so do not print here.
+     * @return false if the ring is full
+     */
+    public boolean transmit(Memory skbuf) {
         TxDescriptor des = txDescriptors[currentDescriptor];
         if (des.isOwnerSelf()) {
             des.transmit(skbuf);
             currentDescriptor += 1;
             if (currentDescriptor == length)
                 currentDescriptor = 0;
-            Debug.out.println("Setup transmit descriptor with data of size " + skbuf.size());
-        } else {
-            Debug.out.println("Not owner of descriptor index " + currentDescriptor);
+            return true;
         }
+        return false;
     }
 
     /*private TxDescriptor getAvailableDescriptor() {

@@ -33,7 +33,7 @@ class StartNICTest {
 	    Debug.out.println("TRANSMIT");
 
 	    //buf = nic.transmit(buf);
-	    buf = nic.transmit1(buf, 0, 200);
+	    buf = nic.transmit(buf, 0, 200);
 	}
     }
 }

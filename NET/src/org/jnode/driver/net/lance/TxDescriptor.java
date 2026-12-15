@@ -35,8 +35,9 @@ public class TxDescriptor extends Descriptor {
     public void transmit(Memory skbuf) {
         // fill the data buffer
         mem.copyFromMemory(skbuf, 0, dataBufferOffset, skbuf.size());
-        setStatus((short) (STATUS_OWN | STATUS_STP | STATUS_ENP));
         setByteCount(skbuf.size());
+        // last: from here on the descriptor belongs to the card
+        setStatus((short) (STATUS_OWN | STATUS_STP | STATUS_ENP));
         //mem.set32((offset + 0x04) >> 2, 0x8300F000 | (-skbuf.size() & 0xFFF));
         /*Debug.out.println(mem.get32(offset >> 2));
         Debug.out.println(mem.get32((offset+0x04) >> 2));
