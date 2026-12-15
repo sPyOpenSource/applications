@@ -34,9 +34,10 @@ public class WebServer {
 	boolean opt_use_fs = true;
 	boolean opt_dummyfiles = false;
 
-	int argc;
+        int length = 0;
+        if(args != null) length = args.length;
         OUTER:
-        for (argc = 0; argc < args.length; argc++) {
+        for (int argc = 0; argc < length; argc++) {
             switch (args[argc]) {
                 case "-fs":
                     argc++;
