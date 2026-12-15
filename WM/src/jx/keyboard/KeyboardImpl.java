@@ -272,7 +272,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     public static final int AUX_SET_SAMPLE	= (byte)0xf3;	/* Set sample rate */
     public static final int AUX_ENABLE_DEV	= (byte)0xf4;
     public static final int AUX_DISABLE_DEV     = (byte)0xf5;
-    public static final int AUX_ACK		= (byte)0xfa;
+    public static final int AUX_ACK		= 0xfa;	/* compared with a scancode masked to 0..255 */
     public static final int AUX_RESET           = (byte)0xff;
 
     public static final int AUX_INTS_OFF	= (byte) (KBD_MODE_KCC | KBD_MODE_DISABLE_MOUSE | KBD_MODE_SYS | KBD_MODE_KBD_INT);
