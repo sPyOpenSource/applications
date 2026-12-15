@@ -2,6 +2,7 @@ package jCPU.x86;
 
 import jCPU.Peripheral;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Primary IDE/ATA controller.
@@ -102,19 +103,19 @@ public class X86IdeController implements Peripheral
         // Words 1-9: obsolete / reserved
         // Words 10-19: serial number (20 bytes)
         String serial = "SIMULATORDISK          ";
-        System.arraycopy(serial.getBytes(), 0, id, 20, serial.length());
+        System.arraycopy(serial.getBytes(StandardCharsets.US_ASCII), 0, id, 20, serial.length());
 
         // Words 20-22: obsolete
         // Word 23: obsolete
         // Words 27-46: firmware revision (8 bytes) + model number (40 bytes)
         String fw = "1.0     ";
-        System.arraycopy(fw.getBytes(), 0, id, 54, fw.length());
+        System.arraycopy(fw.getBytes(StandardCharsets.US_ASCII), 0, id, 54, fw.length());
 
         String model = dev.getModel();
         // model is stored as 40 bytes, bytes swapped within each word
         byte[] modelBytes = new byte[40];
         java.util.Arrays.fill(modelBytes, (byte) ' ');
-        byte[] m = model.getBytes();
+        byte[] m = model.getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(m, 0, modelBytes, 0, Math.min(m.length, 40));
         // swap bytes within each word (IDE identify data is big-endian per word)
         for (int i = 0; i < 40; i += 2)
@@ -169,16 +170,16 @@ public class X86IdeController implements Peripheral
 
         // Words 10-19: serial number
         String serial = "SIMULATORCDROM         ";
-        System.arraycopy(serial.getBytes(), 0, id, 20, serial.length());
+        System.arraycopy(serial.getBytes(StandardCharsets.US_ASCII), 0, id, 20, serial.length());
 
         // Words 27-46: firmware + model
         String fw = "1.0     ";
-        System.arraycopy(fw.getBytes(), 0, id, 54, fw.length());
+        System.arraycopy(fw.getBytes(StandardCharsets.US_ASCII), 0, id, 54, fw.length());
 
         String model = dev.getModel();
         byte[] modelBytes = new byte[40];
         java.util.Arrays.fill(modelBytes, (byte) ' ');
-        byte[] m = model.getBytes();
+        byte[] m = model.getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(m, 0, modelBytes, 0, Math.min(m.length, 40));
         for (int i = 0; i < 40; i += 2)
         {
