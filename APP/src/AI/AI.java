@@ -99,7 +99,7 @@ public final class AI
                 }
             }
         }
-        network.startFinished();
+        network.startWithoutAdapter();
     }
     
     public void start()
