@@ -23,7 +23,7 @@ class UDPSender implements jx.net.UDPSender, Service {
 	this.remotePort = remotePort;
 	this.dst = dst;
 	PacketsConsumer ipLayer;
-	byte dest[] = net.arp.lookup(dst);
+	byte dest[] = net.arp.lookup(net.getNextHop(dst));
 	PacketsConsumer etherLayer = net.ether.getTransmitter(dest, "IP");
 	ipLayer = net.ip.getTransmitter(etherLayer, dst, "UDP");
 	udpSender = net.udp.getTransmitter(ipLayer, localPort, remotePort);

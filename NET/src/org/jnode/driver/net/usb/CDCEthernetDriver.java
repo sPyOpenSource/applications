@@ -32,32 +32,32 @@ import org.jnode.driver.bus.usb.USBRequest;
 import org.jnode.driver.bus.usb.spi.AbstractUSBDataRequest;
 
 /**
- * Driver for USB network adapters of the standard class CDC ECM (Ethernet Control Model): one
- * Ethernet frame is one bulk transfer. Many adapters, such as those with a Realtek RTL8152/8153,
- * offer ECM in their second configuration.
+ * Driver for USB network adapters and for phones that share their network by USB. They differ in the
+ * {@link FrameFormat}: CDC ECM for adapters (many, such as those with a Realtek RTL8152/8153, offer
+ * it in their second configuration), RNDIS or CDC NCM for Android phones.
  *
  * <p>Each pipe has at most one active request, and the requests are used again and again. The
  * listener methods run in the interrupt handler. The compiler ignores "synchronized", so a thread
  * turns the interrupts off while it uses the transmit queue.
  */
-public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, USBConstants, Runnable {
+public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, USBConstants, Runnable,
+    FrameFormat.Control, FrameFormat.Receiver {
 
     private static final int CLASS_COMMUNICATION = 0x02;
-    private static final int SUBCLASS_ETHERNET = 0x06;
+    private static final int SUBCLASS_ECM = 0x06;
+    private static final int SUBCLASS_NCM = 0x0D;
+    /** The classes, subclasses and protocols that stand for RNDIS */
+    private static final int[] RNDIS = {0x0202FF, 0xE00103, 0xEF0401, 0xEF0101};
     private static final int CLASS_CDC_DATA = 0x0A;
     private static final int DT_CLASS_INTERFACE = 0x24;
     private static final int FUNCTION_UNION = 0x06;
     private static final int FUNCTION_ETHERNET = 0x0F;
 
-    private static final int SET_ETHERNET_PACKET_FILTER = 0x43;
-    private static final int FILTER_DIRECTED_AND_BROADCAST = 0x0C;
-
     private static final int MTU = 1500;
     private static final int MIN_FRAME = 60;
     private static final int MAX_FRAME = 1514;
     private static final int HEADER = 14;
-    /** More than a frame, so that a short packet always ends the transfer */
-    private static final int RX_SIZE = 1600;
+    private static final int SETUP_SIZE = 8;
     private static final int TX_SLOTS = 16;
     private static final int TX_WAIT = 100;
     private static final int MAX_FAILURES = 5;
@@ -72,6 +72,7 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
     private final USBEndPoint inEndPoint;
     private final USBEndPoint outEndPoint;
     private final int macStringIndex;
+    private final FrameFormat format;
 
     private final MemoryManager rm;
     private final CPUManager cpuManager;
@@ -101,7 +102,7 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
 
     private CDCEthernetDriver(USBDevice device, USBConfiguration conf, int controlInterface,
                               InterfaceDescriptor dataInterface, USBEndPoint in, USBEndPoint out,
-                              int macStringIndex) {
+                              int macStringIndex, FrameFormat format) {
         this.device = device;
         this.conf = conf;
         this.controlInterface = controlInterface;
@@ -109,6 +110,7 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
         this.inEndPoint = in;
         this.outEndPoint = out;
         this.macStringIndex = macStringIndex;
+        this.format = format;
         final Naming naming = InitialNaming.getInitialNaming();
         this.rm = (MemoryManager) naming.lookup("MemoryManager");
         this.cpuManager = (CPUManager) naming.lookup("CPUManager");
@@ -121,7 +123,7 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
     }
 
     /**
-     * Look for an ECM function in all configurations of a device.
+     * Look for a network function in all configurations of a device. RNDIS is the last choice.
      *
      * @param device
      * @return the driver, not started yet, or null if the device has no such function
@@ -129,10 +131,33 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
      */
     public static CDCEthernetDriver find(USBDevice device) throws USBException {
         final int count = device.getDescriptor().getNumConfigurations();
-        for (int i = 0; i < count; i++) {
-            final CDCEthernetDriver driver = find(device, device.getConfiguration(i), i);
+        for (int i = 0; i < 2 * count; i++) {
+            final int index = i % count;
+            final CDCEthernetDriver driver = find(device, device.getConfiguration(index), index, i >= count);
             if (driver != null) {
                 return driver;
+            }
+        }
+        return null;
+    }
+
+    /** @return the format of the interface, or null if it is no control interface of a network function */
+    private static FrameFormat createFormat(InterfaceDescriptor descr, boolean rndis) {
+        final int intfClass = descr.getInterfaceClass();
+        final int subClass = descr.getInterfaceSubClass();
+        if (rndis) {
+            final int id = (intfClass << 16) | (subClass << 8) | descr.getInterfaceProtocol();
+            for (int i = 0; i < RNDIS.length; i++) {
+                if (RNDIS[i] == id) {
+                    return new RndisFormat();
+                }
+            }
+        } else if (intfClass == CLASS_COMMUNICATION) {
+            if (subClass == SUBCLASS_ECM) {
+                return new EcmFormat();
+            }
+            if (subClass == SUBCLASS_NCM) {
+                return new NcmFormat();
             }
         }
         return null;
@@ -142,12 +167,13 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
      * The USBConfiguration has no class specific descriptors and no alternate settings, and both are
      * needed here: the endpoints are normally in the alternate setting 1 of the data interface.
      */
-    private static CDCEthernetDriver find(USBDevice device, USBConfiguration conf, int index)
+    private static CDCEthernetDriver find(USBDevice device, USBConfiguration conf, int index, boolean rndis)
         throws USBException {
         final USBPacket packet = new USBPacket(conf.getDescriptor().getTotalLength());
         final Memory data = packet.getData();
         device.readDescriptor(USB_RECIP_DEVICE, USB_DT_CONFIG, index, 0, data.size(), packet);
 
+        FrameFormat format = null;
         int control = -1;
         int macIndex = 0;
         int wantedData = -1;
@@ -165,8 +191,11 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
             if (type == USB_DT_INTERFACE && length >= USB_DT_INTERFACE_SIZE) {
                 final InterfaceDescriptor descr = new InterfaceDescriptor(data, ofs, USB_DT_INTERFACE_SIZE);
                 final int intfClass = descr.getInterfaceClass();
-                inControl = (control < 0) && (intfClass == CLASS_COMMUNICATION)
-                    && (descr.getInterfaceSubClass() == SUBCLASS_ETHERNET);
+                inControl = false;
+                if (format == null) {
+                    format = createFormat(descr, rndis);
+                    inControl = (format != null);
+                }
                 dataIntf = null;
                 if (inControl) {
                     control = descr.getInterfaceNumber();
@@ -192,8 +221,9 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
                         out = new USBEndPoint(dataIntf, descr);
                     }
                 }
-                if (in != null && out != null && macIndex != 0) {
-                    return new CDCEthernetDriver(device, conf, control, dataIntf.getDescriptor(), in, out, macIndex);
+                if (in != null && out != null && (rndis || macIndex != 0)) {
+                    return new CDCEthernetDriver(device, conf, control, dataIntf.getDescriptor(), in, out, macIndex,
+                        format);
                 }
             }
         }
@@ -206,18 +236,28 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
      * @throws USBException
      */
     public void start() throws USBException {
-        mac = parseAddress(device.getString(macStringIndex, 0));
         device.setConfiguration(conf);
-        control(SetupPacket.createInterfaceSetInterfacePacket(dataInterface.getInterfaceNumber(),
-            dataInterface.getAlternateSetting()));
+        final int dataNumber = dataInterface.getInterfaceNumber();
+        final int dataSetting = dataInterface.getAlternateSetting();
+        if (dataSetting != 0) {
+            // Off until the format is prepared
+            control(SetupPacket.createInterfaceSetInterfacePacket(dataNumber, 0));
+        }
+        mac = format.init(this);
+        if (mac == null) {
+            mac = parseAddress(device.getString(macStringIndex, 0));
+        }
+        if (dataSetting != 0) {
+            control(SetupPacket.createInterfaceSetInterfacePacket(dataNumber, dataSetting));
+        }
 
         inPipe = (USBDataPipe) inEndPoint.getPipe();
         outPipe = (USBDataPipe) outEndPoint.getPipe();
-        rxBuffer = rm.alloc(RX_SIZE);
+        rxBuffer = rm.alloc(format.getReceiveSize());
         rxRequest = inPipe.createRequest(new USBPacket(rxBuffer));
         for (int i = 0; i < TX_SLOTS; i++) {
-            // one byte more: see transmit
-            txBuffers[i] = rm.alloc(MAX_FRAME + 1);
+            // one byte more: see FrameFormat.finish
+            txBuffers[i] = rm.alloc(format.getHeaderSize() + MAX_FRAME + 1);
             txRequests[i] = (AbstractUSBDataRequest) outPipe.createRequest(new USBPacket(txBuffers[i]));
         }
         inPipe.addListener(this);
@@ -229,6 +269,33 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
     private void control(SetupPacket packet) throws USBException {
         final USBControlPipe pipe = device.getDefaultControlPipe();
         pipe.syncSubmit(pipe.createRequest(packet, null), SET_TIMEOUT);
+    }
+
+    String getFormatName() {
+        return format.getName();
+    }
+
+    @Override
+    public void send(int request, int value, Memory data, int length) throws USBException {
+        final USBControlPipe pipe = device.getDefaultControlPipe();
+        pipe.syncSubmit(pipe.createRequest(
+            new SetupPacket(USB_DIR_OUT | USB_TYPE_CLASS | USB_RECIP_INTERFACE, request, value, controlInterface,
+                length), (length > 0) ? new USBPacket(data, 0, length) : null), SET_TIMEOUT);
+    }
+
+    @Override
+    public int receive(int request, int value, Memory data, int length) throws USBException {
+        final USBControlPipe pipe = device.getDefaultControlPipe();
+        final USBRequest control = pipe.createRequest(
+            new SetupPacket(USB_DIR_IN | USB_TYPE_CLASS | USB_RECIP_INTERFACE, request, value, controlInterface,
+                length), new USBPacket(data, 0, length));
+        pipe.syncSubmit(control, GET_TIMEOUT);
+        return control.getActualLength() - SETUP_SIZE;
+    }
+
+    @Override
+    public void delay(int ms) {
+        hc.delay(ms);
     }
 
     /**
@@ -256,10 +323,9 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
             return;
         }
         try {
-            control(new SetupPacket(USB_DIR_OUT | USB_TYPE_CLASS | USB_RECIP_INTERFACE, SET_ETHERNET_PACKET_FILTER,
-                FILTER_DIRECTED_AND_BROADCAST, controlInterface, 0));
+            format.enableReceive(this);
         } catch (USBException ex) {
-            // Optional. Devices without it receive these frames anyway.
+            // Optional for ECM and NCM. Devices without it receive these frames anyway.
             Debug.out.println("USB network: no packet filter: " + ex.getMessage());
         }
         running = true;
@@ -322,15 +388,13 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
 
     private void fill(int slot, Memory buf, int offset, int size) {
         final Memory dst = txBuffers[slot];
-        dst.copyFromMemory(buf, offset, 0, size);
+        final int header = format.getHeaderSize();
+        dst.copyFromMemory(buf, offset, header, size);
         int length = size;
         while (length < MIN_FRAME) {
-            dst.set8(length++, (byte) 0);
+            dst.set8(header + length++, (byte) 0);
         }
-        // Only a short packet ends the transfer. One more byte does not harm an Ethernet frame.
-        if (length % outEndPoint.getDescriptor().getMaxPacketSize() == 0) {
-            dst.set8(length++, (byte) 0);
-        }
+        length = format.finish(dst, length, outEndPoint.getDescriptor().getMaxPacketSize());
         txRequests[slot].setTransferLength(length);
     }
 
@@ -368,13 +432,7 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
         }
         failures = 0;
         if (request == rxRequest) {
-            final int length = request.getActualLength();
-            if (length >= HEADER && length <= MAX_FRAME && consumer != null) {
-                // The protocols take the size of the memory for the size of the frame
-                final Memory frame = rm.alloc(length);
-                frame.copyFromMemory(rxBuffer, 0, 0, length);
-                consumer.processMemory(frame, 0, length);
-            }
+            format.unpack(rxBuffer, request.getActualLength(), this);
             submitReceive();
         } else {
             transmitDone();
@@ -396,6 +454,16 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
             txFailed = true;
         }
         wakeService();
+    }
+
+    @Override
+    public void frameReceived(Memory transfer, int offset, int length) {
+        if (length >= HEADER && length <= MAX_FRAME && consumer != null) {
+            // The protocols take the size of the memory for the size of the frame
+            final Memory frame = rm.alloc(length);
+            frame.copyFromMemory(transfer, offset, 0, length);
+            consumer.processMemory(frame, 0, length);
+        }
     }
 
     private void transmitDone() {

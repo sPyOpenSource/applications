@@ -1,6 +1,5 @@
 package org.jnode.driver.net.usb;
 
-import java.util.Arrays;
 import jx.devices.DeviceConfiguration;
 import jx.devices.DeviceConfigurationTemplate;
 import jx.devices.net.NetworkDevice;
@@ -8,68 +7,77 @@ import jx.fs.buffer.separator.NonBlockingMemoryConsumer;
 import jx.zero.Memory;
 
 /**
- * The network device that the protocols use. It stays the same while the USB adapter is unplugged
- * and plugged in again; frames are lost in the meantime, as with an unplugged network cable.
+ * The network device that the protocols use. It exists all the time; without a USB adapter or phone it
+ * is like a network card without a cable.
  */
 final class USBNetworkAdapter implements NetworkDevice {
 
-    private final byte[] mac;
+    private static final int MTU = 1500;
+
+    /** The protocols keep this array, so a new address is written into it */
+    private final byte[] mac = new byte[6];
     private volatile CDCEthernetDriver driver;
     private NonBlockingMemoryConsumer consumer;
+    private boolean opened;
 
     /**
      * @param driver a driver that has been started
      */
-    USBNetworkAdapter(CDCEthernetDriver driver) {
+    void connect(CDCEthernetDriver driver) {
+        System.arraycopy(driver.getMACAddress(), 0, mac, 0, mac.length);
+        if (consumer != null) {
+            driver.registerNonBlockingConsumer(consumer);
+        }
         this.driver = driver;
-        this.mac = driver.getMACAddress();
+        if (opened) {
+            driver.open(null);
+        }
     }
 
-    /**
-     * Use the driver of the adapter that has been plugged in again.
-     *
-     * @param driver a driver that has been started
-     * @return false if it is another adapter: the protocols can not change their address
-     */
-    boolean reconnect(CDCEthernetDriver driver) {
-        if (!Arrays.equals(mac, driver.getMACAddress())) {
-            return false;
+    void disconnect() {
+        final CDCEthernetDriver old = driver;
+        driver = null;
+        if (old != null) {
+            old.close();
         }
-        driver.registerNonBlockingConsumer(consumer);
-        driver.open(null);
-        this.driver = driver;
-        return true;
     }
 
     @Override
     public void open(DeviceConfiguration conf) {
-        driver.open(conf);
+        opened = true;
+        final CDCEthernetDriver current = driver;
+        if (current != null) {
+            current.open(conf);
+        }
     }
 
     @Override
     public void close() {
-        driver.close();
+        opened = false;
+        disconnect();
     }
 
     @Override
     public Memory transmit(Memory buf) {
-        return driver.transmit(buf);
+        return transmit(buf, 0, buf.size());
     }
 
     @Override
     public Memory transmit(Memory buf, int offset, int size) {
-        return driver.transmit(buf, offset, size);
+        final CDCEthernetDriver current = driver;
+        return (current != null) ? current.transmit(buf, offset, size) : buf;
     }
 
     @Override
     public boolean registerNonBlockingConsumer(NonBlockingMemoryConsumer consumer) {
         this.consumer = consumer;
-        return driver.registerNonBlockingConsumer(consumer);
+        final CDCEthernetDriver current = driver;
+        return current == null || current.registerNonBlockingConsumer(consumer);
     }
 
     @Override
     public void setReceiveMode(int mode) {
-        driver.setReceiveMode(mode);
+        // always RECEIVE_MODE_INDIVIDUAL
     }
 
     @Override
@@ -79,16 +87,16 @@ final class USBNetworkAdapter implements NetworkDevice {
 
     @Override
     public int getMTU() {
-        return driver.getMTU();
+        return MTU;
     }
 
     @Override
     public DeviceConfigurationTemplate[] getSupportedConfigurations() {
-        return driver.getSupportedConfigurations();
+        return new DeviceConfigurationTemplate[0];
     }
 
     @Override
     public int getId() {
-        return driver.getId();
+        return 0;
     }
 }

@@ -40,6 +40,9 @@ import jx.zero.Memory;
  */
 public class AbstractDHCPClient extends BOOTP {
 
+    private byte[] subnetMask;
+    private byte[] router;
+
     public AbstractDHCPClient(NetInit net, byte[] hwaddr) {
         super(net, hwaddr);
     }
@@ -102,6 +105,8 @@ public class AbstractDHCPClient extends BOOTP {
         switch (msg.getMessageType()) {
             case DHCPMessage.DHCPOFFER:
                 byte[] serverID = msg.getOption(DHCPMessage.SERVER_IDENTIFIER_OPTION);
+                subnetMask = msg.getOption(DHCPMessage.SUBNET_MASK_OPTION);
+                router = msg.getOption(DHCPMessage.ROUTER_OPTION);
                 byte[] requestedIP = hdr.getYiaddr().getBytes();
                 IPAddress address = hdr.getYiaddr();
                 hdr = new BOOTPFormat(
@@ -124,6 +129,16 @@ public class AbstractDHCPClient extends BOOTP {
                 break;
         }
         return null;//false;
+    }
+
+    /** @return the mask of the network from the offer, or null */
+    public byte[] getSubnetMask() {
+        return subnetMask;
+    }
+
+    /** @return the addresses of the routers from the offer, 4 bytes for each, or null */
+    public byte[] getRouter() {
+        return router;
     }
 
     protected void doConfigure(DHCPMessage msg) throws IOException {

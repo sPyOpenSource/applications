@@ -61,7 +61,7 @@ public class WebServer {
             }
         }
 
-	// The network is set up before the components start, so it will not appear later
+	// The network is set up before the components start, also if an adapter is plugged in later
 	if (naming.lookup("NET") == null) {
 	    Debug.out.println("WebServer: no network, not starting");
 	    return;
