@@ -5,6 +5,8 @@ import jx.devices.pci.PCICodes;
 import jx.devices.pci.PCIDevice;
 import jx.netmanager.NetInit;
 
+import jx.timer.TimerManager;
+
 import jx.zero.Debug;
 import jx.zero.Naming;
 import jx.zero.debug.DebugChannel;
@@ -13,9 +15,11 @@ import jx.zero.debug.DebugPrintStream;
 import jx.zero.timer.SleepManager;
 
 import org.jnode.driver.block.usb.storage.scsi.USBStorageMount;
+import org.jnode.driver.bus.usb.USBHotplugMonitor;
 import org.jnode.driver.bus.usb.USBHubMonitor;
 import org.jnode.driver.bus.usb.ehci.EHCIHandoff;
 import org.jnode.driver.bus.usb.uhci.UHCIDriver;
+import org.jnode.driver.input.usb.USBInputStarter;
 import org.jnode.driver.net.usb.USBNetworkStarter;
 
 /**
@@ -33,6 +37,7 @@ public final class AI
     private final AIIO IO;
     private final AILogic log;
     private final Thread logThread;
+    private final USBHotplugMonitor hotplug;
 
     /**
      * Constructor for objects of class AI
@@ -63,6 +68,12 @@ public final class AI
                 }
             }
         }
+        // The drivers for the devices at all controllers: keyboards and mice for the window manager,
+        // a mass storage device with a FatFileSystem, and a network adapter if there is no network card
+        USBInputStarter input = new USBInputStarter("USBInput");
+        USBStorageMount storage = new USBStorageMount();
+        USBNetworkStarter network = new USBNetworkStarter(IO.getMemory().getInitialNaming(), "NET");
+        hotplug = new USBHotplugMonitor((TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
             String name = PCICodes.lookupClass(dev.getClassCode());
@@ -78,16 +89,17 @@ public final class AI
                 try {
                     UHCIDriver driver = new UHCIDriver(dev, sleepManager);
                     USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
-                    // Wire USB mass storage devices: on attach, mount a FatFileSystem
-                    monitor.addAttachListener(new USBStorageMount());
-                    // Without a network card, use a USB network adapter
-                    monitor.addAttachListener(new USBNetworkStarter(IO.getMemory().getInitialNaming(), "NET"));
+                    monitor.addAttachListener(storage);
+                    monitor.addAttachListener(network);
+                    monitor.addAttachListener(input);
                     monitor.startMonitor();
+                    hotplug.add(monitor);
                 } catch (Throwable t) {
                     Debug.out.println("AI: continuing without a USB controller: " + t.getMessage());
                 }
             }
         }
+        network.startFinished();
     }
     
     public void start()
@@ -95,6 +107,7 @@ public final class AI
         try {
             logThread.start();
             IO.start();
+            hotplug.start();
             // Verify the USB mass storage mount (waits for the USBFS portal)
             /*new Thread(new Runnable() {
             @Override
