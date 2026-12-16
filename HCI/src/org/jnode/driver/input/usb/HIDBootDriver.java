@@ -97,9 +97,10 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
         if (keyboard) {
             classRequest(USB_REQ_SET_IDLE, 0); // reports only after a change
         }
-        data = new USBPacket(endPoint.getDescriptor().getMaxPacketSize()).getData();
+        final USBPacket packet = new USBPacket(endPoint.getDescriptor().getMaxPacketSize());
+        data = packet.getData();
         pipe = (USBDataPipe) endPoint.getPipe();
-        request = pipe.createRequest(new USBPacket(data));
+        request = pipe.createRequest(packet);
         pipe.addListener(this);
         pipe.open();
         irq.disableAll();
@@ -208,6 +209,9 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
     }
 
     private void recover() {
+        if (!device.isConnected()) {
+            return; // the hotplug monitor will stop this driver
+        }
         if (++failures > MAX_FAILURES) {
             Debug.out.println(keyboard ? "USB keyboard does not respond, stopped" : "USB mouse does not respond, stopped");
             stop();
