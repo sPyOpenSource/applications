@@ -1,28 +1,35 @@
 package jx.keyboard;
 
+import jx.devices.InputEventSource;
 import jx.zero.*;
 import jx.wm.WindowManager;
 
 public class Main
 {
     public static void main(String[] args) {
-	KeyboardImpl keyboard;
-	
-	keyboard = new KeyboardImpl();
+	Naming naming = InitialNaming.getInitialNaming();
+	String wmName = args.length > 0 ? args[0] : "WindowManager";
+	KeyboardImpl keyboard = new KeyboardImpl();
+	boolean ps2 = keyboard.keyboardHardwareAvailable();
+	InputEventSource usb = (InputEventSource)naming.lookup("USBInput");
 
-	if (keyboard.keyboardHardwareAvailable()) {
+	if (ps2) {
 	    Debug.out.println ("    init keyboard");
 	    keyboard.init();
 	    Debug.out.println ("    keyboard initialized");
+	} else {
+	    Debug.out.println ("************ NO PS/2 KEYBOARD FOUND!! **************");
+	    if (usb == null)
+		return;
+	}
 
-	    Naming naming = InitialNaming.getInitialNaming();
-	    String wmName = args.length > 0 ? args[0] : "WindowManager";
-	    WindowManager m_cWindowManager =
-		(WindowManager)LookupHelper.waitUntilPortalAvailable(naming, wmName);
+	WindowManager m_cWindowManager =
+	    (WindowManager)LookupHelper.waitUntilPortalAvailable(naming, wmName);
+	if (usb != null)
+	    new USBInputListener (m_cWindowManager, usb);
+	if (ps2) {
 	    new KeyboardListener (m_cWindowManager, keyboard);
 	    new MouseListener (m_cWindowManager, keyboard);
-	} else {
-	    Debug.out.println ("************ NO KEYBOARD FOUND!! **************");
 	}
     }
 }
