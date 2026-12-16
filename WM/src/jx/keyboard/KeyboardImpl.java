@@ -6,6 +6,7 @@ import jx.zero.FirstLevelIrqHandler;
 import jx.zero.IRQ;
 import jx.zero.CPUManager;
 import jx.zero.CPUState;
+import jx.zero.Clock;
 import jx.zero.Service;
 import jx.zero.Naming;
 import jx.zero.Debug;
@@ -262,8 +263,18 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 
     public static final int DELAY = 60;
     public static final int KBD_BUFSIZE = 64;
+    /* number of polls (about 2 microseconds each, or more) */
+    private static final int POLLS_ACK = 50000;
+    private static final int POLLS_AUX_RESET = 1000000;
+    private static final int POLLS_KBD_ACK = 10000;
+
+    private static final int AUX_PACKET_SIZE = 3;
+    /* A longer pause (in Clock milliseconds) ends an incomplete packet.  The Clock can run
+     * some times too fast, so this is much more than the 1 or 2 ms between two bytes. */
+    private static final int AUX_PACKET_TIMEOUT = 1000;
+
+    private static final boolean debug = false;
 	
-    public static final int AUX_RECONNECT 	= (byte)170;
     public static final int AUX_SET_RES         = (byte)0xe8;	/* Set resolution */
     public static final int AUX_SET_SCALE11	= (byte)0xe6;	/* Set 1:1 scaling */
     public static final int AUX_SET_SCALE21	= (byte)0xe7;	/* Set 2:1 scaling */
@@ -274,6 +285,8 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     public static final int AUX_DISABLE_DEV     = (byte)0xf5;
     public static final int AUX_ACK		= 0xfa;	/* compared with a scancode masked to 0..255 */
     public static final int AUX_RESET           = (byte)0xff;
+    public static final int AUX_RESEND		= 0xfe;	/* compared with a masked byte, as AUX_ACK */
+    public static final int AUX_RESET_DONE	= 0xaa;
 
     public static final int AUX_INTS_OFF	= (byte) (KBD_MODE_KCC | KBD_MODE_DISABLE_MOUSE | KBD_MODE_SYS | KBD_MODE_KBD_INT);
     public static final int AUX_INTS_ON  	= (byte) (KBD_MODE_KCC | KBD_MODE_SYS | KBD_MODE_MOUSE_INT | KBD_MODE_KBD_INT);
@@ -294,7 +307,10 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 
     private CPUState waitingInGetcode = null;
     private CPUState waitingForMouse  = null;
-    private int mouse_reply_expected = 0;
+    private final int[] auxPacket = new int[AUX_PACKET_SIZE];
+    private int auxPacketLength = 0;
+    private int auxLastByteTime = 0;
+    private Clock clock;
     private int aux_count = 0;
     private boolean hasAuxiliaryPort = false;
 
@@ -314,6 +330,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 	cpuManager = (CPUManager) naming.lookup ("CPUManager");
 	ports = (Ports) naming.lookup ("Ports");
 	irq = (IRQ) naming.lookup ("IRQ");
+	clock = (Clock) naming.lookup ("Clock");
 	
 	scan = new Scancodes (Debug.out);
 	this.localEcho = localEcho;
@@ -331,18 +348,42 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
             ((KeyListener) keyListeners.elementAt (i)).keyPressed (scancode);
     }
 	
-    public void openAux ()
-    {	
+    /** @return false if there is no mouse port */
+    public boolean openAux ()
+    {
 	if (hasAuxiliaryPort == false)
-	    return;
+	    return false;
+
 	if (aux_count++ == 0)
-        {			
-            // Enable the auxiliary port on controller. 
+        {
+            auxQueue.flush ();
+            auxPacketLength = 0;
+
+            // Enable the port without interrupts: the replies to the commands are polled.
             kbdWrite (REG_CMD, CMD_MOUSE_ENABLE);
-            kbdWriteCmd (AUX_INTS_ON);
-            auxWriteAck (AUX_ENABLE_DEV);	// Enable aux device
-        }			
-    }		
+            kbdWriteCmd (KBD_MODE_KCC | KBD_MODE_SYS);
+            boolean ok = resetAux ();
+            if (ok)
+            {
+                auxCommand (AUX_SET_SAMPLE);
+                auxCommand (100);
+                auxCommand (AUX_SET_RES);
+                auxCommand (3);
+                auxCommand (AUX_SET_SCALE21);
+                ok = auxCommand (AUX_ENABLE_DEV);
+            }
+            Debug.out.println (ok ? "PS/2 mouse enabled." : "PS/2 mouse does not answer.");
+            if (ok)
+            {
+                kbdWriteCmd (AUX_INTS_ON);
+            } else {
+                kbdWriteCmd (AUX_INTS_OFF);
+                kbdWrite (REG_CMD, CMD_MOUSE_DISABLE);
+            }
+        }
+	return true;
+    }
+
     public void releaseAux ()
     {
 	if (hasAuxiliaryPort == false)
@@ -373,22 +414,18 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     {
 	if (hasAuxiliaryPort == false)
 	    return 0;
-	for (;;) {
-            int c = -1;
-            try {
-                int scancode = -1;
-                do {
-                    while (auxQueue.available () == 0) {
-                        waitingForMouse = cpuManager.getCPUState ();
-                        cpuManager.block ();
-                    }
-                    scancode = auxQueue.get();
-                } while (scancode == -1);
-                c = scancode;
-            } catch (QueueEmptyException e) { }
-            return c;
-	}
+
+	waitingForMouse = cpuManager.getCPUState ();
+	while (auxQueue.available () == 0) {
+            /* an interrupt after the second test sets the flag again, so it is not lost */
+            cpuManager.clearUnblockFlag ();
+            if (auxQueue.available () == 0)
+                cpuManager.blockIfNotUnblocked ();
+        }
+	waitingForMouse = null;
+	return readAuxUnblocked ();
     }
+
     public void writeAux (byte c)
     {		
 	if (hasAuxiliaryPort == false)
@@ -399,54 +436,85 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 	ports.outb (REG_RDWR, c);
     } 
     
-    /*
-     * Achtung wichtig:
-     *  Bevor auxWriteAck() aufgerufen wird muessen unbedingt die Interrupts fuer
-     *  AUX enabled werden (mit kbdWriteCmd (AUX_INTS_ON), sonst funktioniert die
-     *  Tastatur nicht mehr richtig!!!!
-     */
-    void auxWriteAck (int val)
+    /** Waits for a byte from the mouse.  Only for use while the interrupts of the controller are off.
+     * Bytes from the keyboard are dropped.
+     * @return the byte or -1 */
+    private int pollAux (int polls)
     {
-	/*
-	 * we expect an ACK in response. 
-	 */
-	mouse_reply_expected++;
-		
-	waitForKeyboard ();
-	ports.outb (REG_CMD, CMD_WRITE_MOUSE);
-	waitForKeyboard ();
-	ports.outb (REG_RDWR, (byte)val);
-	waitForKeyboard ();
+	for (int i = 0; i < polls; i++) {
+            int status = ports.inb_p (REG_STAT) & 0xff;
+            if ((status & STAT_OBUF_FUL) != 0) {
+                int c = ports.inb_p (REG_RDWR) & 0xff;
+                if ((status & STAT_AUX_OBUF_FUL) != 0)
+                    return c;
+            } else {
+                sleep (DELAY);
+            }
+        }
+	return -1;
     }
-    
-    void handleMouseEvent (int scancode)
-    {		
-	if (mouse_reply_expected != 0)
-	    {
-		if (scancode == AUX_ACK)
-		    {
-			mouse_reply_expected--;
-			return;
-		    }
-		mouse_reply_expected = 0;
-	    }
-	else if (scancode == AUX_RECONNECT)
-	    {
-		auxQueue.flush ();
-		auxWriteAck (AUX_ENABLE_DEV); /* ping the mouse :) */
-		return;
-	    }
-	if (aux_count != 0)
-	    {
-		auxQueue.append (scancode);
-		if (waitingForMouse != null)
-		    {
-			cpuManager.unblock (waitingForMouse);
-			waitingForMouse = null;
-		    } else {
-			//Debug.out.println("nobody interested in mouse event :-(");
-		    }
-	    }
+
+    /** Sends a byte to the mouse and waits until the mouse has acknowledged it.  A real mouse needs
+     * some milliseconds for that, and it drops a command if the next one comes earlier. */
+    private boolean auxCommand (int val)
+    {
+	for (int retries = 0; retries < 3; retries++) {
+            writeAux ((byte) val);
+            for (int i = 0; i < 16; i++) {	/* movement data can come before the reply */
+                int c = pollAux (POLLS_ACK);
+                if (c == AUX_ACK)
+                    return true;
+                if (c == -1 || c == AUX_RESEND)
+                    break;
+            }
+        }
+	return false;
+    }
+
+    /** Puts the mouse or touchpad into the basic mode with packets of three bytes,
+     * whatever the BIOS has done with it. */
+    private boolean resetAux ()
+    {
+	if (!auxCommand (AUX_RESET))
+            return false;
+	for (int i = 0; i < 16; i++) {
+            int c = pollAux (POLLS_AUX_RESET);
+            if (c == AUX_RESET_DONE) {
+                pollAux (POLLS_ACK);		/* the device id */
+                return true;
+            }
+            if (c == -1)
+                break;
+        }
+	Debug.out.println ("PS/2 mouse: no answer to the reset.");
+	return true;				/* it may work nevertheless */
+    }
+
+    /* called by the interrupt handler; the queue only gets complete packets */
+    void handleMouseEvent (int data)
+    {
+	if (aux_count == 0)
+            return;
+
+	int now = clock.getTimeInMillis ();
+	if (auxPacketLength != 0 && now - auxLastByteTime > AUX_PACKET_TIMEOUT)
+            auxPacketLength = 0;		/* a byte was lost */
+	auxLastByteTime = now;
+
+	if (auxPacketLength == 0 && (data & 0x08) == 0)
+            return;				/* not the first byte of a packet */
+
+	auxPacket[auxPacketLength++] = data;
+	if (auxPacketLength < AUX_PACKET_SIZE)
+            return;
+	auxPacketLength = 0;
+
+	if (auxQueue.space () < AUX_PACKET_SIZE)
+            return;
+	for (int i = 0; i < AUX_PACKET_SIZE; i++)
+            auxQueue.append (auxPacket[i]);
+	if (waitingForMouse != null)
+            cpuManager.unblock (waitingForMouse);
     }
 
     @Override
@@ -457,7 +525,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 		
 	status = (int)ports.inb_p (REG_STAT) & 0xff;
 		
-	Debug.out.println("KeyboardImpl::interrupt() status: " + Integer.toHexString (status));
+	if (debug) Debug.out.println("KeyboardImpl::interrupt() status: " + Integer.toHexString (status));
         
 	while ((status & STAT_OBUF_FUL) != 0)
 	{
@@ -473,25 +541,18 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
                 if (scan.isNumLock(scancode))
                 {
                     switchNumLED();
-                    return;
-                }
-Debug.out.println(scancode);
-                int nCode = convertKeyCode(scancode);
-
-                if (nCode != 0)
-                {
-                    if (!queue.append(scancode))
+                } else {
+                    if (debug) Debug.out.println("scancode: " + scancode);
+                    /* The window manager wants nCode, getc() wants the scancode. */
+                    int nCode = convertKeyCode(scancode);
+                    if (nCode != 0)
                     {
-                        //out.println("RING OVERFLOW ");
-                    }
-                    queue.notifyWaiter();
-                    if (waitingInGetcode != null)
-                    {
-                        cpuManager.unblock(waitingInGetcode);
-                        waitingInGetcode = null;
+                        queue.append(nCode | (scancode << 8));
+                        if (waitingInGetcode != null)
+                            cpuManager.unblock(waitingInGetcode);
                     }
                 }
-            }				
+            }
             status = (int)ports.inb_p(REG_STAT) & 0xff;
             //Debug.out.println ("KeyboardImpl::interrupt() status: " + Integer.toHexString (status));
         }			
@@ -575,6 +636,20 @@ Debug.out.println(scancode);
               }
             */
         } while (--loops > 0);
+
+	if (!retval) {
+            /* Some controllers do not support the loop: ask them to test the port. */
+            kbdWrite (REG_CMD, CMD_TEST_AUX);
+            for (int i = 0; i < POLLS_ACK; i++) {
+                if ((ports.inb_p (REG_STAT) & STAT_OBUF_FUL) != 0) {
+                    int c = ports.inb_p (REG_RDWR) & 0xff;
+                    Debug.out.println ("PS/2 mouse port test: " + c);
+                    retval = c == 0 || c == 0xfa || c == 0xff;
+                    break;
+                }
+                sleep (DELAY);
+            }
+        }
 
 	return retval;
     }
@@ -676,27 +751,24 @@ Debug.out.println(scancode);
 	Debug.out.println ("KeyboardImpl.init()");
 	int c, i;
 
-	// Turn off irq generation
-	wrCommand (CTRL_SCAN | CTRL_INHBOVR | CTRL_SETSYSF);
+	// Turn off irq generation and the mouse: a touched touchpad must not disturb the reset
+	kbdWrite (REG_CMD, CMD_MOUSE_DISABLE);
+	wrCommand (CTRL_SCAN | CTRL_INHBOVR | CTRL_SETSYSF | KBD_MODE_DISABLE_MOUSE);
 
 	Debug.out.println("ClearBuffer:");
 	clearKbdBuffer();
 	Debug.out.println("  OK.");
 
 	Debug.out.println("Reset:");
+	// Go on if the reset fails: the BIOS has set the keyboard up, so it may work nevertheless
 	if (!resetKeyboard())
-	    throw new Error();
-	Debug.out.println("  OK.");
+	    Debug.out.println("no answer to the keyboard reset");
 
 	Debug.out.println("ResetFinish: ");
 	if (!resetKeyboardFinish())
-	{
             Debug.out.println("unable to reset keyboard");
-	    throw new Error();
-	}
-	Debug.out.println("  OK.");
-
-	Debug.out.println("Keyboard reset ok.");
+	else
+            Debug.out.println("Keyboard reset ok.");
 		 
 	hasAuxiliaryPort = detectAuxiliaryPort ();
 	Debug.out.println("PS/2 Mouse available: " + hasAuxiliaryPort);
@@ -731,21 +803,13 @@ Debug.out.println(scancode);
 	// Turn on IRQ generation
 	irq.installFirstLevelHandler (IRQ_KEYBOARD, this);
 	irq.enableIRQ (IRQ_KEYBOARD);
-	wrCommand ((CTRL_SCAN | CTRL_INHBOVR | CTRL_SETSYSF | CTRL_ENBLIRQ));
+	wrCommand (CTRL_SCAN | CTRL_INHBOVR | CTRL_SETSYSF | CTRL_ENBLIRQ | KBD_MODE_DISABLE_MOUSE);
 
+	// openAux() turns the mouse on
 	if (hasAuxiliaryPort == true)
-        {			
+        {
             irq.installFirstLevelHandler (AUX_IRQ, this);
             irq.enableIRQ (AUX_IRQ);
-            kbdWrite (REG_CMD, CMD_MOUSE_ENABLE);
-            kbdWriteCmd (AUX_INTS_ON);
-            auxWriteAck (AUX_SET_SAMPLE);			
-            auxWriteAck (100);		
-            auxWriteAck (AUX_SET_RES);
-            auxWriteAck (3);						
-            auxWriteAck (AUX_SET_SCALE21);	
-            kbdWrite (REG_CMD, CMD_MOUSE_DISABLE);	
-            kbdWriteCmd (AUX_INTS_OFF);	
         }
     }
 
@@ -789,6 +853,8 @@ Debug.out.println(scancode);
                     {
                         while (queue.available() == 0);	//cpuManager.yield(); // should sleep here !
                         scancode = queue.get();
+                        if (scancode != -1)
+                            scancode >>= 8;
                     }
                     while (scancode == -1);
 
@@ -815,40 +881,25 @@ Debug.out.println(scancode);
     }
 
     /**
-     * Read a scancode from the keyboard.
+     * Read a key code of the window manager (see s_anRawKeyTab); bit 7 is set if the key was released.
      * Blocks until character is available.
      * @return 
      */
     @Override
     public int getcode()
     {
-	for (;;)
-        {
-            int c = -1;
-            try
-            {
-                int scancode = -1;
-                do
-                {
-                    while (queue.available() == 0)
-                    {
-                        waitingInGetcode = cpuManager.getCPUState();
-                        cpuManager.block();
-                    }
-                    scancode = queue.get();
-                }
-                while (scancode == -1);
-                if (scan.isReset (scancode))
-                {
-                    Debug.out.println("Reset PC on users request.");
-                    resetPC();
-                }
-                c = scancode;
-            }
-            catch (QueueEmptyException e)
-            {
-            }
-            return c;
+	waitingInGetcode = cpuManager.getCPUState ();
+	while (queue.available () == 0) {
+            /* an interrupt after the second test sets the flag again, so it is not lost */
+            cpuManager.clearUnblockFlag ();
+            if (queue.available () == 0)
+                cpuManager.blockIfNotUnblocked ();
+        }
+	waitingInGetcode = null;
+	try {
+            return queue.get () & 0xff;
+        } catch (QueueEmptyException e) {
+            return 0;
         }
     }
 
@@ -875,15 +926,27 @@ Debug.out.println(scancode);
 
     private void switchLEDs()
     {
-	int status;
-	ports.outb_p(REG_RDWR, K_CMD_LEDS);
-	do
-        {
-            status = ports.inb_p(REG_STAT);
-        }
-	while (status == STAT_IBUF_FUL);
+	if (kbdCommand (K_CMD_LEDS))
+            kbdCommand (leds);
+    }
 
-	ports.outb_p(REG_RDWR, leds);
+    /** Sends a byte to the keyboard and waits for the reply.  Called by the interrupt handler. */
+    private boolean kbdCommand(int val)
+    {
+	kbdWrite (REG_RDWR, val);
+	for (int i = 0; i < POLLS_KBD_ACK; i++) {
+            int status = ports.inb_p (REG_STAT) & 0xff;
+            if ((status & STAT_OBUF_FUL) != 0) {
+                int c = ports.inb_p (REG_RDWR) & 0xff;
+                if ((status & STAT_AUX_OBUF_FUL) != 0)
+                    handleMouseEvent (c);
+                else if (c == (K_RET_ACK & 0xff))
+                    return true;
+            } else {
+                sleep (DELAY);
+            }
+        }
+	return false;
     }
 
     public void resetPC()
@@ -927,7 +990,7 @@ Debug.out.println(scancode);
             nKey = s_anExtRawKeyTab[nCode & ~0x80];
         } else {
             if (0xe0 != nCode){
-                Debug.out.println("ncode: " + (nCode & ~0x80));
+                if (debug) Debug.out.println("ncode: " + (nCode & ~0x80));
                 if((nCode & ~0x80) >= s_anRawKeyTab.length){
                     nKey = 0;
                 } else
@@ -2054,7 +2117,15 @@ class KeyQueue
      */
     public int available ()
     {
-	return (writeIdx - readIdx - 1) % length;
+	return (writeIdx - readIdx - 1 + length) % length;
+    }
+
+    /** 
+     * @returns the number of elements that can be appended
+     */
+    public int space ()
+    {
+	return (readIdx - writeIdx + length) % length;
     }
 
     public int get() throws QueueEmptyException
@@ -2073,11 +2144,6 @@ class KeyQueue
             waiting = cpuManager.getCPUState ();
             cpuManager.block ();
         }
-    }
-
-    public void notifyWaiter ()
-    {
-	// cpuManager.unblock(waiting);
     }
 
 }

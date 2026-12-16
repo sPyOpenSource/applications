@@ -31,11 +31,11 @@ public interface SCSIConstants {
     /**
      * No timeout in the device
      */
-    public static final int GROUP_NOTIMEOUT = 500;
+    public static final int GROUP_NOTIMEOUT = 5000;
     /**
      * Group1 timeout, do not retry
      */
-    public static final int GROUP1_TIMEOUT = 10000;
+    public static final int GROUP1_TIMEOUT = 30000;
     /**
      * Group2 timeout, you can retry
      */

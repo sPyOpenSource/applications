@@ -14,7 +14,9 @@ import jx.zero.timer.SleepManager;
 
 import org.jnode.driver.block.usb.storage.scsi.USBStorageMount;
 import org.jnode.driver.bus.usb.USBHubMonitor;
+import org.jnode.driver.bus.usb.ehci.EHCIHandoff;
 import org.jnode.driver.bus.usb.uhci.UHCIDriver;
+import org.jnode.driver.net.usb.USBNetworkStarter;
 
 /**
  * This is a class initialize an artificial intelligence service.
@@ -46,25 +48,44 @@ public final class AI
         try {
             NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
         } catch (Throwable t) {
-            Debug.out.println("AI: continuing without network: " + t.getMessage());
+            Debug.out.println("AI: no network yet: " + t.getMessage());
         }
         PCIAccess pci = (PCIAccess)IO.getMemory().getInitialNaming().lookup("PCIAccess");
+        SleepManager sleepManager = (SleepManager)IO.getMemory().getInitialNaming().lookup("SleepManager");
+        // There is no driver for EHCI: give the ports to the UHCI controllers before they start
+        for(int i = 0; i < pci.getNumberOfDevices(); i++){
+            PCIDevice dev = pci.getDeviceAt(i);
+            if(dev.getClassCode() == EHCIHandoff.CLASSCODE_EHCI){
+                try {
+                    EHCIHandoff.routePortsToCompanions(dev, sleepManager);
+                } catch (Throwable t) {
+                    Debug.out.println("AI: EHCI handoff failed: " + t.getMessage());
+                }
+            }
+        }
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
             String name = PCICodes.lookupClass(dev.getClassCode());
             if(name.startsWith("USB")){
                 // OHCI, EHCI and xHCI controllers are USB too, but UHCIDriver would
                 // take their memory address for an I/O port
+                if(dev.getClassCode() == EHCIHandoff.CLASSCODE_EHCI)
+                    continue;
                 if(dev.getClassCode() != CLASSCODE_UHCI){
                     Debug.out.println("AI: skipping USB controller, not UHCI: class code 0x" + Integer.toHexString(dev.getClassCode()));
                     continue;
                 }
-                SleepManager sleepManager = (SleepManager)IO.getMemory().getInitialNaming().lookup("SleepManager");
-                UHCIDriver driver = new UHCIDriver(dev, sleepManager);
-                USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
-                // Wire USB mass storage devices: on attach, mount a FatFileSystem
-                monitor.addAttachListener(new USBStorageMount());
-                monitor.startMonitor();
+                try {
+                    UHCIDriver driver = new UHCIDriver(dev, sleepManager);
+                    USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
+                    // Wire USB mass storage devices: on attach, mount a FatFileSystem
+                    monitor.addAttachListener(new USBStorageMount());
+                    // Without a network card, use a USB network adapter
+                    monitor.addAttachListener(new USBNetworkStarter(IO.getMemory().getInitialNaming(), "NET"));
+                    monitor.startMonitor();
+                } catch (Throwable t) {
+                    Debug.out.println("AI: continuing without a USB controller: " + t.getMessage());
+                }
             }
         }
     }

@@ -131,6 +131,11 @@ public class WWindowImpl implements WWindowInterface
 		}		
 		WSprite.unhide ();
 		m_cDisplay.endUpdate ();
+		/* a new window gets the keyboard, a hidden window does not keep it */
+		if (bShow)
+			makeFocus (true);
+		else if (s_cActiveWindow == this)
+			setActiveWindow (null);
 		if (bPostMessage)
 			postMessage (new jx.wm.message.WShowMessage (bShow));
 	}

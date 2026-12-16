@@ -78,6 +78,24 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
             lockChanged.blockIfEqual(seen);
         }
         try {
+            execute(cdb, data, dataOffset, timeout);
+        } catch (SCSICommandFailedException ex) {
+            throw ex; // the device is fine, it has only refused the command
+        } catch (USBException ex) {
+            recover();
+            throw ex;
+        } finally {
+            unlock();
+        }
+    }
+
+    private void unlock() {
+        casLock.casInt(this, 1, 0);
+        Object seen = lockChanged.get();
+        lockChanged.atomicUpdateUnblock(seen == SIGNAL_A ? SIGNAL_B : SIGNAL_A, null);
+    }
+
+    private void execute(CDB cdb, Memory data, int dataOffset, int timeout) throws USBException {
         Memory cdbMem = cdb.toByteArray();
         int dataLen = cdb.getDataTransfertCount();
         if (dataLen > 0 && data == null) {
@@ -114,7 +132,20 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
                 int chunk = Math.min(MAX_BOT_TRANSFER, dataLen - offset);
                 USBPacket packet = new USBPacket(data, dataOffset + offset, chunk);
                 USBRequest dataReq = dataPipe.createRequest(packet);
-                dataPipe.syncSubmit(dataReq, timeout);
+                try {
+                    dataPipe.syncSubmit(dataReq, timeout);
+                } catch (USBException ex) {
+                    if ((dataReq.getStatus() & USBREQ_ST_STALLED) == 0) {
+                        throw ex;
+                    }
+                    // The device refuses the data, the CSW tells the reason
+                    (dataIn ? storageDeviceData.getBulkInEndPoint() : storageDeviceData.getBulkOutEndPoint())
+                        .clearHalt();
+                    break;
+                }
+                if (dataReq.getActualLength() < chunk) {
+                    break; // all data that the device has
+                }
                 if (dataReq.getStatus() != USBREQ_ST_COMPLETED) {
                     throw new USBException("Data phase failed, status: 0x" + NumberUtils.hex(dataReq.getStatus(), 4));
                 }
@@ -125,7 +156,17 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
         CSW csw = new CSW();
         USBDataPipe inPipe = (USBDataPipe) storageDeviceData.getBulkInEndPoint().getPipe();
         USBRequest cswReq = inPipe.createRequest(csw);
-        inPipe.syncSubmit(cswReq, timeout);
+        try {
+            inPipe.syncSubmit(cswReq, timeout);
+        } catch (USBException ex) {
+            if ((cswReq.getStatus() & USBREQ_ST_STALLED) == 0) {
+                throw ex;
+            }
+            // The specification asks for a second try
+            storageDeviceData.getBulkInEndPoint().clearHalt();
+            cswReq = inPipe.createRequest(csw);
+            inPipe.syncSubmit(cswReq, timeout);
+        }
         if (cswReq.getStatus() != USBREQ_ST_COMPLETED) {
             throw new USBException("CSW submit failed, status: 0x" + NumberUtils.hex(cswReq.getStatus(), 4));
         }
@@ -147,11 +188,6 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
             Debug.out.println("WARNING: CSW residue = " + residue + " on opcode 0x"
                 + NumberUtils.hex(cdb.getOpcode(), 2));
         }
-        } finally {
-            casLock.casInt(this, 1, 0);
-            Object seen = lockChanged.get();
-            lockChanged.atomicUpdateUnblock(seen == SIGNAL_A ? SIGNAL_B : SIGNAL_A, null);
-        }
     }
 
     /**
@@ -163,6 +199,19 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
         int opcode = cdb.getOpcode();
         return opcode == 0x12 || opcode == 0x03 || opcode == 0x1A ||
                opcode == 0x25 || opcode == 0x28 || opcode == 0xA8;
+    }
+
+    /**
+     * Bring the device and the driver back in step after a failure, so the next command can work.
+     */
+    private void recover() {
+        try {
+            reset();
+            storageDeviceData.getBulkInEndPoint().clearHalt();
+            storageDeviceData.getBulkOutEndPoint().clearHalt();
+        } catch (USBException ex) {
+            Debug.out.println("USB storage: reset failed: " + ex.getMessage());
+        }
     }
 
     /**

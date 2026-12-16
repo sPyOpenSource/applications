@@ -42,6 +42,7 @@ import org.jnode.driver.bus.usb.USBConfiguration;
 import org.jnode.driver.bus.usb.USBDataPipe;
 import org.jnode.driver.bus.usb.USBDevice;
 import org.jnode.driver.bus.usb.USBException;
+import org.jnode.driver.bus.usb.USBHostControllerAPI;
 import org.jnode.driver.bus.usb.USBPipeListener;
 import org.jnode.driver.bus.usb.USBRequest;
 import org.jnode.util.NumberUtils;
@@ -62,6 +63,10 @@ public class USBStorageSCSIHostDriver
      * Storage specific device data
      */
     private USBStorageDeviceData storageDeviceData;
+
+    private static final int READY_ATTEMPTS = 60;
+    private static final int READY_DELAY = 500;
+    private static final int ASC_NO_MEDIUM = 0x3A;
 
     /**
      * The SCSI device that i'm host of
@@ -100,6 +105,7 @@ public class USBStorageSCSIHostDriver
             } catch (InterruptedException ex) {
                 throw new Exception("Interrupted while INQUIRY device", ex);
             }
+            waitUntilReady(usbDevice.getUSBBus().getHcApi());
             // Register the generic SCSI device.
             /*try {
                 final DeviceManager dm = usbDevice.getManager();
@@ -113,6 +119,34 @@ public class USBStorageSCSIHostDriver
             throw new Exception(e);
         }
 
+    }
+
+    /**
+     * The first commands after the start of a device fail: it reports that it has been reset, and
+     * it may need some seconds until it is ready.
+     */
+    private void waitUntilReady(USBHostControllerAPI hc) throws Exception {
+        Exception last = null;
+        for (int i = 0; i < READY_ATTEMPTS; i++) {
+            try {
+                scsiDevice.testUnit();
+                return;
+            } catch (SCSIException ex) {
+                last = ex;
+                final SenseData sense = ex.getSenseData();
+                if (sense != null && sense.getSenseKey().isNotReady() && sense.getASC() == ASC_NO_MEDIUM) {
+                    throw new Exception("no medium");
+                }
+                // no delay after the message about the reset
+                if (sense != null && sense.getSenseKey().isUnitAttention()) {
+                    continue;
+                }
+            } catch (USBException ex) {
+                last = ex;
+            }
+            hc.delay(READY_DELAY);
+        }
+        throw new Exception("device not ready: " + last);
     }
 
     public USBStorageSCSIDevice getScsiDevice() {
@@ -217,7 +251,8 @@ public class USBStorageSCSIHostDriver
             InterruptedException {
             //log.info("*** INQUIRY ***");
             MemoryManager rm = (MemoryManager)InitialNaming.getInitialNaming().lookup("MemoryManager");
-            final Memory inqData = rm.alloc(96);
+            // Every device has 36 bytes; some do not like a request for more
+            final Memory inqData = rm.alloc(36);
 
             ITransport t = storageDeviceData.getTransport();
             t.transport(new CDBInquiry(inqData.size()), inqData, 0, 50000);

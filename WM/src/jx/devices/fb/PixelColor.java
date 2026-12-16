@@ -129,17 +129,17 @@ public class PixelColor
         
 	public short toRGB15 ()
 	{
-		return  (short)(((m_nRed >> 3) << 10)|((m_nGreen >> 3) << 5)|(m_nBlue >> 3));  
+		return  (short)(((((int)m_nRed & 0xff) >> 3) << 10)|((((int)m_nGreen & 0xff) >> 3) << 5)|(((int)m_nBlue & 0xff) >> 3));  
 	}
         
 	public int toRGB24 ()
 	{
-		return (int)(((int)m_nRed << 16)|((int)m_nBlue << 8)|(int)m_nBlue);
+		return (((int)m_nRed & 0xff) << 16)|(((int)m_nGreen & 0xff) << 8)|((int)m_nBlue & 0xff);
 	}
         
 	public int toRGB32()
 	{
-		return (int)(((int)m_nAlpha << 24)|((int)m_nRed << 16)|((int)m_nBlue << 8)|(int)m_nBlue);
+		return (((int)m_nAlpha & 0xff) << 24)|(((int)m_nRed & 0xff) << 16)|(((int)m_nGreen & 0xff) << 8)|((int)m_nBlue & 0xff);
 	}
         
 	public static short invertRGB16 (short nColor)
