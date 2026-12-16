@@ -37,8 +37,8 @@ import org.jnode.driver.bus.usb.spi.AbstractUSBDataRequest;
  * offer ECM in their second configuration.
  *
  * <p>Each pipe has at most one active request, and the requests are used again and again. The
- * listener methods run in the interrupt handler. The compiler ignores "synchronized", so a thread turns the interrupts off
- * while it uses the transmit queue.
+ * listener methods run in the interrupt handler. The compiler ignores "synchronized", so a thread
+ * turns the interrupts off while it uses the transmit queue.
  */
 public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, USBConstants, Runnable {
 
@@ -62,8 +62,8 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
     private static final int TX_WAIT = 100;
     private static final int MAX_FAILURES = 5;
 
-    private static final Object SIGNAL_A = new Object();
-    private static final Object SIGNAL_B = new Object();
+    private static final Object WAITING = new Object();
+    private static final Object SIGNAL = new Object();
 
     private final USBDevice device;
     private final USBConfiguration conf;
@@ -116,7 +116,7 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
         this.irq = (IRQ) naming.lookup("IRQ");
         this.hc = device.getUSBBus().getHcApi();
         this.wakeup = cpuManager.getAtomicVariable();
-        this.wakeup.set(SIGNAL_A);
+        this.wakeup.set(SIGNAL);
         this.wakeup.activateListMode();
     }
 
@@ -272,8 +272,12 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
     @Override
     public void close() {
         running = false;
-        inPipe.close();
-        outPipe.close();
+        if (inPipe != null) { // null if the start has failed
+            inPipe.close();
+        }
+        if (outPipe != null) {
+            outPipe.close();
+        }
         wakeService();
     }
 
@@ -401,7 +405,7 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
     }
 
     private void wakeService() {
-        wakeup.atomicUpdateUnblock(wakeup.get() == SIGNAL_A ? SIGNAL_B : SIGNAL_A, null);
+        wakeup.atomicUpdateUnblock(SIGNAL, null);
     }
 
     /**
@@ -411,19 +415,24 @@ public final class CDCEthernetDriver implements NetworkDevice, USBPipeListener, 
     @Override
     public void run() {
         while (running) {
-            final Object seen = wakeup.get();
+            // Before the tests: a later interrupt changes it again, so blockIfEqual does not block
+            wakeup.set(WAITING);
             if (rxFailed || txFailed) {
                 recover();
             } else if (hc.needsPolling()) {
                 hc.poll();
                 cpuManager.yield();
             } else {
-                wakeup.blockIfEqual(seen);
+                wakeup.blockIfEqual(WAITING);
             }
         }
     }
 
     private void recover() {
+        if (!device.isConnected()) {
+            cpuManager.yield(); // the hotplug monitor will close this driver
+            return;
+        }
         if (++failures > MAX_FAILURES) {
             Debug.out.println("USB network: the adapter does not respond, stopped");
             running = false;

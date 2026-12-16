@@ -205,7 +205,7 @@ public class TCPWebWorker {
 	        buffer2.copyToByteArray(data, n, 1 + n, l - n);
 	    }
 	    return data;
-	} catch (Exception ex) {
+	} catch (Throwable t) { // an Error if the device is gone
 	    return null;
 	}
     }
