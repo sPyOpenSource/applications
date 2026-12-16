@@ -17,6 +17,7 @@ import jx.net.IPProducer;
 import jx.net.EtherProducer;
 import jx.net.IPv4Address;
 
+import jx.devices.DeviceFinder;
 import jx.devices.net.NetworkDevice;
 import jx.devices.pci.PCIAccess;
 
@@ -244,9 +245,6 @@ public class NetInit implements jx.net.NetInit, Service {
 
 
     public static void init(final Naming naming, String[] args) {
-        final MemoryManager memMgr = (MemoryManager) naming.lookup("MemoryManager");
-        
-	final TimerManager timerManager = (TimerManager)LookupHelper.waitUntilPortalAvailable(naming, "TimerManager");
 	//final SleepManager sleepManager = new SleepManagerImpl();
 	
 	//final CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
@@ -254,21 +252,32 @@ public class NetInit implements jx.net.NetInit, Service {
 	//bus.dumpDevices();
 	Debug.out.println("scanning PCIBus for network devices...");
 
-	LanceFinder[] finders = { 
+	DeviceFinder[] finders = { 
 	    //new EmulNetFinder(args[1], args[2]),
 	    //new ComInit(timerManager, /*sleepManager*/null, null),
 	    new LanceFinder(),
 	};
         
 	NetworkDevice[] nics = null;
-        for (LanceFinder finder : finders) {
+        for (DeviceFinder finder : finders) {
             nics = (NetworkDevice[]) finder.find(naming);
             if (nics != null && nics.length != 0) break;
         }
 	if (nics == null || nics.length == 0) {
-	    throw new RuntimeException("no supported network device found (NetInit only has a driver for AMD PCnet, PCI 1022:2000)");
+	    throw new RuntimeException("no supported PCI network card (there is only a driver for AMD PCnet, PCI 1022:2000)");
 	}
-	NetworkDevice nic = nics[0];
+	start(naming, nics[0], args[0]);
+    }
+
+    /**
+     * Start the network protocols on a network device.
+     * @param naming
+     * @param nic
+     * @param portalName the name of the portal to register
+     */
+    public static void start(Naming naming, NetworkDevice nic, String portalName) {
+        final MemoryManager memMgr = (MemoryManager) naming.lookup("MemoryManager");
+	final TimerManager timerManager = (TimerManager)LookupHelper.waitUntilPortalAvailable(naming, "TimerManager");
 
 	nic.setReceiveMode(NetworkDevice.RECEIVE_MODE_INDIVIDUAL);
 
@@ -282,7 +291,7 @@ public class NetInit implements jx.net.NetInit, Service {
 		bufs[i] = memMgr.alloc(1514);
 	    }
 	    netinstance = new jx.netmanager.NetInit(nic, timerManager, bufs);
-	    InitialNaming.getInitialNaming().registerPortal(netinstance, args[0]);
+	    InitialNaming.getInitialNaming().registerPortal(netinstance, portalName);
 	} catch(Exception e) {
 	    throw new Error("Could not setup");
         }

@@ -83,6 +83,11 @@ public class TCPWebWorker {
             default:
                 {
                     byte[] data = readFile("/" + file);
+                    if (data == null) {
+                        ostream.write(constructErrorReply().getBytes());
+                        if (debug) Debug.out.println("HTTPServer: 404 sent.");
+                        break;
+                    }
                     ostream.write(constructHeader(file, data.length).getBytes());
                     ostream.write(data);
                     if (debug) Debug.out.println("HTTPServer: reply sent.");
@@ -183,6 +188,7 @@ public class TCPWebWorker {
         return fileName;
     }
 
+    /** Returns null if the file does not exist or can not be read. */
     byte[] readFile(String name)  {
 	try {
 	    String lookupName = name;
@@ -200,7 +206,7 @@ public class TCPWebWorker {
 	    }
 	    return data;
 	} catch (Exception ex) {
-	    return constructErrorHeader().getBytes();
+	    return null;
 	}
     }
 
@@ -216,11 +222,12 @@ public class TCPWebWorker {
         return constructHeader(fileName, fileType, fileLength);
     }
     
-    static public String constructErrorHeader() {
-        return "HTTP/1.0 404 File not found\n" 
-            + "Allow: GET\n" + "MIME-Version: 1.0\n"
-            + "Server : JX HTTP Server\n"
-            + "\n\n <H1>404 File not Found</H1>\n";
+    static public String constructErrorReply() {
+        String body = "<H1>404 File not Found</H1>\n";
+        return "HTTP/1.0 404 Not Found\n"
+            + "Server: JX HTTP Server\n"
+            + "Content-Length: " + body.length() + "\nContent-Type: text/html\n\n"
+            + body;
     }
 
     static String getProperty_DefaultFile() {
