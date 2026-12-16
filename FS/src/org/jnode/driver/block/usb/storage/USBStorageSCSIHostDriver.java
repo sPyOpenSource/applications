@@ -105,7 +105,7 @@ public class USBStorageSCSIHostDriver
             } catch (InterruptedException ex) {
                 throw new Exception("Interrupted while INQUIRY device", ex);
             }
-            waitUntilReady(usbDevice.getUSBBus().getHcApi());
+            waitUntilReady(usbDevice);
             // Register the generic SCSI device.
             /*try {
                 final DeviceManager dm = usbDevice.getManager();
@@ -125,7 +125,8 @@ public class USBStorageSCSIHostDriver
      * The first commands after the start of a device fail: it reports that it has been reset, and
      * it may need some seconds until it is ready.
      */
-    private void waitUntilReady(USBHostControllerAPI hc) throws Exception {
+    private void waitUntilReady(USBDevice usbDevice) throws Exception {
+        final USBHostControllerAPI hc = usbDevice.getUSBBus().getHcApi();
         Exception last = null;
         for (int i = 0; i < READY_ATTEMPTS; i++) {
             try {
@@ -143,6 +144,9 @@ public class USBStorageSCSIHostDriver
                 }
             } catch (USBException ex) {
                 last = ex;
+            }
+            if (!usbDevice.isConnected()) {
+                throw new Exception("device removed");
             }
             hc.delay(READY_DELAY);
         }

@@ -51,6 +51,11 @@ import vfs.FSImpl;
  * FSImpl.mountRoot(fat)   --VFS root--&gt; registered as "USBFS" portal
  * </pre>
  *
+ * <p>One device is mounted at a time, so use one instance for all controllers. Without its device
+ * the file system stays registered, but each access to the device fails. The next device gets a new
+ * FatFileSystem, because its content can be different, below the same "USBFS" portal. The
+ * "USBBlockIO" portal belongs to the first device only.
+ *
  * @author Fabien Lesire
  */
 public class USBStorageMount implements USBHubMonitor.USBDeviceAttachListener {
@@ -64,11 +69,14 @@ public class USBStorageMount implements USBHubMonitor.USBDeviceAttachListener {
      */
     public static final String BIO_PORTAL_NAME = "USBBlockIO";
 
-    private static boolean mounted;
+    /** The registered file system, null before the first mount */
+    private FSImpl fs;
+    /** The device that is mounted now */
+    private USBDevice mounted;
 
     @Override
     public void deviceAttached(USBDevice device) {
-        if (mounted) {
+        if (mounted != null) {
             return;
         }
         if (!isMassStorageBulkOnly(device)) {
@@ -88,15 +96,30 @@ public class USBStorageMount implements USBHubMonitor.USBDeviceAttachListener {
                 + " sectors x " + bio.getSectorSize() + " bytes");
 
             final FileSystem fat = new FatFileSystem(bio);
-            final FSImpl fs = new FSImpl();
-            fs.mountRoot(fat, false);
-            naming.registerPortal(fs, FS_PORTAL_NAME);
+            if (fs != null) {
+                fs.replaceRoot(fat);
+                mounted = device;
+                Debug.out.println("USBStorageMount: FatFileSystem mounted again");
+                return;
+            }
+            final FSImpl first = new FSImpl();
+            first.mountRoot(fat, false);
+            naming.registerPortal(first, FS_PORTAL_NAME);
             naming.registerPortal(bio, BIO_PORTAL_NAME);
-            mounted = true;
+            fs = first;
+            mounted = device;
             Debug.out.println("USBStorageMount: FatFileSystem mounted, portals '"
                 + FS_PORTAL_NAME + "' and '" + BIO_PORTAL_NAME + "' registered");
-        } catch (Exception t) {
+        } catch (Throwable t) {
             Debug.out.println("USBStorageMount: mount failed: " + t);
+        }
+    }
+
+    @Override
+    public void deviceDetached(USBDevice device) {
+        if (device == mounted) {
+            mounted = null;
+            Debug.out.println("USBStorageMount: the mounted device has been removed");
         }
     }
 
