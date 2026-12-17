@@ -38,6 +38,7 @@ public final class AI
     private final AILogic log;
     private final Thread logThread;
     private final USBHotplugMonitor hotplug;
+    private final BootLogSaver bootLog;
 
     /**
      * Constructor for objects of class AI
@@ -74,6 +75,9 @@ public final class AI
         USBStorageMount storage = new USBStorageMount();
         USBNetworkStarter network = new USBNetworkStarter(IO.getMemory().getInitialNaming(), "NET");
         hotplug = new USBHotplugMonitor((TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+        // The console output goes to bootlog.txt on the USB stick
+        bootLog = new BootLogSaver(IO.getMemory().getInitialNaming(), storage,
+            (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
             String name = PCICodes.lookupClass(dev.getClassCode());
@@ -108,6 +112,7 @@ public final class AI
             logThread.start();
             IO.start();
             hotplug.start();
+            bootLog.start();
             // Verify the USB mass storage mount (waits for the USBFS portal)
             /*new Thread(new Runnable() {
             @Override

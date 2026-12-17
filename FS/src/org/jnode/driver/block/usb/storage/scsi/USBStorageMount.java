@@ -73,6 +73,8 @@ public class USBStorageMount implements USBHubMonitor.USBDeviceAttachListener {
     private FSImpl fs;
     /** The device that is mounted now */
     private USBDevice mounted;
+    /** Counts the mounts, see getMountCount() */
+    private volatile int mounts;
 
     @Override
     public void deviceAttached(USBDevice device) {
@@ -99,6 +101,7 @@ public class USBStorageMount implements USBHubMonitor.USBDeviceAttachListener {
             if (fs != null) {
                 fs.replaceRoot(fat);
                 mounted = device;
+                mounts++;
                 Debug.out.println("USBStorageMount: FatFileSystem mounted again");
                 return;
             }
@@ -108,6 +111,7 @@ public class USBStorageMount implements USBHubMonitor.USBDeviceAttachListener {
             naming.registerPortal(bio, BIO_PORTAL_NAME);
             fs = first;
             mounted = device;
+            mounts++;
             Debug.out.println("USBStorageMount: FatFileSystem mounted, portals '"
                 + FS_PORTAL_NAME + "' and '" + BIO_PORTAL_NAME + "' registered");
         } catch (Throwable t) {
@@ -121,6 +125,21 @@ public class USBStorageMount implements USBHubMonitor.USBDeviceAttachListener {
             mounted = null;
             Debug.out.println("USBStorageMount: the mounted device has been removed");
         }
+    }
+
+    /** Is a FAT file system mounted at the moment? */
+    public boolean isMounted() {
+        return mounted != null;
+    }
+
+    /** The file system of the USBFS portal, or null while nothing is mounted */
+    public FSImpl getFileSystem() {
+        return mounted != null ? fs : null;
+    }
+
+    /** A new value means that the root of the USBFS portal is a newly mounted file system. */
+    public int getMountCount() {
+        return mounts;
     }
 
     /**
