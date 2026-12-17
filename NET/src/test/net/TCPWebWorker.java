@@ -23,7 +23,6 @@ public class TCPWebWorker {
     String secWebSocketKey = null;
     MemoryManager memoryManager;
     Memory buffer1;
-    Memory buffer2;
     FS fs;
 
     public static void init(Naming naming, String[] argv, Object[] objs)  throws Exception {
@@ -45,7 +44,6 @@ public class TCPWebWorker {
 
 	memoryManager = (MemoryManager)InitialNaming.getInitialNaming().lookup("MemoryManager");
 	buffer1 = memoryManager.alloc(4096);
-        buffer2 = memoryManager.alloc(4096);
 
 	OutputStream ostream = sock.getOutputStream();
 	InputStream istream = sock.getInputStream();
@@ -197,12 +195,16 @@ public class TCPWebWorker {
 	    }
 	    Node inode = fs.lookup(lookupName);
 	    int l = inode.getLength();
-	    inode.read(buffer1, 0, l);
 	    byte data[] = new byte[l];
-	    int n = Math.min(l, 4096);
-	    buffer1.copyToByteArray(data, 0, 0, n);
-	    if (l > n) {
-	        buffer2.copyToByteArray(data, n, 1 + n, l - n);
+	    // buffer1 holds 4 KB: read a larger file piece by piece (the offset of read is the position in the file)
+	    int pos = 0;
+	    while (pos < l) {
+	        int n = inode.read(buffer1, pos, Math.min(l - pos, buffer1.size()));
+	        if (n <= 0) {
+	            return null;
+	        }
+	        buffer1.copyToByteArray(data, pos, 0, n);
+	        pos += n;
 	    }
 	    return data;
 	} catch (Throwable t) { // an Error if the device is gone
