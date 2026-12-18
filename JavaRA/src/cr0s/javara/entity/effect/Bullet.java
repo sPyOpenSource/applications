@@ -103,7 +103,8 @@ public class Bullet extends Projectile {
 	// TODO: check for walls
 	if (this.ticks++ >= this.length) {
 	    this.explode();
-	}	
+	}
+	this.syncView();
     }
 
     private void updateFacing() {

@@ -35,11 +35,43 @@ public abstract class X86IdeDevice
         this.image = (imagePath == null) ? null : new RandomAccessFile(imagePath, "rw");
     }
 
-    /** Read one sector into the given buffer at buffer offset 0. */
-    public abstract void readSector(int lba, byte[] buf);
+    /**
+     * Read one sector into the given buffer at buffer offset 0.  Without an
+     * image, or when the sector cannot be read, the buffer is filled with
+     * zeros.
+     */
+    public void readSector(int lba, byte[] buf)
+    {
+        if (image != null)
+        {
+            try
+            {
+                image.seek((long) lba * SECTOR_SIZE);
+                image.readFully(buf, 0, SECTOR_SIZE);
+                return;
+            }
+            catch (IOException e)
+            {
+                // fall through: zeros
+            }
+        }
+        java.util.Arrays.fill(buf, (byte) 0);
+    }
 
-    /** Write one sector from the given buffer at buffer offset 0. */
-    public abstract void writeSector(int lba, byte[] buf);
+    /**
+     * Write one sector from the given buffer at buffer offset 0.  Without an
+     * image the data is discarded.
+     */
+    public void writeSector(int lba, byte[] buf)
+    {
+        if (image == null) return;
+        try
+        {
+            image.seek((long) lba * SECTOR_SIZE);
+            image.write(buf, 0, SECTOR_SIZE);
+        }
+        catch (IOException ignore) { }
+    }
 
     /** Whether this device is an ATAPI (packet) device. */
     public boolean isAtapi() { return atapi; }

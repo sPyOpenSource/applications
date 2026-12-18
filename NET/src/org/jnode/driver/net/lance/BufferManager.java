@@ -20,7 +20,6 @@
  
 package org.jnode.driver.net.lance;
 
-import jx.zero.Debug;
 import jx.zero.Memory;
 import jx.zero.MemoryManager;
 import metaxa.os.devices.net.EthernetAdress;
@@ -80,12 +79,9 @@ public class BufferManager {
         return mem.getStartAddress();
     }
 
-    public void transmit(Memory buf) {
-        final int len = buf.size();
-        if (len > DATA_BUFFER_SIZE) {
-            Debug.out.println("Length must be <= " + DATA_BUFFER_SIZE);
-        }
-        txRing.transmit(buf);
+    /** @return false if the transmit ring is full */
+    public boolean transmit(Memory buf) {
+        return txRing.transmit(buf);
     }
 
     public Memory getPacket() {

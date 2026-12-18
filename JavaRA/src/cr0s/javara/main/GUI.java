@@ -84,7 +84,8 @@ public class GUI extends Application {
     @Override
     public void start(Stage stage) throws InterruptedException {
         this.stage = stage;
-        startNewGame("haos-ridges");
+        //startNewGame("haos-ridges");
+        startNewGame("forest-path");
 	//this.addState(new StateMainMenu());		
 	//this.addState(new StateGameMap(arg0));
 	//this.addState(new StatePauseMenu());
@@ -124,6 +125,7 @@ public class GUI extends Application {
 	camera = new PerspectiveCamera(true);
 
         w = new World(mapName);
+        w.onGameOver = this::showGameOver;
         
 	//this.observerShroudRenderer = new ShroudRenderer(w);
 
@@ -147,11 +149,7 @@ public class GUI extends Application {
         scene.setFill(Color.GREEN);
 	w.addPlayer(player);
 	SoundManager.getInstance().playMusic("main_theme");
-	
-	//this.getCamera().setOffset(-Math.max(w.getMap().getBounds().getMinX(), (playerSpawn.getX() * 24) - this.getContainer().getWidth() / 2), -Math.max(w.getMap().getBounds().getMinY(), (playerSpawn.getY() * 24)));
-
-	//this.getCamera().scrollCenterToCell(playerSpawn);
-	
+		
 	this.gsb = new GameSideBar(player);
 	//this.gsb.initSidebarPages();
 	Platform.runLater(new Runnable() {
@@ -177,6 +175,37 @@ public class GUI extends Application {
 
     public Player getPlayer() {
 	return this.player;
+    }
+
+    /** Victory or Defeat, from this player's side, once one side is left. */
+    private void showGameOver(Player winner) {
+	String header;
+	String text;
+	if (winner == null) {
+	    header = "Draw";
+	    text = "No one is left standing.";
+	} else if (this.player != null && (winner == this.player || !winner.isEnemyFor(this.player))) {
+	    header = "Victory";
+	    text = "Your side wins: every enemy building and unit is gone.";
+	} else {
+	    header = "Defeat";
+	    text = winner.name + " " + colorName(winner.playerColor) + " wins.";
+	}
+	javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION);
+	alert.setTitle("Game over");
+	alert.setHeaderText(header);
+	alert.setContentText(text);
+	if (this.stage != null) {
+	    alert.initOwner(this.stage);
+	}
+	alert.show();
+    }
+
+    private static String colorName(Color c) {
+	if (c == null) {
+	    return "";
+	}
+	return String.format("(#%02x%02x%02x)", (int) (c.getRed() * 255), (int) (c.getGreen() * 255), (int) (c.getBlue() * 255));
     }
 
     public Team getTeam() {

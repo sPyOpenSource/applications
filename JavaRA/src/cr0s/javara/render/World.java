@@ -76,7 +76,7 @@ public class World extends AnimationTimer {
 	//this.blockingMap = new int[map.getWidth()][map.getHeight()];
 	this.blockingEntityMap = new EntityBlockingMap(this);
 
-	map.fillBlockingMap(blockingEntityMap.blockingMap);
+	map.fillBlockingMap(EntityBlockingMap.blockingMap);
 
 	this.vp = new VehiclePathfinder(this);
 	this.ip = new InfantryPathfinder(this);
@@ -119,9 +119,7 @@ public class World extends AnimationTimer {
 			list.add(e);
 		    } else {
 			// Remove render children from scene graph
-			if (e.owner != null && e.owner.world != null) {
-			    e.owner.world.root.getChildren().remove(e.getImageView());
-			}
+			e.detachFromScene(root);
 		    }
 		}
 		player.entities = list;
@@ -129,19 +127,29 @@ public class World extends AnimationTimer {
 	}
 	
 	this.blockingEntityMap.update();
+	// update() clears every building's cells. Mark them all again before any
+	// unit moves: re-marking each building on its own turn in the loop
+	// below left the later players' buildings unmarked while the earlier
+	// players' units planned paths, so those units walked through them.
+	// Units too: weapons find their victims through this map, so a shot
+	// processed before the target's own turn found no one there. The first
+	// player's Tesla zaps and other hits did no damage to later players.
+	for (Player player : players) {
+	    for (Entity e : player.entities) {
+		if (e.isDead()) {
+		    continue;
+		}
+		if (e instanceof EntityBuilding eb) {
+		    this.blockingEntityMap.occupyForBuilding(eb);
+		} else if (e instanceof MobileEntity me) {
+		    this.blockingEntityMap.occupyForMobileEntity(me);
+		}
+	    }
+	}
 	
 	// Update all entities
 	Profiler.getInstance().startForSection("World: entity tick");
-	/*for (Entity e : this.entities) {
-	    if (!e.isDead()) { 
-		// Set up blocking map parameters
-		if (e instanceof MobileEntity) {
-		    this.blockingEntityMap.occupyForMobileEntity((MobileEntity) e);
-		} else if (e instanceof EntityBuilding) {
-		    //this.blockingEntityMap.occupyForBuilding((EntityBuilding) e);
-		}
-	    }
-	}*/
+
         for(Player player : players) {
             for (Entity e : player.entities) {
                 if (!e.isDead()) { 
@@ -166,9 +174,7 @@ public class World extends AnimationTimer {
                         // Lock next entity position. Or re-lock current, if position is not changed
                         this.blockingEntityMap.occupyForMobileEntity(mobileEntity);
                     } else {
-                        e.updateEntity(delta);	
-                        if(e instanceof EntityBuilding eb)
-                            this.blockingEntityMap.occupyForBuilding(eb);
+                        e.updateEntity(delta);
                     }
 
                     if (e instanceof ITargetLines && e.isSelected) {
@@ -188,10 +194,7 @@ public class World extends AnimationTimer {
 	while (effectIt.hasNext()) {
 	    Entity e = effectIt.next();
 	    if (e.isDead()) {
-		StackPane node = (StackPane)e.getRenderNode();
-		if (node != null && root != null) {
-		    root.getChildren().removeAll(node.getChildren());
-		}
+		e.detachFromScene(root);
 		effectIt.remove();
 	    } else {
 		e.updateEntity(delta);
@@ -200,21 +203,115 @@ public class World extends AnimationTimer {
 	Profiler.getInstance().stopForSection("World: effects tick");
 	
 	updatePlayers();
+	checkVictory();
 	
 	Profiler.getInstance().stopForSection("World tick");
     }
 
+    // ---- Victory condition ----
+
+    /** Ticks between victory checks (about once a second). */
+    public static final int VICTORY_CHECK_INTERVAL = 60;
+    private int victoryCheckTicks;
+    private boolean gameOver;
+    private Player winner;
+    
+    /** Players that have had something on the map; only they can be defeated. */
+    private final java.util.Set<Player> playersInGame = new java.util.HashSet<>();
+    private final java.util.Set<Player> defeatedPlayers = new java.util.HashSet<>();
+    
+    /** Called once, on the FX thread, when the game ends (winner is null for a draw). */
+    public java.util.function.Consumer<Player> onGameOver;
+
+    /**
+     * A player is out once they have no buildings (walls don't count) and no
+     * units left.
+     * @param p
+     * @return 
+     */
+    public static boolean hasNothingLeft(Player p) {
+	for (Entity e : p.entities) {
+	    if (e.isDead()) {
+		continue;
+	    }
+	    if (e instanceof EntityBuilding && !(e instanceof cr0s.javara.entity.building.common.EntityWall)) {
+		return false;
+	    }
+	    if (e instanceof MobileEntity) {
+		return false;
+	    }
+	}
+	return true;
+    }
+
+    /**
+     * Ends the game when no two players left standing are enemies: the last
+     * side standing wins.
+     */
+    public void checkVictory() {
+	if (this.gameOver || this.players.size() < 2 || ++this.victoryCheckTicks < VICTORY_CHECK_INTERVAL) {
+	    return;
+	}
+	this.victoryCheckTicks = 0;
+
+	ArrayList<Player> standing = new ArrayList<>();
+	for (Player p : this.players) {
+	    if (!hasNothingLeft(p)) {
+		this.playersInGame.add(p);
+		standing.add(p);
+	    } else if (this.playersInGame.contains(p) && this.defeatedPlayers.add(p)) {
+		LOG.info(p.name + " has been defeated");
+	    }
+	}
+	if (this.playersInGame.size() < 2) {
+	    return; // not everyone has started yet
+	}
+	for (Player a : standing) {
+	    for (Player b : standing) {
+		if (a != b && a.isEnemyFor(b)) {
+		    return; // still a fight on
+		}
+	    }
+	}
+
+	this.gameOver = true;
+	this.winner = standing.isEmpty() ? null : standing.get(0);
+	LOG.info(this.winner == null ? "Game over: no one is left" : "Game over: " + this.winner.name + " wins");
+	this.stop();
+	if (this.onGameOver != null) {
+	    Player w = this.winner;
+	    Runnable show = () -> this.onGameOver.accept(w);
+	    if (javafx.application.Platform.isFxApplicationThread()) {
+		show.run();
+	    } else {
+		javafx.application.Platform.runLater(show);
+	    }
+	}
+    }
+
+    public boolean isGameOver() {
+	return this.gameOver;
+    }
+
+    /** The player whose side won, or null (still playing, or a draw).
+     * @return  */
+    public Player getWinner() {
+	return this.winner;
+    }
+
+    public boolean isDefeated(Player p) {
+	return this.defeatedPlayers.contains(p);
+    }
+
     /**
      * Renders all world's graphics.
-     * @param g graphic output object
+     * @return 
      */
     public BorderPane render() {
         Profiler.getInstance().startForSection("r: Map");
         root = map.getPane();
         Profiler.getInstance().stopForSection("r: Map");
 	
-	//Color pColor = g.getColor();
-
 	Profiler.getInstance().startForSection("r: Entity");
 	// Render bibs
 	/*for (Entity e : this.entities) {		    
@@ -343,14 +440,14 @@ public class World extends AnimationTimer {
      * entity so that {@link Entity#setDead()} can remove those children again.
      * Entities that are never removed from the scene graph leak memory and make
      * the game slower the longer it runs.
+     * @param e
      */
     public void spawnEntityInWorld(Entity e) {
         LOG.debug("Spawned entity " + e.getClass().getSimpleName());
         try {
             StackPane node = e.renderEntity();
             if (node != null && root != null) {
-                e.setRenderNode(node);
-                root.getChildren().addAll(node.getChildren());
+                e.attachToScene(root, node);
             }
         } catch (Exception ex) {}
     }
@@ -360,7 +457,13 @@ public class World extends AnimationTimer {
      * zap, ...) that is not owned by any player. The effect is ticked every
      * frame and removed - together with its scene-graph node - as soon as it
      * finishes, so it cannot leak for the rest of the session.
+     * @param e
      */
+    /** Visual effects still playing (read-only view, for tests). */
+    public java.util.List<Entity> getEffects() {
+        return java.util.Collections.unmodifiableList(this.effects);
+    }
+
     public void registerEffect(Entity e) {
         spawnEntityInWorld(e);
         this.effects.add(e);
@@ -513,9 +616,9 @@ public class World extends AnimationTimer {
 	int cy = x.getCellY();
 
 	// Check if cell is occupied by a building or unit (blockingMap == -1)
-	if (!isMcvDeploy && cx >= 0 && cx < blockingEntityMap.blockingMap.length
-	    && cy >= 0 && cy < blockingEntityMap.blockingMap[0].length
-	    && blockingEntityMap.blockingMap[cx][cy] == -1) {
+	if (!isMcvDeploy && cx >= 0 && cx < EntityBlockingMap.blockingMap.length
+	    && cy >= 0 && cy < EntityBlockingMap.blockingMap[0].length
+	    && EntityBlockingMap.blockingMap[cx][cy] == -1) {
 	    return false;
 	}
 
@@ -698,19 +801,19 @@ public class World extends AnimationTimer {
 	    return null;
 	}
 	
-	if (blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_BEACH_ID 
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_BUILDING 
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_BUILDING_CLEAR_ID 
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_CLEAR_ID
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ORE_GEM
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ORE_GOLD
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ROAD_ID
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ROCK_ID
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ROUGH_ID) {
+	if (EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_BEACH_ID 
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_BUILDING 
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_BUILDING_CLEAR_ID 
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_CLEAR_ID
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ORE_GEM
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ORE_GOLD
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ROAD_ID
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ROCK_ID
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ROUGH_ID) {
 	    return TargetType.GROUND;
 	} else {
-	    if (blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_RIVER_ID
-		    || blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_WATER_ID) {
+	    if (EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_RIVER_ID
+		    || EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_WATER_ID) {
 		return TargetType.WATER;
 	    }
 	}

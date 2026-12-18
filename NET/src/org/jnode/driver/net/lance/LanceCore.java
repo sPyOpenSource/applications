@@ -91,6 +91,9 @@ public class LanceCore implements LanceConstants, FirstLevelIrqHandler {
      */
     private final BufferManager bufferManager;
 
+    /** interrupts are already disabled, and have to stay so */
+    private volatile boolean inInterrupt;
+
     /**
      * Create a new instance and allocate all resources
      *
@@ -268,19 +271,30 @@ public class LanceCore implements LanceConstants, FirstLevelIrqHandler {
      * @param buf
      * @throws InterruptedException
      */
-    public synchronized void transmit(Memory buf)
+    public void transmit(Memory buf)
         throws InterruptedException {
+        if (buf.size() > BufferManager.DATA_BUFFER_SIZE) {
+            Debug.out.println("Lance: packet too long: " + buf.size());
+            return;
+        }
         // Set the source address
         hwAddress.writeTo(buf, 6);
 
         // debug dump for investigating VWWare 3 network problems
         //dumpDebugInfo();
 
-        // ask buffer manager to send out the data
-        bufferManager.transmit(buf);
-
+        // The compiler ignores "synchronized", and the interrupt handler transmits, too
+        // (ARP and ICMP replies). Two senders in the ring at once would leave it out of
+        // step with the card, which then never sends again.
+        final boolean sent;
+        final boolean fromInterrupt = inInterrupt;
+        if (!fromInterrupt) irq.disableAll();
+        sent = bufferManager.transmit(buf);
         // force the device to poll current transmit descriptor for new data
-        io.setCSR(0, 0x48);
+        if (sent) io.setCSR(0, 0x48);
+        if (!fromInterrupt) irq.enableAll();
+
+        if (!sent) Debug.out.println("Lance: transmit ring full, packet dropped");
         //Debug.out.println(io.getCSR(0) | CSR0_TDMD);
         //io.setCSR(0, io.getCSR(0) | CSR0_TDMD);
     }
@@ -290,6 +304,17 @@ public class LanceCore implements LanceConstants, FirstLevelIrqHandler {
      */
     @Override
     public void interrupt() {
+        final int selected = io.getSelectedRegister();
+        inInterrupt = true;
+        try {
+            handleInterrupt();
+        } finally {
+            inInterrupt = false;
+            io.selectRegister(selected);
+        }
+    }
+
+    private void handleInterrupt() {
         /*
         int temp = io.getCSR(0);
         if((temp & 0x8000) == 0x8000) Debug.out.println("AMD am79c973 ERROR");

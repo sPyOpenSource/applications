@@ -27,6 +27,13 @@ public class MoveInfantry extends Activity {
     public int currentPathIndex;
     public boolean forceRange = false;
 
+    /**
+     * Optional: stop at the next cell boundary once this is true, e.g. when
+     * an attacker has its target in weapon range. Without it a unit ordered
+     * to attack walked on toward the target instead of stopping in range.
+     */
+    public java.util.function.BooleanSupplier stopWhen;
+
     private boolean hasNotifiedBlocker, hasWaited;
     private int waitTicksRemaining;
 
@@ -69,6 +76,22 @@ public class MoveInfantry extends Activity {
 	if (this.currentPath == null || currentPathIndex >= this.currentPath.getElements().size() || this.currentPath.getElements().size() < 1) {
 	    this.currentPath = null;
 	    return null;
+	}
+	if (this.stopWhen != null && this.stopWhen.getAsBoolean()) {
+	    this.currentPath = null;
+	    return null;
+	}
+
+	// Re-plan from where we stand *before* taking the next cell. Doing it
+	// after (as before) took the next cell from the old path, then skipped
+	// the first step of the new one, so units jumped two cells sideways.
+	if (--this.ticksBeforeRepath <= 0) {
+	    this.ticksBeforeRepath = MoveInfantry.REPATHING_INTERVAL_TICKS;
+	    chooseNewPath(me);
+	    if (this.currentPath == null || currentPathIndex >= this.currentPath.getElements().size()) {
+		this.currentPath = null;
+		return null;
+	    }
 	}
 
 	MoveTo s = (MoveTo)currentPath.getElements().get(currentPathIndex);
@@ -145,12 +168,6 @@ public class MoveInfantry extends Activity {
 	}
 	
 	((EntityInfantry) me).setCurrentAnimationState(AnimationState.MOVING);
-
-	if (--this.ticksBeforeRepath <= 0) {
-	    this.ticksBeforeRepath = MoveInfantry.REPATHING_INTERVAL_TICKS;
-
-	    chooseNewPath(me);
-	}
 
 	this.currentPathIndex++;
 	this.hasNotifiedBlocker = false;
@@ -278,7 +295,9 @@ public class MoveInfantry extends Activity {
 	    this.end = new Pos(aDestCell.getX() + subOffsetXnext, aDestCell.getY() + subOffsetYnext);
 	    this.start = aStart;
 
-	    this.lengthInTicks = (int) (40 - (10 * me.getMoveSpeed()));
+	    // Speeds of 3.9 and up made this 1 tick or less, so the unit jumped a
+	    // whole cell every tick. Keep a floor so no speed can teleport.
+	    this.lengthInTicks = Math.max(8, (int) (40 - (10 * me.getMoveSpeed())));
 
 	    int facing = RotationUtil.getRotationFromXY(start.getX(), start.getY(), end.getX(), end.getY());
 	    this.desiredFacing = RotationUtil.quantizeFacings(facing, this.me.getMaxFacings());

@@ -112,6 +112,25 @@ public class FSImpl implements FS, Service {
     //devices.put(filesystem.getDeviceID(), filesystem);
     }
 
+    /**
+     * Use another file system from now on, because the device of the current one is gone. Nodes of
+     * the old file system that are still in use fail with their next access to the device.
+     */
+    public final void replaceRoot(FileSystem filesystem) throws InodeIOException {
+    filesystem.init(false);
+    final Node root = filesystem.getRootNode();
+    if (root == null)
+        throw new InodeIOException();
+    mountpoints.clear();
+    mountpoints.put(filesystem, root);
+    rootFS = filesystem;
+    rootInode = root;
+    cwdInode = root;
+    cwdPath = "/";
+    direntrycache.clear();
+    direntrycache.addEntry("/", root);
+    }
+
     @Override
     public final int available() throws NotExistException {
     return rootInode.available();
@@ -265,6 +284,7 @@ public class FSImpl implements FS, Service {
 
     @Override
     public final Node lookup(String path) throws Exception {
+    final Node root = rootInode;
     Node inode = direntrycache.getEntry(getAbsolutePath(path));
     if (inode != null)  // Eintrag im Cache
         return inode;
@@ -294,7 +314,8 @@ public class FSImpl implements FS, Service {
         inode.decUseCount();
         return lookup(symlink);
     }
-    direntrycache.addEntry(getAbsolutePath(path), inode);
+    if (root == rootInode) // not if replaceRoot was faster
+        direntrycache.addEntry(getAbsolutePath(path), inode);
 
     return inode;
     }
@@ -331,11 +352,12 @@ public class FSImpl implements FS, Service {
 
     @Override
     public boolean isPath(String name) {
-        return false;//FS.super.isPath(name); //To change body of generated methods, choose Tools | Templates.
+        // "sub/page.html" is looked up directory by directory
+        return name.indexOf('/') >= 0;
     }
 
     @Override
     public boolean isAbsolute(String name) {
-        return false;//FS.super.isAbsolute(name); //To change body of generated methods, choose Tools | Templates.
+        return name.length() > 0 && name.charAt(0) == '/';
     }
 }

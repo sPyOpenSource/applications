@@ -1,6 +1,9 @@
 package controller.defense;
 
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
+import javafx.geometry.Point2D;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.AnchorPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.LineTo;
@@ -46,8 +49,8 @@ public class InfernoTowerDefense extends Thread {
         MobileEntity hero = null;
         for (MobileEntity attackingHero : new ArrayList<>(map.getAttackingHeroes())) {
             if (root.getChildren().contains(attackingHero.getImageView())){
-                width = Math.sqrt((Math.pow(infernoTower.getImageView().getX()+26.4 - attackingHero.getImageView().localToScene(attackingHero.getImageView().getLayoutBounds()).getCenterX(), 2))
-                        + Math.pow(infernoTower.getImageView().getY()+13.6 - attackingHero.getImageView().localToScene(attackingHero.getImageView().getLayoutBounds()).getCenterY(), 2));
+                width = Math.sqrt((Math.pow(muzzleX() - attackingHero.getImageView().localToScene(attackingHero.getImageView().getLayoutBounds()).getCenterX(), 2))
+                        + Math.pow(muzzleY() - attackingHero.getImageView().localToScene(attackingHero.getImageView().getLayoutBounds()).getCenterY(), 2));
                 if (width < infernoTower.getRange()) {
                     hero = attackingHero;
                 }
@@ -79,8 +82,8 @@ public class InfernoTowerDefense extends Thread {
             }
             double heroCx = hero.getImageView().localToScene(hero.getImageView().getLayoutBounds()).getCenterX();
             double heroCy = hero.getImageView().localToScene(hero.getImageView().getLayoutBounds()).getCenterY();
-            double towerX = infernoTower.getImageView().getX() + 26.4;
-            double towerY = infernoTower.getImageView().getY() + 13.6;
+            double towerX = muzzleX();
+            double towerY = muzzleY();
             double dist = Math.sqrt(Math.pow(towerX - heroCx, 2) + Math.pow(towerY - heroCy, 2));
             if (dist >= infernoTower.getRange()) {
                 break;
@@ -94,56 +97,37 @@ public class InfernoTowerDefense extends Thread {
                 continue;
             }
 
-            Path previousBeam = beamNode;
-            Path path = new Path();
-            path.setStroke(Color.web("#FF6F00"));
-            path.setStrokeWidth(3);
-            MoveTo moveTo = new MoveTo(towerX, towerY);
-            LineTo lineTo = new LineTo(heroCx, heroCy);
-            beamNode = path;
+            if (beamNode == null) {
+                Path beam = new Path(new MoveTo(towerX, towerY), new LineTo(heroCx, heroCy));
+                beam.setStroke(Color.web("#FF6F00"));
+                beamNode = beam;
+                ImageView target = hero.getImageView();
+                Platform.runLater(() -> {
+                    LineTo end = (LineTo) beam.getElements().get(1);
+                    // keep the beam's end on the unit as it walks
+                    end.xProperty().bind(Bindings.createDoubleBinding(
+                            () -> target.getBoundsInParent().getCenterX(), target.boundsInParentProperty()));
+                    end.yProperty().bind(Bindings.createDoubleBinding(
+                            () -> target.getBoundsInParent().getCenterY(), target.boundsInParentProperty()));
+                    AttackEffects.energize(beam, Color.web("#FF6F00"));
+                    root.getChildren().add(beam);
+                });
+            }
+            hero.setHp(hero.getHp() - (infernoTower.getDamagePerSecond()));
+            Log.trace("defense", infernoTower + " hit " + hero + " (hp=" + hero.getHp() + ")");
+            ImageView struck = hero.getImageView();
             Platform.runLater(() -> {
-                if (previousBeam != null) {
-                    root.getChildren().remove(previousBeam);
-                }
-                root.getChildren().add(path);
-                myNotify();
+                Point2D hit = AttackEffects.center(struck);
+                AttackEffects.flashImpact(root, hit.getX(), hit.getY(), Color.web("#FF6F00"));
             });
             try {
-                wait();
+                wait(1000);
             } catch (InterruptedException e) {
                 Log.error("defense", "Interrupted in InfernoTowerDefense", e);
             }
-            if (root.getChildren().contains(hero.getImageView())) {
-                lineTo = new LineTo(
-                        hero.getImageView().localToScene(hero.getImageView().getLayoutBounds()).getCenterX(),
-                        hero.getImageView().localToScene(hero.getImageView().getLayoutBounds()).getCenterY());
-                moveTo = new MoveTo(towerX, towerY);
-                path.getElements().clear();
-                path.getElements().addAll(moveTo, lineTo);
-                Platform.runLater(() -> {
-                    root.getChildren().remove(path);
-                    root.getChildren().add(path);
-                    myNotify();
-                });
-                try {
-                    wait();
-                } catch (InterruptedException e) {
-                    Log.error("defense", "Interrupted in InfernoTowerDefense", e);
-                }
-                hero.setHp(hero.getHp() - (infernoTower.getDamagePerSecond()));
-                Log.trace("defense", infernoTower + " hit " + hero + " (hp=" + hero.getHp() + ")");
-                Platform.runLater(() -> AttackEffects.flashImpact(root,
-                        hero.getImageView().localToScene(hero.getImageView().getLayoutBounds()).getCenterX(),
-                        hero.getImageView().localToScene(hero.getImageView().getLayoutBounds()).getCenterY(),
-                        Color.web("#FF6F00")));
-                try {
-                    wait(1000);
-                } catch (InterruptedException e) {
-                    Log.error("defense", "Interrupted in InfernoTowerDefense", e);
-                }
-            }
         }
         Path finalBeamNode = beamNode;
+        beamNode = null;
         Platform.runLater(() -> {
             if (finalBeamNode != null) {
                 root.getChildren().remove(finalBeamNode);
@@ -155,6 +139,17 @@ public class InfernoTowerDefense extends Thread {
         } catch (InterruptedException e) {
             e.printStackTrace();
         }
+    }
+
+    /** Where shots leave the tower: the top of its drawn image, not a fixed pixel offset. */
+    private double muzzleX() {
+        javafx.scene.image.ImageView v = infernoTower.getImageView();
+        return v.getX() + v.getLayoutBounds().getWidth() * 0.54;
+    }
+
+    private double muzzleY() {
+        javafx.scene.image.ImageView v = infernoTower.getImageView();
+        return v.getY() + v.getLayoutBounds().getHeight() * 0.29;
     }
 
     public synchronized void myNotify(){

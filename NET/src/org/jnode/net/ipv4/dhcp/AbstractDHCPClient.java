@@ -40,6 +40,10 @@ import jx.zero.Memory;
  */
 public class AbstractDHCPClient extends BOOTP {
 
+    private byte[] subnetMask;
+    private byte[] router;
+    private byte[] dns;
+
     public AbstractDHCPClient(NetInit net, byte[] hwaddr) {
         super(net, hwaddr);
     }
@@ -60,13 +64,13 @@ public class AbstractDHCPClient extends BOOTP {
     public IPAddress processResponse(int transactionID, Memory packet, DatagramSocket socket) throws IOException {
         DHCPMessage msg = new DHCPMessage(packet);
         BOOTPFormat hdr = msg.getHeader();
-        Debug.out.println("opcode");
+        Debug.out.println("DHCP: reply op=" + hdr.getOpcode() + " xid=" + hdr.getTransactionID() + " (expected xid=" + transactionID + ") msgType=" + msg.getMessageType());
         if (hdr.getOpcode() != BOOTPFormat.REPLY) {
-            // Not a response
+            Debug.out.println("DHCP: not a reply, dropping");
             return null;//false;
         }
         if (hdr.getTransactionID() != transactionID) {
-            // Not for me
+            Debug.out.println("DHCP: xid mismatch, dropping");
             return null;//false;
         }
 
@@ -98,23 +102,23 @@ public class AbstractDHCPClient extends BOOTP {
             }
         }*/
 
+        Debug.out.println("DHCP: message type=" + msg.getMessageType() + " (OFFER=" + DHCPMessage.DHCPOFFER + ", ACK=" + DHCPMessage.DHCPACK + ")");
         switch (msg.getMessageType()) {
             case DHCPMessage.DHCPOFFER:
-                Debug.out.println("serverid");
                 byte[] serverID = msg.getOption(DHCPMessage.SERVER_IDENTIFIER_OPTION);
+                subnetMask = msg.getOption(DHCPMessage.SUBNET_MASK_OPTION);
+                router = msg.getOption(DHCPMessage.ROUTER_OPTION);
+                dns = msg.getOption(DHCPMessage.DNS_OPTION);
                 byte[] requestedIP = hdr.getYiaddr().getBytes();
-                Debug.out.println("hdr");
                 IPAddress address = hdr.getYiaddr();
                 hdr = new BOOTPFormat(
                         BOOTPFormat.REQUEST, transactionID, 0, 
                         hdr.getClientIPAddress(), hdr.getClientHwAddress(),
                         net.getUDPBuffer(500)
                 );
-                Debug.out.println("msg");
                 msg = new DHCPMessage(hdr, DHCPMessage.DHCPREQUEST);
                 msg.setOption(DHCPMessage.REQUESTED_IP_ADDRESS_OPTION, requestedIP);
                 msg.setOption(DHCPMessage.SERVER_IDENTIFIER_OPTION, serverID);
-                Debug.out.println("offer");
                 DatagramPacket packet1 = msg.toDatagramPacket();
                 packet1.setAddress(IPv4Address.BROADCAST_ADDRESS);
                 packet1.setPort(SERVER_PORT);
@@ -127,6 +131,21 @@ public class AbstractDHCPClient extends BOOTP {
                 break;
         }
         return null;//false;
+    }
+
+    /** @return the mask of the network from the offer, or null */
+    public byte[] getSubnetMask() {
+        return subnetMask;
+    }
+
+    /** @return the addresses of the routers from the offer, 4 bytes for each, or null */
+    public byte[] getRouter() {
+        return router;
+    }
+
+    /** @return the addresses of the name servers from the offer, 4 bytes for each, or null */
+    public byte[] getDNS() {
+        return dns;
     }
 
     protected void doConfigure(DHCPMessage msg) throws IOException {

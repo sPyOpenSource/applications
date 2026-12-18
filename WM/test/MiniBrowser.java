@@ -1,4 +1,3 @@
-package jx.start;
 
 import javafx.application.Application;
 import javafx.scene.Scene;

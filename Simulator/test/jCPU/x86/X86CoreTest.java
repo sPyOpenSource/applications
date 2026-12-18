@@ -15,7 +15,8 @@ public class X86CoreTest {
         assertEquals(5, X86Core.REG_EBP);
         assertEquals(6, X86Core.REG_ESI);
         assertEquals(7, X86Core.REG_EDI);
-        assertEquals(8, X86Core.REG_VIRTUAL_BASE);
+        // Virtual registers are numbered after the 64-bit registers.
+        assertTrue(X86Core.REG_VIRTUAL_BASE >= X86Core.REG_COUNT_64);
         
         core.setReg(X86Core.REG_EAX, 0x12345678);
         assertEquals(0x12345678, core.getReg(X86Core.REG_EAX));

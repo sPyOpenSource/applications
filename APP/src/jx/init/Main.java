@@ -3,6 +3,7 @@ package jx.init;
 import jx.zero.*;
 import jx.zero.debug.*;
 import jx.bootrc.*;
+import jx.scheduler.LLRRobin;
 //import jx.emulation.Init;
 
 public class Main {
@@ -11,6 +12,7 @@ public class Main {
      private static Naming initNaming;
 
      public static void init(Naming naming) throws Exception {
+        initNaming = naming;
 	DebugOutputStream out = new DebugOutputStream((DebugChannel) naming.lookup("DebugChannel0"));
 	Debug.out = new DebugPrintStream(out);
 	
@@ -21,13 +23,9 @@ public class Main {
      
      public static void main(String args[]) throws Exception {
 	Naming naming = InitialNaming.getInitialNaming();
-        /*if (naming == null){
-            Init.init();
-            naming = Init.naming;
-        }*/
 	initNaming = naming;
 	String filename = args[0];
-	BootFS bootFS = (BootFS) naming.lookup("BootFS");
+	BootFS bootFS = (BootFS) initNaming.lookup("BootFS");
 	if (bootFS == null) {
 	    Debug.out.println("****************************");
 	    Debug.out.println("*  NO BootFS portal found. *");
@@ -93,10 +91,8 @@ public class Main {
 
             ComponentSpec[] componentSpec = domainSpec.getComponents();
 
-            //String initLib = "init2.jll";
-            //String startClass = "jx/init/MultiComponentStart";
-            String initLib = "wm.jll";
-            String startClass = "jx/wm/WindowManagerImpl";
+            String initLib = "init2.jll";
+            String startClass = "jx/init/MultiComponentStart";
             
             DomainStarter.createDomain(domainName, initLib, startClass, gcinfo0, gcinfo1, gcinfo2, gcinfo3, gcinfo4, codeSize, initNaming, garbageCollector, new Object[]{componentSpec});
         }
@@ -115,8 +111,8 @@ public class Main {
 	    String secLib = globalSpec.getString("SecurityManagerLib");
 	    String secClass = globalSpec.getString("SecurityManagerClass");
 
-	    final CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
-	    final ComponentManager componentManager = (ComponentManager) naming.lookup("ComponentManager");
+	    final CPUManager cpuManager = (CPUManager) initNaming.lookup("CPUManager");
+	    final ComponentManager componentManager = (ComponentManager) initNaming.lookup("ComponentManager");
 	    
 	    int componentID = componentManager.load(secLib);
 	    cpuManager.executeClassConstructors(componentID);
@@ -132,7 +128,8 @@ public class Main {
 
 	try {
 	    String namingClass = globalSpec.getString("InstallNaming");
-	    initNaming = new jx.InitialNaming(initNaming);
+	    //initNaming = new jx.InitialNaming(initNaming);
+            //install_LLS(initNaming);
 	} catch(NameNotFoundException e) {
 	    Debug.out.println("!!ATTENTION!!                                      !!ATTENTION!!");
 	    Debug.out.println("!!ATTENTION!!  DomainZero's naming service is used !!ATTENTION!!");
@@ -140,20 +137,17 @@ public class Main {
 	}
     }
 
-    /*
-    static private void install_LLS(Naming naming){
+    static public void install_LLS(Naming naming){
 	Debug.out.println("installing LowLevel-Scheduler:");
 	SMPCPUManager SMPcpuManager = (SMPCPUManager)LookupHelper.waitUntilPortalAvailable(naming,"SMPCPUManager");
 	// install a LowLevelScheduler for this CPU
 	LowLevelScheduler LLS = new LLRRobin();
 	SMPcpuManager.register_LLScheduler(SMPcpuManager.getMyCPU(), LLS);
 	Debug.out.println("CPU"+SMPcpuManager.getMyCPU().getID()+": LowLevel-Scheduler created.");
-	
-	
+
 	//install a HighLevelScheduler for this CPU
 	//HighLevelScheduler HLS = new HLRRobin();
 	//      register_HLScheduler(domainInit->cpu[cpu_ID], domainInit, domainInit, Scheduler);
 	//Debug.out.println("CPU"+SMPcpuManager.getMyCPU().getID()+": HighLevel-Scheduler created for Domain Init.");
     }
-    */
 }

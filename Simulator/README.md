@@ -1,6 +1,4 @@
-# RISC-V
-
-A simple RISC-V instruction set architecture simulator written in Java. The program supports reading in programs as binary files and it produces a small text file indicating the content of each of the registers in the register file. The simulator is not pipelined - it implements a simple single-cycle processor.
+This is a qemu project for Java.
 
 Guide
 =====
@@ -29,10 +27,7 @@ j51.jar	     |	J51 Emulator
 j51.conf     |	Default configuration
 diseqc.hex   |	Software for diseqc emulator
 blink.hex    |	RT Example program require standard P8051
-mcb900.hex   |	Example from KEIL MCB900 IDE
-cmon51.hex   |	CMON51 compiled with shared memory
 tetris52.hex |	Tetris for CMON51 or P8051 emulator (run at 0x8000)
-lpc936.hex   |	RT Example for LPC936
 
 Limitations
 ===========
@@ -51,8 +46,12 @@ Java Bytecode Processor
 
 # ARM
 
-ARMv7
-=====
+Raspberry Pi 2
 
-ARM9
-====
+# x86
+
+Full computer simulator.
+
+# RISC-V
+
+A simple RISC-V instruction set architecture simulator written in Java. The program supports reading in programs as binary files and it produces a small text file indicating the content of each of the registers in the register file. The simulator is not pipelined - it implements a simple single-cycle processor. ESP323C is supported.

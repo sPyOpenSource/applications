@@ -1,6 +1,5 @@
 package test.net;
 
-import java.io.IOException;
 import jx.zero.*;
 import jx.net.NetInit;
 import java.net.Socket;
@@ -31,13 +30,14 @@ public class WebServer {
     public WebServer(String[] args) throws Exception {
 	int port = 80;
 	boolean opt_threads = true;
-	String fsname = null;
-	boolean opt_use_fs = false;
+	String fsname = "USBFS";
+	boolean opt_use_fs = true;
 	boolean opt_dummyfiles = false;
 
-	int argc;
+        int length = 0;
+        if(args != null) length = args.length;
         OUTER:
-        for (argc = 0; argc < args.length; argc++) {
+        for (int argc = 0; argc < length; argc++) {
             switch (args[argc]) {
                 case "-fs":
                     argc++;
@@ -61,12 +61,22 @@ public class WebServer {
             }
         }
 
+	// The network is set up before the components start, also if an adapter is plugged in later
+	if (naming.lookup("NET") == null) {
+	    Debug.out.println("WebServer: no network, not starting");
+	    return;
+	}
+
 	if (opt_use_fs)	{
 	    Debug.out.println("Webserver: use filesystem with name " + fsname);
 	    fs = (FS)LookupHelper.waitUntilPortalAvailable(naming, fsname);
 
 	    // create buffer
 	    MemoryManager memoryManager = (MemoryManager)InitialNaming.getInitialNaming().lookup("MemoryManager");
+	    if (memoryManager == null) {
+		Debug.out.println("WebServer: MemoryManager portal not available, waiting...");
+		memoryManager = (MemoryManager)LookupHelper.waitUntilPortalAvailable(InitialNaming.getInitialNaming(), "MemoryManager");
+	    }
 	    buffer = memoryManager.alloc(1024);
 
 	    if (opt_dummyfiles) {
@@ -83,7 +93,13 @@ public class WebServer {
 	    }
 	}
 
-	ServerSocket ssock = new ServerSocket(port);
+	ServerSocket ssock = null;
+	try {
+	    ssock = new ServerSocket(port);
+	} catch (Throwable t) {
+	    Debug.out.println("WebServer: could not create ServerSocket on port " + port + ": " + t.getClass().getName() + ": " + t.getMessage());
+	    throw new Error("WebServer: could not create ServerSocket on port " + port, t);
+	}
 
 	if (opt_threads) Debug.out.println("Webserver: use one thread per connection");
 	else Debug.out.println("Webserver: use one domain per connection");
@@ -121,6 +137,7 @@ public class WebServer {
                     TCPWebWorker.processRequest(sock, fs);
                 } catch(Exception e) {
                     Debug.out.println("WebServer: worker thread failed: " + e.getMessage());
+                    e.printStackTrace();
                 }
             }
         }.start();
@@ -128,7 +145,7 @@ public class WebServer {
 
     private void startWorkerDomain(final Socket sock){
 	String domainName = "Servlet";
-	String mainLib = "init.jll";
+	String mainLib = "init2.jll";
 	String startClass = "test/net/TCPWebWorker";
 	String[] argv = new String[0];
 	Object[] portals = new Object [] { sock, fs };

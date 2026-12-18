@@ -1,11 +1,8 @@
 package jx.netmanager;
 
-import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.SocketTimeoutException;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import jx.net.protocol.ether.*;
 import jx.net.protocol.ip.*;
@@ -18,10 +15,11 @@ import jx.net.IPAddress;
 import jx.net.UnknownAddressException;
 import jx.net.IPProducer;
 import jx.net.EtherProducer;
+import jx.net.IPv4Address;
 
+import jx.devices.DeviceFinder;
 import jx.devices.net.NetworkDevice;
 import jx.devices.pci.PCIAccess;
-import jx.net.IPv4Address;
 
 import jx.zero.Memory;
 import jx.zero.MemoryManager;
@@ -51,6 +49,16 @@ public class NetInit implements jx.net.NetInit, Service {
     IP ip;
     ARP arp;
     private IPAddress localAddress;
+    /** For addresses outside of the own network, null if there is none */
+    private volatile IPv4Address gateway;
+    private volatile byte[] subnetMask;
+    /** The name servers of the network, from DHCP; the gateway if there are none */
+    private volatile byte[][] nameServers;
+    private final DNSResolver resolver = new DNSResolver(this);
+    private static final IPAddress FALLBACK_ADDRESS =
+        new IPv4Address(new byte[]{(byte)192,(byte)168,(byte)1,(byte)90});
+    private static final int FIRST_ATTEMPTS = 5;
+    private static final int MORE_ATTEMPTS = 15;
 
     // Data link layer
     Ether ether;
@@ -89,48 +97,162 @@ public class NetInit implements jx.net.NetInit, Service {
 	for (int i = 0; i < 3000; i++) cpuManager.yield();
 
 	// boot
-	localAddress = myAddress;
         nic.open(null);
-	if (localAddress == null) {
-            DHCPClient dhcp = new DHCPClient(this, ether.getMacAddress());
-            BOOTPFormat hdr = new BOOTPFormat(getUDPBuffer(300), 0);
-            hdr.insertOp(BOOTPFormat.REQUEST);
-            hdr.insertHtype((byte)1);
-            hdr.insertHlen((byte)6); // ether address size
-            int id = 2000;
-            hdr.insertXid(id);
-            hdr.insertHwaddr(ether.getMacAddress());
-            DatagramPacket sendPacket = dhcp.createRequestPacket(hdr);
-            InitialNaming.getInitialNaming().registerPortal(this, "NIC");
-            DatagramSocket clientSocket = new DatagramSocket(68);
-            for(int i = 0; i < 5; i++){
-                clientSocket.send(sendPacket);
-                Debug.out.println("sended");
-                byte[] receiveData = new byte[1024];
-                DatagramPacket receivePacket = new DatagramPacket(receiveData, receiveData.length);
-                clientSocket.setSoTimeout(200);
-                try {
-                    clientSocket.receive(receivePacket);
-                } catch (SocketTimeoutException e){
-                    localAddress = new IPv4Address(new byte[]{(byte)192,(byte)168,(byte)1,(byte)90});
-                    continue;
-                }
-                Debug.out.println("received");
-                Memory buf = getUDPBuffer(380);
-                buf.copyFromByteArray(receivePacket.getData(), 0, 34 + 8, buf.size() - 34 - 8);
-                Debug.out.println("finished");
-                localAddress = dhcp.processResponse(id, buf, clientSocket);
-                break;
-            }
-	}
-        Debug.out.println("IP address: " + localAddress.toString());
-        ip.changeSourceAddress(localAddress);
+        InitialNaming.getInitialNaming().registerPortal(this, "NIC");
+	if (myAddress == null)
+            configure(FIRST_ATTEMPTS);
+        else
+            setLocalAddress(myAddress);
 
         arp.register(ip);
         ip.setAddressResolution(arp);
         ether.registerConsumer(ip, "IP");
         ip.registerConsumer(icmp, "ICMP");
         ether.registerConsumer(arp, "ARP");
+    }
+
+    /**
+     * Ask for an address again, because the device is connected to another network now. A server
+     * needs some time after the connection, so this is patient.
+     * @throws Exception
+     */
+    public void configure() throws Exception {
+        ip.changeSourceAddress(null);
+        arp.clearCache();
+        configure(MORE_ATTEMPTS);
+    }
+
+    private void configure(int attempts) throws Exception {
+        final int id = 2000;
+        IPAddress address = null;
+        gateway = null;
+        nameServers = null;
+        resolver.clear();
+        for (int i = 1; i <= attempts && address == null; i++) {
+            // With the hardware address of this moment: the device can be exchanged meanwhile
+            DHCPClient dhcp = new DHCPClient(this, ether.getMacAddress());
+            BOOTPFormat hdr = new BOOTPFormat(getUDPBuffer(300), 0);
+            hdr.insertOp(BOOTPFormat.REQUEST);
+            hdr.insertHtype((byte)1);
+            hdr.insertHlen((byte)6); // ether address size
+            hdr.insertXid(id);
+            hdr.insertHwaddr(ether.getMacAddress());
+            DatagramPacket sendPacket = dhcp.createRequestPacket(hdr);
+            DatagramSocket clientSocket = new DatagramSocket(68);
+            try {
+                Debug.out.println("DHCP: sending discover (attempt " + i + "/" + attempts + ")");
+                clientSocket.send(sendPacket);
+                byte[] receiveData = new byte[1024];
+                DatagramPacket receivePacket = new DatagramPacket(receiveData, receiveData.length);
+                clientSocket.setSoTimeout(2000);
+                clientSocket.receive(receivePacket);
+                Debug.out.println("DHCP: received reply, len=" + receivePacket.getLength());
+                Memory buf = getUDPBuffer(380);
+                buf.copyFromByteArray(receivePacket.getData(), 0, 34 + 8, buf.size() - 34 - 8);
+                address = dhcp.processResponse(id, buf, clientSocket);
+                if (address != null) {
+                    setGateway(dhcp.getSubnetMask(), dhcp.getRouter());
+                    setNameServers(dhcp.getDNS());
+                }
+                Debug.out.println("DHCP: processResponse returned " + (address == null ? "null" : address.toString()));
+            } catch (SocketTimeoutException e) {
+                Debug.out.println("DHCP: timeout waiting for offer (attempt " + i + "/" + attempts + ")");
+            } finally {
+                clientSocket.close();
+            }
+        }
+        if (address == null) {
+            address = (localAddress != null) ? localAddress : FALLBACK_ADDRESS;
+            Debug.out.println("BOOTP/DHCP failed, using address " + address.toString());
+        }
+        setLocalAddress(address);
+        if (gateway != null) {
+            try {
+                arp.lookup(gateway); // the answer is in the cache when the first packet is sent
+            } catch (UnknownAddressException ex) {
+                // the question is sent now
+            }
+        }
+    }
+
+    private void setGateway(byte[] mask, byte[] router) {
+        if (mask != null && mask.length == 4 && router != null && router.length >= 4) {
+            subnetMask = mask;
+            gateway = new IPv4Address(new byte[] {router[0], router[1], router[2], router[3]});
+            Debug.out.println("Gateway: " + gateway);
+        }
+    }
+
+    private void setNameServers(byte[] dns) {
+        final int count = dns == null ? 0 : dns.length / 4;
+        final byte[][] servers = new byte[count][];
+        for (int i = 0; i < count; i++) {
+            servers[i] = new byte[] {dns[4 * i], dns[4 * i + 1], dns[4 * i + 2], dns[4 * i + 3]};
+            Debug.out.println("Name server: " + new IPv4Address(servers[i]));
+        }
+        nameServers = servers;
+    }
+
+    /**
+     * The IPv4 address of a host name, from the name servers of the network.
+     * @return the address, or null if the name has none or no server answers
+     */
+    @Override
+    public IPAddress resolve(String name) {
+        // This host itself: its own address, which its sockets and server sockets use
+        final IPAddress own = localAddress;
+        final String n = name == null ? "" : name.trim().toLowerCase();
+        if (own != null && (n.equals("localhost") || n.startsWith("127."))) {
+            return own;
+        }
+        // The servers from DHCP, then the gateway, which often is one too
+        final byte[][] dhcp = nameServers;
+        final IPv4Address router = gateway;
+        final int count = dhcp == null ? 0 : dhcp.length;
+        boolean addRouter = router != null;
+        for (int i = 0; i < count && addRouter; i++) {
+            if (new IPv4Address(dhcp[i]).getAddress() == router.getAddress()) {
+                addRouter = false;
+            }
+        }
+        final byte[][] servers = new byte[count + (addRouter ? 1 : 0)][];
+        for (int i = 0; i < count; i++) {
+            servers[i] = dhcp[i];
+        }
+        if (addRouter) {
+            servers[count] = router.getBytes();
+        }
+        return resolver.resolve(name, servers);
+    }
+
+    /** Is the address this host's own one? Packets for it take the loopback. */
+    boolean isOwnAddress(IPAddress address) {
+        final IPAddress own = localAddress;
+        return own != null && address != null && own.getAddress() == address.getAddress();
+    }
+
+    /** @return the address in the own network that gets the packets for an address */
+    IPAddress getNextHop(IPAddress dst) {
+        final IPAddress router = gateway;
+        final IPAddress local = ip.getOwnAddress();
+        final byte[] mask = subnetMask;
+        if (router == null || local == null) return dst;
+        final byte[] a = dst.getBytes();
+        final byte[] b = local.getBytes();
+        boolean broadcast = true;
+        boolean same = true;
+        for (int i = 0; i < 4; i++) {
+            if (a[i] != (byte) 255) broadcast = false;
+            if (((a[i] ^ b[i]) & mask[i]) != 0) same = false;
+        }
+        return (same || broadcast) ? dst : router;
+    }
+
+    private void setLocalAddress(IPAddress address) {
+        Debug.out.println("IP address: " + address.toString());
+        localAddress = address;
+        ip.changeSourceAddress(address);
+        tcp.changeLocalAddress(address);
     }
 
     public jx.net.protocol.tcp.TCP getTCP() {
@@ -212,12 +334,7 @@ public class NetInit implements jx.net.NetInit, Service {
     @Override
     public Memory getUDPBuffer(int size) {
 	Memory buf = memMgr.alloc(size);// ETHER FRAME SIZE   // 14+20+8 + size);
-	//Memory[] arr = new Memory[3];
-	//buf.split3(14 + 20 + 8, size, arr); /* parts size: 14+20+8, size, rest */
-	//Memory[] arr1 = new Memory[3];
-	//arr[0].split3(14, 20, arr1); /* parts size: 14, 20, 8 */
-	//cpuManager.dump("UDPBUFFER: ", arr[1]);
-	return buf;//arr[1];
+	return buf;
     }
 
     // TODO: make this independent from Ethernet
@@ -245,9 +362,6 @@ public class NetInit implements jx.net.NetInit, Service {
 
 
     public static void init(final Naming naming, String[] args) {
-        final MemoryManager memMgr = (MemoryManager) naming.lookup("MemoryManager");
-        
-	final TimerManager timerManager = (TimerManager)LookupHelper.waitUntilPortalAvailable(naming, "TimerManager");
 	//final SleepManager sleepManager = new SleepManagerImpl();
 	
 	//final CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
@@ -255,19 +369,44 @@ public class NetInit implements jx.net.NetInit, Service {
 	//bus.dumpDevices();
 	Debug.out.println("scanning PCIBus for network devices...");
 
-	LanceFinder[] finders = { 
+	DeviceFinder[] finders = { 
 	    //new EmulNetFinder(args[1], args[2]),
 	    //new ComInit(timerManager, /*sleepManager*/null, null),
 	    new LanceFinder(),
 	};
         
 	NetworkDevice[] nics = null;
-        for (LanceFinder finder : finders) {
+        for (DeviceFinder finder : finders) {
             nics = (NetworkDevice[]) finder.find(naming);
             if (nics != null && nics.length != 0) break;
         }
-	NetworkDevice nic = nics[0];
-	//nic.open(null);
+	if (nics == null || nics.length == 0) {
+	    throw new RuntimeException("no supported PCI network card (there is only a driver for AMD PCnet, PCI 1022:2000)");
+	}
+	start(naming, nics[0], args[0]);
+    }
+
+    /**
+     * Start the network protocols on a network device.
+     * @param naming
+     * @param nic
+     * @param portalName the name of the portal to register
+     */
+    public static void start(Naming naming, NetworkDevice nic, String portalName) {
+        start(naming, nic, portalName, true);
+    }
+
+    /**
+     * Start the network protocols on a network device.
+     * @param naming
+     * @param nic
+     * @param portalName the name of the portal to register
+     * @param connected false if there is no network yet. Call {@link #configure()} later.
+     * @return the network
+     */
+    public static NetInit start(Naming naming, NetworkDevice nic, String portalName, boolean connected) {
+        final MemoryManager memMgr = (MemoryManager) naming.lookup("MemoryManager");
+	final TimerManager timerManager = (TimerManager)LookupHelper.waitUntilPortalAvailable(naming, "TimerManager");
 
 	nic.setReceiveMode(NetworkDevice.RECEIVE_MODE_INDIVIDUAL);
 
@@ -280,8 +419,9 @@ public class NetInit implements jx.net.NetInit, Service {
 	    for(int i = 0; i < bufs.length; i++) {
 		bufs[i] = memMgr.alloc(1514);
 	    }
-	    netinstance = new jx.netmanager.NetInit(nic, timerManager, bufs);
-	    InitialNaming.getInitialNaming().registerPortal(netinstance, args[0]);
+	    netinstance = new jx.netmanager.NetInit(nic, timerManager, bufs, connected ? null : FALLBACK_ADDRESS);
+	    InitialNaming.getInitialNaming().registerPortal(netinstance, portalName);
+	    return netinstance;
 	} catch(Exception e) {
 	    throw new Error("Could not setup");
         }

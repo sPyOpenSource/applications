@@ -204,7 +204,7 @@ public abstract class EntityVehicle extends MobileEntity implements IShroudRevea
 	if (this.getHp() >= this.getMaxHp() / 2 && this.getHp() - amount < this.getMaxHp() / 2) {
 	    SmokeOnUnit sou = new SmokeOnUnit(this, "smoke_m.shp");
 	    sou.isVisible = true;
-	    owner.world.spawnEntityInWorld(sou);
+	    owner.world.registerEffect(sou);
 	}
 	
 	this.setHp(this.getHp() - amount);	

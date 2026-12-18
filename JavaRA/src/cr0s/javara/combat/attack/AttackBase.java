@@ -23,6 +23,8 @@ public abstract class AttackBase implements IOrderResolver, IOrderIssuer {
     private int facing;
     private final ArrayList<OrderTargeter> orders = new ArrayList<>();
     protected Target target;
+    /** The target of the latest attack attempt (for attack animations). */
+    public Target lastTarget;
     
     public AttackBase(EntityActor s) {
 	this.self = s;
@@ -53,6 +55,7 @@ public abstract class AttackBase implements IOrderResolver, IOrderIssuer {
 	    return;
 	}
 
+	this.lastTarget = tgt;
 	for (Armament arma : this.armaments) {
 	    arma.checkFire(this.facing, tgt);
 	}

@@ -5,7 +5,7 @@ import cr0s.javara.combat.attack.AttackBase;
 import cr0s.javara.combat.attack.AttackFrontal;
 import cr0s.javara.combat.attack.AutoTarget;
 import cr0s.javara.combat.attack.ICanAttack;
-import cr0s.javara.combat.weapon.WeaponM1Carabine;
+import cr0s.javara.combat.weapon.WeaponLance;
 
 import cr0s.javara.entity.IHaveCost;
 import cr0s.javara.entity.ISelectable;
@@ -15,15 +15,30 @@ import cr0s.javara.render.EntityBlockingMap.SubCell;
 import cr0s.javara.render.Sequence;
 import cr0s.javara.resources.ResourceManager;
 import cr0s.javara.util.Pos;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.StackPane;
 
 /**
- * Horse - fast cavalry unit that rushes enemy infantry. High speed but
- * moderate health, cheap to train and best used in groups to swarm targets.
- * Requires a Barracks to build.
+ * Horse - a mounted knight: fast cavalry that charges enemy infantry with a
+ * lance. High speed but moderate health, cheap to train and best used in
+ * groups to swarm targets. Requires a Barracks to build.
  */
 public class EntityHorse extends EntityInfantry implements ISelectable, IHaveCost, ICanAttack {
 
     private final int BUILD_COST = 75;
+
+    /** On-screen size of the knight art (horse2.png faces right). */
+    static final double KNIGHT_W = 40, KNIGHT_H = 33;
+    /** Ticks of the lance thrust: lunge forward, then pull back. */
+    static final int LUNGE_TICKS = 10;
+    /** How far the knight lunges at the target, in pixels. */
+    static final double LUNGE_PX = 8;
+
+    private Armament lance;
+    private int lungeTicks;
+    private double lungeDx, lungeDy;
+    private boolean facingLeft;
+    private boolean lungedThisThrust;
 
     public EntityHorse(Pos pos) {
 	this(pos, SubCell.CENTER);
@@ -60,9 +75,12 @@ public class EntityHorse extends EntityInfantry implements ISelectable, IHaveCos
 	this.deathSequences.add(new Sequence(electro, 0, 14, 0, 1, null));
 
 	this.attack = new AttackFrontal(this);
-	Armament arma = new Armament(this, new WeaponM1Carabine());
-	arma.addBarrel(new Pos(0, 0), 0);
-	this.attack.addArmament(arma);
+	this.lance = new Armament(this, new WeaponLance());
+	this.lance.name = "lance";
+	this.lance.addBarrel(new Pos(0.0, 0.0, 0.0), 0);
+	this.attack.addArmament(this.lance);
+
+	setImageViews("assets/png/horse2.png");
 
 	this.ordersList.addAll(this.attack.getOrders());
 	this.autoTarget = new AutoTarget(this, this.attack);
@@ -73,6 +91,87 @@ public class EntityHorse extends EntityInfantry implements ISelectable, IHaveCos
     @Override
     public void updateEntity(long delta) {
 	super.updateEntity(delta);
+
+	// One lunge toward the target per thrust of the lance.
+	if (this.lance.isReloading()) {
+	    if (!this.lungedThisThrust) {
+		this.lungedThisThrust = true;
+		this.startLunge();
+	    }
+	} else {
+	    this.lungedThisThrust = false;
+	}
+	this.updateKnightSprite();
+    }
+
+    private void startLunge() {
+	this.lungeTicks = LUNGE_TICKS;
+	double dx = 0, dy = 0;
+	if (this.attack.lastTarget != null && this.attack.lastTarget.centerPosition() != null) {
+	    Pos t = this.attack.lastTarget.centerPosition();
+	    dx = t.getX() - this.getPosition().getX();
+	    dy = t.getY() - this.getPosition().getY();
+	}
+	double len = Math.hypot(dx, dy);
+	if (len < 1) {
+	    dx = this.facingLeft ? -1 : 1;
+	    dy = 0;
+	    len = 1;
+	}
+	this.lungeDx = dx / len;
+	this.lungeDy = dy / len;
+    }
+
+    /** Knight art instead of the infantry frames, flipped to the way it faces, with the lance lunge. */
+    private void updateKnightSprite() {
+	ImageView v = getImageView();
+	if (v == null || getImages().isEmpty()) {
+	    return;
+	}
+	if (v.getImage() != getImages().get(0)) {
+	    v.setImage(getImages().get(0));
+	}
+	v.setViewport(null);
+	v.setPreserveRatio(false);
+	v.setFitWidth(KNIGHT_W);
+	v.setFitHeight(KNIGHT_H);
+
+	// Facings count anticlockwise from north; the first half (towards
+	// west) faces left. Straight north or south keeps the last side.
+	int n = this.getMaxFacings();
+	int f = Math.floorMod(this.currentFacing, n);
+	if (f != 0 && f != n / 2) {
+	    this.facingLeft = f < n / 2;
+	}
+	v.setScaleX(this.facingLeft ? -1 : 1);
+
+	// Thrust out for the first half, back for the second.
+	double reach = 0;
+	if (this.lungeTicks > 0) {
+	    int t = LUNGE_TICKS - this.lungeTicks;
+	    reach = LUNGE_PX * (t < LUNGE_TICKS / 2 ? t / (LUNGE_TICKS / 2.0) : this.lungeTicks / (LUNGE_TICKS / 2.0));
+	    this.lungeTicks--;
+	}
+	// Centre the art where the 50x39 infantry frame would be.
+	v.setTranslateX((50 - KNIGHT_W) / 2 + this.lungeDx * reach);
+	v.setTranslateY((39 - KNIGHT_H) - 2 + this.lungeDy * reach);
+    }
+
+    @Override
+    public StackPane renderEntity() {
+	StackPane pane = super.renderEntity();
+	this.updateKnightSprite();
+	return pane;
+    }
+
+    /** Pixels the knight is currently pushed toward its target (for tests). */
+    public double getLungeOffset() {
+	ImageView v = getImageView();
+	return v == null ? 0 : Math.hypot(v.getTranslateX() - (50 - KNIGHT_W) / 2, v.getTranslateY() - ((39 - KNIGHT_H) - 2));
+    }
+
+    public boolean isFacingLeft() {
+	return this.facingLeft;
     }
 
     @Override

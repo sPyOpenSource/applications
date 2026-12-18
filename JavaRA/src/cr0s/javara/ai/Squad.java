@@ -8,6 +8,7 @@ import cr0s.javara.combat.attack.ICanAttack;
 import cr0s.javara.entity.actor.EntityActor;
 import cr0s.javara.order.Order;
 import cr0s.javara.order.Target;
+import cr0s.javara.util.Pos;
 
 public class Squad {
     public enum SquadType { ASSAULT, AIR, RUSH, PROTECTION, DEFENSIVE, HARVEST, CONSTRUCTION, EXPLORATION };
@@ -22,6 +23,13 @@ public class Squad {
     private StateMachine fsm;
     private int initialStrength;
     private int desiredSize;
+
+    /**
+     * While true (the squad is gathering at a rally point), setTarget() only
+     * remembers the target and does not send units at it, so the squad
+     * attacks together instead of trickling in one by one.
+     */
+    private boolean holdOrders;
     
     public Squad(AIPlayer bot, SquadType type) {
 	this(bot, type, null);
@@ -88,22 +96,7 @@ public class Squad {
 	    return;
 	}
 
-	EntityActor tgt = (EntityActor) this.target.getTargetEntity();
-	for (EntityActor u : this.units) {
-	    if (!u.isIdle()) {
-		continue;
-	    }
-	    if (u instanceof ICanAttack iCanAttack) {
-		AttackBase ab = (AttackBase) iCanAttack.getAttackStrategy();
-		if (ab.chooseArmamentForTarget(new Target(tgt)) != null) {
-		    u.resolveOrder(new Order("Attack", u, null, tgt));
-		} else {
-		    u.resolveOrder(new Order("Move", u, tgt.getCellPosition()));
-		}
-	    } else {
-		u.resolveOrder(new Order("Move", u, tgt.getCellPosition()));
-	    }
-	}
+	this.orderAttack(true);
     }
 
     public void addUnit(EntityActor a) {
@@ -165,13 +158,54 @@ public class Squad {
 
     public void setTarget(EntityActor tgt) {
 	this.target = new Target(tgt);
+	if (this.holdOrders) {
+	    return;
+	}
+	this.orderAttack(false);
+    }
+
+    /**
+     * Sends members at the current target: Attack when a weapon can hit it,
+     * otherwise Move to it.
+     * @param onlyIdle only order members that have nothing to do
+     */
+    private static final int ALT_TARGET_RADIUS_CELLS = 12;
+
+    private EntityActor nearestHittableEnemy(EntityActor u, AttackBase ab, int radiusCells) {
+	EntityActor best = null;
+	double bestD = radiusCells * 24.0;
+	for (EntityActor e : this.bot.enemyActors()) {
+	    double d = e.getPosition().distanceTo(u.getPosition());
+	    if (d < bestD && ab.chooseArmamentForTarget(new Target(e)) != null) {
+		best = e;
+		bestD = d;
+	    }
+	}
+	return best;
+    }
+
+    public void orderAttack(boolean onlyIdle) {
+	if (!(this.target.getTargetEntity() instanceof EntityActor tgt) || tgt.isDead()) {
+	    return;
+	}
 	for (EntityActor u : this.units) {
-	    if (u instanceof ICanAttack iCanAttack) {
+	    if (u.isDead() || (onlyIdle && !u.isIdle())) {
+		continue;
+	    }
+	    if (u instanceof ICanAttack iCanAttack && iCanAttack.getAttackStrategy() != null
+		    && !iCanAttack.getAttackStrategy().armaments.isEmpty()) {
 		AttackBase ab = (AttackBase) iCanAttack.getAttackStrategy();
 		if (ab.chooseArmamentForTarget(new Target(tgt)) != null) {
 		    u.resolveOrder(new Order("Attack", u, null, tgt));
-		} else {
-		    u.resolveOrder(new Order("Move", u, tgt.getCellPosition()));
+		} else if (u.isIdle()) {
+		    // Armed, but not against this target (e.g. a drone's gun
+		    // against a Dragon). Moving onto it only parks the unit under
+		    // something it can't shoot, so fight the nearest enemy it can
+		    // hit instead, or stay put.
+		    EntityActor alt = nearestHittableEnemy(u, ab, ALT_TARGET_RADIUS_CELLS);
+		    if (alt != null) {
+			u.resolveOrder(new Order("Attack", u, null, alt));
+		    }
 		}
 	    } else {
 		u.resolveOrder(new Order("Move", u, tgt.getCellPosition()));
@@ -181,6 +215,30 @@ public class Squad {
 
     public Target getTarget() {
 	return this.target;
+    }
+
+    public boolean isHoldingOrders() {
+	return this.holdOrders;
+    }
+
+    public void setHoldOrders(boolean hold) {
+	this.holdOrders = hold;
+    }
+
+    /** Average position of the living members, or null if none are alive. */
+    public Pos getCenter() {
+	double x = 0, y = 0;
+	int n = 0;
+	for (EntityActor u : this.units) {
+	    if (u.isDead()) {
+		continue;
+	    }
+	    Pos p = u.getPosition();
+	    x += p.getX();
+	    y += p.getY();
+	    n++;
+	}
+	return n == 0 ? null : new Pos(x / n, y / n);
     }
 
     public void clearTarget() {

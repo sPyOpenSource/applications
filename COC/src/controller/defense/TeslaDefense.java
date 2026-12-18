@@ -50,8 +50,8 @@ public class TeslaDefense extends Thread {
         MobileEntity hero = null;
         for (MobileEntity attackingHero : new ArrayList<>(map.getAttackingHeroes())) {
             if (root.getChildren().contains(attackingHero.getImageView())){
-                width = Math.sqrt((Math.pow(tesla.getImageView().getX() + 37 - attackingHero.getImageView().localToScene(attackingHero.getImageView().getLayoutBounds()).getCenterX(), 2))
-                        + Math.pow(tesla.getImageView().getY() + 18 - attackingHero.getImageView().localToScene(attackingHero.getImageView().getLayoutBounds()).getCenterY(), 2));
+                width = Math.sqrt((Math.pow(muzzleX() - attackingHero.getImageView().localToScene(attackingHero.getImageView().getLayoutBounds()).getCenterX(), 2))
+                        + Math.pow(muzzleY() - attackingHero.getImageView().localToScene(attackingHero.getImageView().getLayoutBounds()).getCenterY(), 2));
                 if (width < tesla.getRange()) {
                     hero = attackingHero;
                 }
@@ -82,8 +82,8 @@ public class TeslaDefense extends Thread {
 
             double heroCx = hero.getImageView().localToScene(hero.getImageView().getLayoutBounds()).getCenterX();
             double heroCy = hero.getImageView().localToScene(hero.getImageView().getLayoutBounds()).getCenterY();
-            double towerX = tesla.getImageView().getX() + 37;
-            double towerY = tesla.getImageView().getY() + 18;
+            double towerX = muzzleX();
+            double towerY = muzzleY();
             double dist = Math.sqrt(Math.pow(towerX - heroCx, 2) + Math.pow(towerY - heroCy, 2));
             if (dist >= tesla.getRange()) {
                 break;
@@ -162,6 +162,17 @@ public class TeslaDefense extends Thread {
         } catch (InterruptedException e) {
             Log.error("defense", "Interrupted in TeslaDefense", e);
         }
+    }
+
+    /** Where shots leave the tower: the top of its drawn image, not a fixed pixel offset. */
+    private double muzzleX() {
+        javafx.scene.image.ImageView v = tesla.getImageView();
+        return v.getX() + v.getLayoutBounds().getWidth() * 0.53;
+    }
+
+    private double muzzleY() {
+        javafx.scene.image.ImageView v = tesla.getImageView();
+        return v.getY() + v.getLayoutBounds().getHeight() * 0.07;
     }
 
     public synchronized void myNotify(){

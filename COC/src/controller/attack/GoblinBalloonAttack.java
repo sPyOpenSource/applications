@@ -1,8 +1,7 @@
 package controller.attack;
 
-import javafx.animation.PathTransition;
+import javafx.animation.Transition;
 import javafx.application.Platform;
-import javafx.util.Duration;
 
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.AnchorPane;
@@ -30,6 +29,7 @@ public class GoblinBalloonAttack extends Thread {
         this.viewBalloonAttack = new ImageView(goblinBalloon.getImages().get(1));
         this.map = map;
         goblinBalloon.setImageView(new ImageView(viewBalloonMove.getImage()));
+        Proportions.fitWidth(goblinBalloon.getImageView(), 0);
         this.map.getAttackingHeroes().add(goblinBalloon);
     }
     
@@ -49,6 +49,7 @@ public class GoblinBalloonAttack extends Thread {
             Platform.runLater(() -> {
                 root.getChildren().add(new MediaView(mediaPlayer));
                 root.getChildren().add(goblinBalloon.getImageView());
+                AttackEffects.spawn(root, goblinBalloon.getImageView());
                 myNotify();
             });
             try {
@@ -67,7 +68,7 @@ public class GoblinBalloonAttack extends Thread {
             mediaPlayerDie.setAutoPlay(true);
             mediaPlayerDie.setVolume(0.5);
             Platform.runLater(() -> {
-                root.getChildren().remove(goblinBalloon.getImageView());
+                AttackEffects.unitDeath(root, goblinBalloon.getImageView());
                 root.getChildren().add(new MediaView(mediaPlayerDie));
                 myNotify();
             });
@@ -122,12 +123,8 @@ public class GoblinBalloonAttack extends Thread {
             LineTo lineTo = new LineTo(building.getImageView().getX()+(building.getImageView().getFitWidth()/2),building.getImageView().getY());
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            PathTransition transition = new PathTransition();
-            transition.setDuration(Duration.millis((widthLowe / goblinBalloon.getMoveSpeed()) * 400));
-            transition.setCycleCount(1);
-            transition.setNode(goblinBalloon.getImageView());
-            transition.setAutoReverse(false);
-            transition.setPath(path);
+            double travelMs = UnitMotion.travelMillis(goblinBalloon, path);
+            Transition transition = UnitMotion.walk(goblinBalloon, path, travelMs);
             final EntityBuilding targetBuilding = building;
             transition.setOnFinished(e -> {
                 if (!goblinBalloon.isDead()) {
@@ -140,7 +137,7 @@ public class GoblinBalloonAttack extends Thread {
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
-            while (elapsedTime < (long) ((widthLowe / goblinBalloon.getMoveSpeed()) * 400)) {
+            while (elapsedTime < (long) travelMs) {
                 if (goblinBalloon.getHp() <= 0){
                     goblinBalloon.setDead();
                     break;
@@ -188,7 +185,7 @@ public class GoblinBalloonAttack extends Thread {
         if (!goblinBalloon.isDead()){
             map.getBuildingsMap().remove(building);
             Platform.runLater(() -> {
-                root.getChildren().remove(building.getImageView());
+                AttackEffects.destroyBuilding(root, building.getImageView());
                 myNotify();
             });
             try {

@@ -1,6 +1,15 @@
 package controller.attack;
 
-import javafx.animation.PathTransition;
+import javafx.animation.Animation;
+import javafx.animation.FadeTransition;
+import javafx.animation.Interpolator;
+import javafx.animation.KeyFrame;
+import javafx.animation.KeyValue;
+import javafx.animation.ScaleTransition;
+import javafx.animation.SequentialTransition;
+import javafx.animation.Timeline;
+import javafx.animation.Transition;
+import javafx.scene.image.Image;
 import javafx.application.Platform;
 import javafx.util.Duration;
 
@@ -47,6 +56,96 @@ public class DragonAttack extends Thread {
     private final Map map;
     private final String audioFilePathAttack = assets.get("/assets/audio/fire.mp3");
     private final MediaPlayer mediaPlayerAttack = new MediaPlayer(new Media(audioFilePathAttack));
+
+    /** The flying art is 256 px square; the fire art adds this much flame on the side the dragon faces. */
+    private static final double ART_SIZE = 256;
+    private static final double ART_FLAME = 94;
+    /** Middle of the flame in the right-facing fire art, measured from its top-left. */
+    private static final double ART_FLAME_MID_X = 269;
+    private static final double ART_FLAME_MID_Y = 145;
+    /** A slow rise and fall, so the dragon hovers instead of hanging still. */
+    private Timeline hover;
+
+    private Timeline hover() {
+        if (hover == null) {
+            hover = new Timeline(
+                    new KeyFrame(Duration.ZERO, new KeyValue(dragon.getImageView().translateYProperty(), 0)),
+                    new KeyFrame(Duration.millis(1300),
+                            new KeyValue(dragon.getImageView().translateYProperty(), -6, Interpolator.EASE_BOTH)));
+            hover.setAutoReverse(true);
+            hover.setCycleCount(Animation.INDEFINITE);
+        }
+        return hover;
+    }
+
+    private boolean facesRight(Image image) {
+        // the art is named for the side the dragon came from: "L" looks right
+        return image == viewDragonL.getImage() || image == viewDragonAttackL.getImage();
+    }
+
+    private boolean breathesFire(Image image) {
+        return image == viewDragonAttackL.getImage() || image == viewDragonAttackR.getImage();
+    }
+
+    /** Left edge of the flame part of the art, which only the left-facing fire art has. */
+    private double flameOffset(Image image, double scale) {
+        return image == viewDragonAttackR.getImage() ? ART_FLAME * scale : 0;
+    }
+
+    /**
+     * Switches the dragon's art (FX thread) without the body jumping:
+     * the fire art is drawn wider instead of squeezed into the same box,
+     * a change of direction plays as a quick turn, and anything else
+     * cross-fades.
+     */
+    private void show(Image next) {
+        ImageView view = dragon.getImageView();
+        Image prev = view.getImage();
+        if (prev == next) {
+            return;
+        }
+        double scale = view.getFitHeight() / ART_SIZE;
+        double bodyX = view.getX() + flameOffset(prev, scale);
+
+        ImageView ghost = new ImageView(prev);
+        ghost.setX(view.getX());
+        ghost.setY(view.getY());
+        ghost.setFitWidth(view.getFitWidth());
+        ghost.setFitHeight(view.getFitHeight());
+        ghost.setTranslateY(view.getTranslateY());
+        ghost.setMouseTransparent(true);
+        int index = root.getChildren().indexOf(view);
+        if (index >= 0) {
+            root.getChildren().add(index + 1, ghost);
+        }
+
+        view.setImage(next);
+        view.setFitWidth((breathesFire(next) ? ART_SIZE + ART_FLAME : ART_SIZE) * scale);
+        view.setX(bodyX - flameOffset(next, scale));
+
+        Animation out;
+        if (view.getScaleX() != 1 || view.getScaleY() != 1) {
+            // still popping in from its spawn: no time to show a turn
+            root.getChildren().remove(ghost);
+            return;
+        } else if (facesRight(prev) != facesRight(next)) {
+            // turn: the old view folds away while the new one unfolds
+            ScaleTransition fold = new ScaleTransition(Duration.millis(140), ghost);
+            fold.setToX(0.05);
+            fold.setInterpolator(Interpolator.EASE_IN);
+            view.setScaleX(0.05);
+            ScaleTransition unfold = new ScaleTransition(Duration.millis(200), view);
+            unfold.setToX(1);
+            unfold.setInterpolator(Interpolator.EASE_OUT);
+            out = new SequentialTransition(fold, unfold);
+        } else {
+            FadeTransition fade = new FadeTransition(Duration.millis(220), ghost);
+            fade.setToValue(0);
+            out = fade;
+        }
+        out.setOnFinished(e -> root.getChildren().remove(ghost));
+        out.play();
+    }
     
     @Override
     public void run() {
@@ -60,6 +159,8 @@ public class DragonAttack extends Thread {
             MediaView mediaViewAttack = new MediaView(mediaPlayerAttack);
             Platform.runLater(() -> {
                 root.getChildren().addAll(mediaViewFly, mediaViewAttack, dragon.getImageView());
+                AttackEffects.spawn(root, dragon.getImageView());
+                hover().play();
                 myNotify();
             });
             try {
@@ -75,7 +176,8 @@ public class DragonAttack extends Thread {
                 attack(building);
             }
             Platform.runLater(() -> {
-                root.getChildren().remove(dragon.getImageView());
+                hover().stop();
+                AttackEffects.unitDeath(root, dragon.getImageView());
                 root.getChildren().remove(mediaViewFly);
                 root.getChildren().remove(mediaViewAttack);
                 mediaPlayer.stop();
@@ -108,9 +210,9 @@ public class DragonAttack extends Thread {
             EntityBuilding finalBuilding = building;
             Platform.runLater(() -> {
                 if (dragon.getImageView().getX() < finalBuilding.getImageView().getX()){
-                    dragon.getImageView().setImage(viewDragonL.getImage());
+                    show(viewDragonL.getImage());
                 } else {
-                    dragon.getImageView().setImage(viewDragonR.getImage());
+                    show(viewDragonR.getImage());
                 }
                 myNotify();
             });
@@ -123,24 +225,23 @@ public class DragonAttack extends Thread {
 
             Log.trace("combat", dragon + " moving toward " + building);
             MoveTo moveTo = new MoveTo(dragon.getImageView().getX(), dragon.getImageView().getY());
-            LineTo lineTo;
-            if (dragon.getImageView().getImage().equals(viewDragonL.getImage())){
-                lineTo = new LineTo(building.getImageView().getX(), building.getImageView().getY());
-            } else {
-                lineTo = new LineTo(building.getImageView().getX() + building.getImageView().getFitWidth(), building.getImageView().getY());
-            }
+            // hover beside the building so that the fire, not the dragon, lands on it
+            ImageView bv = building.getImageView();
+            double scale = dragon.getImageView().getFitHeight() / ART_SIZE;
+            double reach = (ART_FLAME_MID_X - ART_SIZE / 2) * scale;
+            double lift = (ART_FLAME_MID_Y - ART_SIZE / 2) * scale;
+            double bcx = bv.getX() + bv.getFitWidth() / 2;
+            double bcy = bv.getY() + bv.getFitHeight() / 2;
+            boolean right = dragon.getImageView().getImage().equals(viewDragonL.getImage());
+            LineTo lineTo = new LineTo(right ? bcx - reach : bcx + reach, bcy - lift);
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            PathTransition transition = new PathTransition();
-            transition.setDuration(Duration.millis((widthLowe / dragon.getMoveSpeed()) * 400));
-            transition.setCycleCount(1);
-            transition.setNode(dragon.getImageView());
-            transition.setAutoReverse(false);
-            transition.setPath(path);
+            double travelMs = UnitMotion.travelMillis(dragon, path);
+            Transition transition = UnitMotion.walk(dragon, path, travelMs);
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
-            while (elapsedTime < (long) ((widthLowe / dragon.getMoveSpeed()) * 400)) {
+            while (elapsedTime < (long) travelMs) {
                 if (dragon.getHp() <= 0){
                     dragon.setDead();
                     break;
@@ -161,9 +262,9 @@ public class DragonAttack extends Thread {
     private synchronized void attack(EntityBuilding building){
         Platform.runLater(() -> {
             if (dragon.getImageView().getImage().equals(viewDragonR.getImage())){
-                dragon.getImageView().setImage(viewDragonAttackR.getImage());
+                show(viewDragonAttackR.getImage());
             } else {
-                dragon.getImageView().setImage(viewDragonAttackL.getImage());
+                show(viewDragonAttackL.getImage());
             }
             myNotify();
         });
@@ -196,23 +297,7 @@ public class DragonAttack extends Thread {
             map.getBuildingsMap().remove(building);
             Log.trace("combat", dragon + " destroyed " + building);
             Platform.runLater(() -> {
-                root.getChildren().remove(building.getImageView());
-                myNotify();
-            });
-            try {
-                wait();
-            } catch (InterruptedException e) {
-                Log.error("combat", "Interrupted in DragonAttack", e);
-            }
-
-            Platform.runLater(() -> {
-                if (dragon.getImageView().getImage().equals(viewDragonAttackR.getImage())) {
-                    dragon.getImageView().setX(building.getImageView().getX() + building.getImageView().getFitWidth());
-                    dragon.getImageView().setY(building.getImageView().getY());
-                } else {
-                    dragon.getImageView().setX(building.getImageView().getX());
-                    dragon.getImageView().setY(building.getImageView().getY());
-                }
+                AttackEffects.destroyBuilding(root, building.getImageView());
                 myNotify();
             });
             try {

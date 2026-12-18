@@ -2,8 +2,6 @@ package jCPU.x86;
 
 import jCPU.Peripheral;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.io.InputStream;
 
 public class X86UartPeripheral implements Peripheral {
@@ -18,9 +16,10 @@ public class X86UartPeripheral implements Peripheral {
     public X86UartPeripheral(int basePort) {
         this.basePort = basePort;
         Thread readerThread = new Thread(() -> {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(System.in))) {
+            // A serial line carries bytes: pass them on without decoding them as text.
+            try (InputStream in = System.in) {
                 while (true) {
-                    int c = reader.read();
+                    int c = in.read();
                     if (c == -1) break;
                     inputBuffer.add((byte) c);
                 }

@@ -96,7 +96,11 @@ public class Player {
 
                 EntityActor a = (EntityActor) e;
 if(a.boundingBox.getX() == 0) continue;
-                if (a.getPosition().distanceToSq(center) < r) {
+                // r is a radius in pixels; compare squared with squared. This
+                // compared the squared distance with r itself, so a 5-cell
+                // weapon only saw enemies within ~10 px, and turrets and idle
+                // units almost never acquired targets.
+                if (a.getPosition().distanceToSq(center) < r * r) {
                     closest.add(a);
                 }
             }

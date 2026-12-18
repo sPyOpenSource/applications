@@ -37,20 +37,23 @@ public class EntityDog extends EntityInfantry implements ISelectable, IHaveCost,
 
 	this.currentFrame = 0;
 
+	// dog.shp has its own layout (it is not the soldiers' e1.shp):
+	//   0-7 standing, one per facing; 8-55 running, 6 frames x 8 facings;
+	//   56-103 leaping attack, 6 x 8; 104-215 eight deaths of 14 frames;
+	//   216-223 lying down, 224-234 sitting; 235-250 blown up; 251-264 burning.
 	this.standSequence = new Sequence(texture, 0, 8, 0, 0, null);
-	this.runSequence = new Sequence(texture, 16, 8, 6, 2, null);
+	this.runSequence = new Sequence(texture, 8, 8, 6, 1, null);
 	this.runSequence.setIsLoop(true);
-
-	this.attackingSequence = new Sequence(texture, 64, 8, 8, 2, null);
-
-	this.idleSequences.add(new Sequence(texture, 256, 0, 16, 2, null));
-	this.idleSequences.add(new Sequence(texture, 272, 0, 16, 2, null));
-
-	this.deathSequences.add(new Sequence(texture, 288, 0, 8, 2, null));
-	this.deathSequences.add(new Sequence(texture, 296, 0, 8, 2, null));
-	this.deathSequences.add(new Sequence(texture, 304, 0, 8, 2, null));
-	this.deathSequences.add(new Sequence(texture, 312, 0, 12, 2, null));
-	this.deathSequences.add(new Sequence(texture, 324, 0, 18, 2, null));
+	this.attackingSequence = new Sequence(texture, 56, 8, 6, 1, null);
+	this.idleSequences.add(new Sequence(texture, 216, 0, 8, 2, null));
+	this.idleSequences.add(new Sequence(texture, 224, 0, 11, 2, null));
+	// Indexed by the warhead's infDeath: 1-2 shot, 3 small blast,
+	// 4 explosion, 5 fire, 6 Tesla shock.
+	this.deathSequences.add(new Sequence(texture, 104, 0, 14, 2, null));
+	this.deathSequences.add(new Sequence(texture, 118, 0, 14, 2, null));
+	this.deathSequences.add(new Sequence(texture, 132, 0, 14, 2, null));
+	this.deathSequences.add(new Sequence(texture, 235, 0, 16, 2, null));
+	this.deathSequences.add(new Sequence(texture, 251, 0, 14, 2, null));
 	this.deathSequences.add(new Sequence(electro, 0, 14, 0, 1, null));
 
 	this.attack = new AttackFrontal(this);
@@ -116,6 +119,12 @@ public class EntityDog extends EntityInfantry implements ISelectable, IHaveCost,
     
     @Override
     public float getMoveSpeed() {
+	return 1.4f; // 6 ticks per cell; soldiers take 10
+    }
+
+    /** A dog's gallop steps every other tick, so the legs keep up with the ground. */
+    @Override
+    protected int getAnimationTicksPerStep() {
 	return 2;
     }
 }

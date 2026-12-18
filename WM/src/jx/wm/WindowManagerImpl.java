@@ -1,17 +1,18 @@
 package jx.wm;
 
 import jx.zero.*;
+import jx.devices.*;
 import jx.devices.fb.*;
 import jx.wm.message.*;
 
 public class WindowManagerImpl implements WindowManager
 {
-	Naming			m_cNaming;
-	WDisplay		m_cDisplay = null;
-	Keymap			m_cKeymap = new Keymap();
-	Keycode			m_eRawCode = new Keycode();
-	Keycode			m_eKeyCode = new Keycode();
-	Qualifiers 		m_eQual    = new Qualifiers();
+    Naming		m_cNaming;
+    WDisplay	m_cDisplay = null;
+    Keymap		m_cKeymap  = new Keymap();
+    Keycode		m_eRawCode = new Keycode();
+    Keycode		m_eKeyCode = new Keycode();
+    Qualifiers 	m_eQual    = new Qualifiers();
 
     int nPlugins = 0;
     int maxPlugins = 5;
@@ -74,7 +75,24 @@ public class WindowManagerImpl implements WindowManager
 		}
 		setKeymap(cStdKeymap);
 
-		FramebufferDevice fb = (FramebufferDevice)LookupHelper.waitUntilPortalAvailable(InitialNaming.getInitialNaming(), fbName);
+		FramebufferDevice fb = (FramebufferDevice)cNaming.lookup(fbName);
+		if (fb == null) {
+		    Debug.out.println("FB portal not found; initializing emulated framebuffer.");
+		    try {
+			DeviceFinder finder = (DeviceFinder)Class.forName("jx.devices.fb.emulation.EmulFBFinder").newInstance();
+			Device[] devices = finder.find(cNaming);
+			if (devices != null && devices.length > 0 && devices[0] instanceof FramebufferDevice) {
+			    fb = (FramebufferDevice)devices[0];
+			    cNaming.registerPortal(fb, fbName);
+			}
+		    } catch (Exception e) {
+			Debug.out.println("Unable to initialize emulated framebuffer: " + e);
+		    }
+		}
+		if (fb == null) {
+		    Debug.out.println("unable to find framebuffer " + fbName);
+		    return;
+		}
 		cDisplay = new WDisplay(fb);
 		
 		WWindowImpl.setDisplay(cDisplay);
@@ -95,23 +113,23 @@ public class WindowManagerImpl implements WindowManager
 		Debug.out.println("Window manager is now ready to accept requests.");
 		m_cDisplay = cDisplay;
 
-	      	cNaming.registerPortal(this, wmName);
+	    cNaming.registerPortal(this, wmName);
 	}
 	public void setKeymap(ReadOnlyMemory cKeymap)
 	{
 		m_cKeymap.m_nCapsLock 		= cKeymap.get32 (0);
 		m_cKeymap.m_nScrollLock		= cKeymap.get32 (1);
 		m_cKeymap.m_nNumLock		= cKeymap.get32 (2);
-	    	m_cKeymap.m_nLShift		= cKeymap.get32 (3);
-    		m_cKeymap.m_nRShift		= cKeymap.get32 (4);
-	    	m_cKeymap.m_nLCommand		= cKeymap.get32 (5);
-    		m_cKeymap.m_nRCommand		= cKeymap.get32 (6);
-    		m_cKeymap.m_nLControl		= cKeymap.get32 (7);
-    		m_cKeymap.m_nRControl		= cKeymap.get32 (8);
-    		m_cKeymap.m_nLOption		= cKeymap.get32 (9);
-    		m_cKeymap.m_nROption		= cKeymap.get32 (10);
-    		m_cKeymap.m_nMenu		= cKeymap.get32 (11);
-    		m_cKeymap.m_nLockSetting	= cKeymap.get32 (12);
+	    m_cKeymap.m_nLShift			= cKeymap.get32 (3);
+    	m_cKeymap.m_nRShift			= cKeymap.get32 (4);
+	    m_cKeymap.m_nLCommand		= cKeymap.get32 (5);
+    	m_cKeymap.m_nRCommand		= cKeymap.get32 (6);
+    	m_cKeymap.m_nLControl		= cKeymap.get32 (7);
+    	m_cKeymap.m_nRControl		= cKeymap.get32 (8);
+    	m_cKeymap.m_nLOption		= cKeymap.get32 (9);
+    	m_cKeymap.m_nROption		= cKeymap.get32 (10);
+    	m_cKeymap.m_nMenu			= cKeymap.get32 (11);
+    	m_cKeymap.m_nLockSetting	= cKeymap.get32 (12);
 		int nIndex = 13;
 		for (int nChar = 0; nChar < 128; nChar++)
 		{
@@ -119,101 +137,102 @@ public class WindowManagerImpl implements WindowManager
 				m_cKeymap.m_anMap[nChar][nTable] = cKeymap.get32 (nIndex++);
 		}			
 	}
-        @Override
-	public WWindowInterface createWindow (String cName, PixelRect cFrame, WindowFlags nFlags)
-	{
-	    while (m_cDisplay == null)
-		Thread.yield();
-		Debug.out.println ("WindowManager::createWindow()");
-		WWindowImpl cWnd = new WWindowImpl (cName, cFrame, nFlags, m_cDisplay);
-		return (WWindowInterface)cWnd;
-	}
-        @Override
-	public void postInputEvent (jx.wm.message.WMessage cEvent)
-	{
-		Debug.out.println ("WindowManager.postInputEvent(" + cEvent + ")");
-		switch (cEvent.getCode())
-		{
-			case WMessage.KEY_DOWN:
-				WWindowImpl.KeyDown ((WKeyDownMessage)cEvent);
-				break;
-			case WMessage.KEY_UP:
-				WWindowImpl.KeyUp ((WKeyUpMessage)cEvent);
-				break;
-		}
-	}
-        @Override
-	public void handleKeyUp (int nKeyCode)
-	{
-		setQualifiers (nKeyCode|0x80);
-		m_eRawCode.setValue (nKeyCode);		
-		m_eKeyCode.setValue (convertKeyCode (nKeyCode, m_eQual));
-	    if (m_cDisplay != null)
-			WWindowImpl.handleKeyUp (m_eKeyCode, m_eRawCode, m_eQual);
-	}
-        @Override
-	public void handleKeyDown (int nKeyCode)
-	{
-	    Debug.out.println("CODE:"+nKeyCode);
-	    for (int i=0; i<nPlugins; i++) {
-		if (nKeyCode == hotkeys[i]) {
-		    final int n = i;
-		    new Thread() {
-                            @Override
-			    public void run() {
-				plugins[n].keyPressed();
-			    }
-			}.start();
-		}
-	    }
-		setQualifiers (nKeyCode);
-		m_eRawCode.setValue (nKeyCode);		
-		m_eKeyCode.setValue (convertKeyCode (nKeyCode, m_eQual));
-	    if (m_cDisplay != null)
-			WWindowImpl.handleKeyDown (m_eKeyCode, m_eRawCode, m_eQual);
-	  
-	}
-        @Override
-	public void handleMouseDown (int nButton)
-	{
-		//Debug.out.println ("handleMouseDown (" + nButton + ")");
-	    if (m_cDisplay != null)
-		WWindowImpl.handleMouseDown (nButton);
-	}
-        @Override
-	public void handleMouseUp (int nButton)
-	{
-	    if (m_cDisplay != null)
-		WWindowImpl.handleMouseUp (nButton);
-	}
-        @Override
-	public void handleMouseMoved (int nDeltaX, int nDeltaY)
-	{
-	    if (m_cDisplay != null)
-		WWindowImpl.handleMouseMoved (nDeltaX, nDeltaY);
-	}
-        @Override
-	public void handleMousePosition (int nPosX, int nPosY)
-	{
-	    if (m_cDisplay != null)
-		WWindowImpl.handleMousePosition (nPosX, nPosY);
-	}
-        @Override
+        
+    @Override
+    public WWindowInterface createWindow (String cName, PixelRect cFrame, WindowFlags nFlags)
+    {
+        while (m_cDisplay == null)
+            Thread.yield();
+        Debug.out.println ("WindowManager::createWindow()");
+        WWindowImpl cWnd = new WWindowImpl (cName, cFrame, nFlags, m_cDisplay);
+        return (WWindowInterface)cWnd;
+    }
+    @Override
+    public void postInputEvent (jx.wm.message.WMessage cEvent)
+    {
+            Debug.out.println ("WindowManager.postInputEvent(" + cEvent + ")");
+            switch (cEvent.getCode())
+            {
+                    case WMessage.KEY_DOWN:
+                            WWindowImpl.KeyDown ((WKeyDownMessage)cEvent);
+                            break;
+                    case WMessage.KEY_UP:
+                            WWindowImpl.KeyUp ((WKeyUpMessage)cEvent);
+                            break;
+            }
+    }
+    @Override
+    public void handleKeyUp (int nKeyCode)
+    {
+        setQualifiers (nKeyCode|0x80);
+        m_eRawCode.setValue (nKeyCode);		
+        m_eKeyCode.setValue (convertKeyCode (nKeyCode, m_eQual));
+        if (m_cDisplay != null)
+            WWindowImpl.handleKeyUp (m_eKeyCode, m_eRawCode, m_eQual);
+    }
+    @Override
+    public void handleKeyDown (int nKeyCode)
+    {
+        Debug.out.println("CODE:"+nKeyCode);
+        for (int i=0; i<nPlugins; i++) {
+            if (nKeyCode == hotkeys[i]) {
+                final int n = i;
+                new Thread() {
+                        @Override
+                        public void run() {
+                            plugins[n].keyPressed();
+                        }
+                    }.start();
+            }
+        }
+        setQualifiers (nKeyCode);
+        m_eRawCode.setValue (nKeyCode);		
+        m_eKeyCode.setValue (convertKeyCode (nKeyCode, m_eQual));
+        if (m_cDisplay != null)
+            WWindowImpl.handleKeyDown (m_eKeyCode, m_eRawCode, m_eQual);
+
+    }
+    @Override
+    public void handleMouseDown (int nButton)
+    {
+        //Debug.out.println ("handleMouseDown (" + nButton + ")");
+        if (m_cDisplay != null)
+            WWindowImpl.handleMouseDown (nButton);
+    }
+    @Override
+    public void handleMouseUp (int nButton)
+    {
+        if (m_cDisplay != null)
+            WWindowImpl.handleMouseUp (nButton);
+    }
+    @Override
+    public void handleMouseMoved (int nDeltaX, int nDeltaY)
+    {
+        if (m_cDisplay != null)
+            WWindowImpl.handleMouseMoved (nDeltaX, nDeltaY);
+    }
+    @Override
+    public void handleMousePosition (int nPosX, int nPosY)
+    {
+        if (m_cDisplay != null)
+            WWindowImpl.handleMousePosition (nPosX, nPosY);
+    }
+    @Override
     public int getDisplayWidth() {
 	return m_cDisplay.getWidth();
     }
 
-        @Override
+    @Override
     public int getDisplayHeight() {
 	return m_cDisplay.getHeight();
     }
 
-        @Override
+    @Override
     public void registerHotkeyPlugin(HotkeyPlugin plugin, int keycode) throws TooManyPluginsException {
-	if (nPlugins == maxPlugins) throw new TooManyPluginsException();
-	plugins[nPlugins] = plugin;
-	hotkeys[nPlugins] = keycode;
-	nPlugins++;
+		if (nPlugins == maxPlugins) throw new TooManyPluginsException();
+		plugins[nPlugins] = plugin;
+		hotkeys[nPlugins] = keycode;
+		nPlugins++;
     }
 
 	void setQualifiers (int nKeyCode)
@@ -307,7 +326,6 @@ public class WindowManagerImpl implements WindowManager
 		}
 		return m_cKeymap.m_anMap[nRawKey][nTable];
 	}	
-
 
 	public static void main(String [] args)
 	{

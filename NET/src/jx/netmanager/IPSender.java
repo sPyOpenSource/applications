@@ -30,11 +30,18 @@ class IPSender implements jx.net.IPSender, Service {
 
     IPSender(NetInit net, IPAddress dst, int id) throws UnknownAddressException  {
         this.dst = dst;
-        byte dest[] = net.arp.lookup(dst);
-        etherLayer = net.ether.getTransmitter(dest, "IP");
+        PacketsConsumer1 etherLayer1;
+        if (net.isOwnAddress(dst)) {
+            // To this host itself: the loopback, no ARP and no network
+            etherLayer = net.ether.getLoopbackTransmitter("IP");
+            etherLayer1 = net.ether.getLoopbackTransmitter1("IP");
+        } else {
+            byte dest[] = net.arp.lookup(net.getNextHop(dst));
+            etherLayer = net.ether.getTransmitter(dest, "IP");
+            etherLayer1 = net.ether.getTransmitter1(dest, "IP");
+        }
         ipSender = net.ip.getTransmitter(etherLayer, dst, id);
 
-	PacketsConsumer1 etherLayer1 = net.ether.getTransmitter1(dest, "IP");
 	ipSender1 = net.ip.getTransmitter1(etherLayer1, dst, id);
     }
 

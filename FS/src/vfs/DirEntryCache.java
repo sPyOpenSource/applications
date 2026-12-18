@@ -10,7 +10,7 @@ import jx.fs.*;
  * Festplattenzugriffe beim Zugriff auf Dateien und Verzeichnisse zu verhinden. Dieser Cache bildet Pfadnamen auf Inodes ab.
  */
 public class DirEntryCache {
-    private final Hashtable dentry_hashtable;
+    private Hashtable dentry_hashtable;
     private final int max_dentries = 1024;
 
     private static final DirEntryCache instance = new DirEntryCache();
@@ -86,6 +86,14 @@ public class DirEntryCache {
         dentry_hashtable.remove(pfad);
         inode.decUseCount();  // <- DIE zentrale Methode (brelse(idata.bh), evtl. deleteInode())
     }
+    }
+
+    /**
+     * Forgets all entries without access to them, because their device is gone. A thread that uses
+     * the old table at this moment does not change the new one.
+     */
+    public void clear() {
+    dentry_hashtable = new Hashtable();
     }
 
     /**

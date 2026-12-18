@@ -57,6 +57,7 @@ public class EntityRifleTrooper extends EntityInfantry implements ISelectable, I
 	
 	this.ordersList.addAll(this.attack.getOrders());
 	this.autoTarget = new AutoTarget(this, this.attack);
+	this.giveKnife(); // stabs enemy foot soldiers at close range
 	
 	this.setName("e1");
     }

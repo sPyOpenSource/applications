@@ -48,10 +48,13 @@ public class EntityMotorbike extends EntityVehicle implements ISelectable, IHave
     public EntityMotorbike(Pos pos) {
 	super(pos, 36, 36);
 
-	ShpTexture tex = ResourceManager.getInstance().getConquerTexture("cycl.shp");
+	// There is no motorbike art. cycl.shp is the chain-link fence wall, so
+	// the bike used to drive around as a piece of fence. stnk.shp is the
+	// closest unused light, turretless vehicle (32 facings).
+	ShpTexture tex = ResourceManager.getInstance().getConquerTexture("stnk.shp");
 	texWidth = tex.width;
 	texHeight = tex.height;
-	numFrames = tex.numImages;
+	numFrames = Math.min(32, tex.numImages);
 	texture = new SpriteSheet(tex.getAsCombinedImage(null), texWidth, texHeight);
 
 	this.isVisible = true;

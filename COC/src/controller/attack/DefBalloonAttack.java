@@ -1,8 +1,7 @@
 package controller.attack;
 
-import javafx.animation.PathTransition;
+import javafx.animation.Transition;
 import javafx.application.Platform;
-import javafx.util.Duration;
 
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.AnchorPane;
@@ -30,6 +29,8 @@ public class DefBalloonAttack extends Thread {
         this.viewBalloonAttack = new ImageView(defBalloon.getImages().get(1));
         this.map = map;
         defBalloon.setImageView(new ImageView(viewBalloonMove.getImage()));
+        // the attack art adds room for falling bombs below: keep the balloon's top still
+        Proportions.fitWidth(defBalloon.getImageView(), 0);
         this.map.getAttackingHeroes().add(defBalloon);
     }
     
@@ -49,6 +50,7 @@ public class DefBalloonAttack extends Thread {
             Platform.runLater(() -> {
                 root.getChildren().add(new MediaView(mediaPlayer));
                 root.getChildren().add(defBalloon.getImageView());
+                AttackEffects.spawn(root, defBalloon.getImageView());
             });
             while (!defBalloon.isDead()){
                 EntityBuilding building = moveToward();
@@ -61,7 +63,7 @@ public class DefBalloonAttack extends Thread {
             mediaPlayerDie.setAutoPlay(true);
             mediaPlayerDie.setVolume(0.5);
             Platform.runLater(() -> {
-                root.getChildren().remove(defBalloon.getImageView());
+                AttackEffects.unitDeath(root, defBalloon.getImageView());
                 root.getChildren().add(new MediaView(mediaPlayerDie));
                 myNotify();
             });
@@ -116,12 +118,8 @@ public class DefBalloonAttack extends Thread {
             LineTo lineTo = new LineTo(building.getImageView().getX()+(building.getImageView().getFitWidth()/2),building.getImageView().getY());
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            PathTransition transition = new PathTransition();
-            transition.setDuration(Duration.millis((widthLowe / defBalloon.getMoveSpeed()) * 400));
-            transition.setCycleCount(1);
-            transition.setNode(defBalloon.getImageView());
-            transition.setAutoReverse(false);
-            transition.setPath(path);
+            double travelMs = UnitMotion.travelMillis(defBalloon, path);
+            Transition transition = UnitMotion.walk(defBalloon, path, travelMs);
             final EntityBuilding targetBuilding = building;
             transition.setOnFinished(e -> {
                 if (!defBalloon.isDead()) {
@@ -134,10 +132,10 @@ public class DefBalloonAttack extends Thread {
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
-            while (elapsedTime < (long) ((widthLowe / defBalloon.getMoveSpeed()) * 400)) {
+            while (elapsedTime < (long) travelMs) {
                 if (defBalloon.getHp() <= 0){
                     defBalloon.setDead();
-                    Platform.runLater(() -> root.getChildren().remove(defBalloon.getImageView()));
+                    Platform.runLater(() -> AttackEffects.unitDeath(root, defBalloon.getImageView()));
                     break;
                 }
                 try {
@@ -166,7 +164,7 @@ public class DefBalloonAttack extends Thread {
         while (building.getHp() >= 0){
             if (defBalloon.getHp() <= 0){
                 defBalloon.setDead();
-                Platform.runLater(() -> root.getChildren().remove(defBalloon.getImageView()));
+                Platform.runLater(() -> AttackEffects.unitDeath(root, defBalloon.getImageView()));
                 break;
             }
             building.setHp(building.getHp() - defBalloon.getDamagePerSecond());
@@ -180,7 +178,7 @@ public class DefBalloonAttack extends Thread {
         if (!defBalloon.isDead()){
             map.getBuildingsMap().remove(building);
             Platform.runLater(() -> {
-                root.getChildren().remove(building.getImageView());
+                AttackEffects.destroyBuilding(root, building.getImageView());
                 myNotify();
             });
             try {

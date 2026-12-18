@@ -63,26 +63,35 @@ public class Sequence {
 	}
     }
     
+    /** Turns the sequence to a facing without advancing its frame. */
+    public void setFacing(int facing) {
+	this.currentFacing = facing;
+    }
+
     public Image render() {
+	return SwingFXUtils.toFXImage(this.tex.getAsImage(this.imageIndex(), this.remapColor), null);
+    }
+
+    /** Index in the texture of the frame render() would draw now. */
+    public int imageIndex() {
 	int f;
-	if (this.facings < 8) { 
+	if (this.facings < 8) {
 	    f = RotationUtil.quantizeFacings(this.currentFacing, this.facings);
 	} else {
 	    f = this.currentFacing;
 	}
-	
+
 	int i = this.start + ((f % this.facings) * this.length);
-	if (this.isLoop) { 
+	if (this.isLoop) {
 	    i += this.currentFrame % this.length;
 	} else {
 	    i += Math.min(this.currentFrame, this.length - 1);
 	}
-	
+
 	if (i >= this.tex.numImages) {
 	    i = this.tex.numImages - 1;
 	}
-	
-	return SwingFXUtils.toFXImage(this.tex.getAsImage(i, this.remapColor), null);
+	return i;
     }
 
     public boolean isFinished() {

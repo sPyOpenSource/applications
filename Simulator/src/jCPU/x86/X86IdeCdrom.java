@@ -13,32 +13,10 @@ import java.io.*;
  */
 public class X86IdeCdrom extends X86IdeDevice
 {
-    private final byte[] sectorBuf = new byte[SECTOR_SIZE];
-
     public X86IdeCdrom(String model, int sectorCount, String imagePath)
             throws IOException
     {
         super(model, sectorCount, true, imagePath);
-    }
-
-    @Override
-    public void readSector(int lba, byte[] buf)
-    {
-        if (image == null)
-        {
-            java.util.Arrays.fill(buf, (byte) 0);
-            return;
-        }
-        try
-        {
-            image.seek((long) lba * SECTOR_SIZE);
-            image.readFully(sectorBuf);
-            System.arraycopy(sectorBuf, 0, buf, 0, SECTOR_SIZE);
-        }
-        catch (IOException e)
-        {
-            java.util.Arrays.fill(buf, (byte) 0);
-        }
     }
 
     @Override

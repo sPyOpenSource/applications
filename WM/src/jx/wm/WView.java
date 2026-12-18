@@ -503,9 +503,9 @@ public class WView
   			for (i = 1 ; i < WFont.NUM_FONT_GRAYS - 1 ; ++i) 
     			{
 				cCol.setTo (
-					m_cBgColor.m_nRed   + (m_cFgColor.m_nRed   - m_cBgColor.m_nRed)   * i / (WFont.NUM_FONT_GRAYS-1),
-					m_cBgColor.m_nGreen + (m_cFgColor.m_nGreen - m_cBgColor.m_nGreen) * i / (WFont.NUM_FONT_GRAYS-1),
-					m_cBgColor.m_nBlue  + (m_cFgColor.m_nBlue  - m_cBgColor.m_nBlue)  * i / (WFont.NUM_FONT_GRAYS-1),
+					(m_cBgColor.m_nRed & 0xff) + ((m_cFgColor.m_nRed & 0xff) - (m_cBgColor.m_nRed & 0xff)) * i / (WFont.NUM_FONT_GRAYS-1),
+					(m_cBgColor.m_nGreen & 0xff) + ((m_cFgColor.m_nGreen & 0xff) - (m_cBgColor.m_nGreen & 0xff)) * i / (WFont.NUM_FONT_GRAYS-1),
+					(m_cBgColor.m_nBlue & 0xff) + ((m_cFgColor.m_nBlue & 0xff) - (m_cBgColor.m_nBlue & 0xff)) * i / (WFont.NUM_FONT_GRAYS-1),
 					0);
       				setFontPaletteEntry (i, cCol); 
  	  		}

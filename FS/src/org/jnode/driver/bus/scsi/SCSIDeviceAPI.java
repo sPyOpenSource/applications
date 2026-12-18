@@ -47,7 +47,7 @@ public interface SCSIDeviceAPI {
      * @param timeout
      * @return the number of transfered bytes.
      */
-    public int executeCommand(CDB cdb, Memory data, int dataOffset, long timeout)
+    public int executeCommand(CDB cdb, Memory data, int dataOffset, int timeout)
         throws SCSIException, Exception, InterruptedException;
 
 }

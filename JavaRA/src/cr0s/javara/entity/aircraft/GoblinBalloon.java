@@ -19,7 +19,7 @@ public class GoblinBalloon extends EntityAircraft{
     }
 
     @Override
-    public float getMoveSpeed(){ return 32; }    
+    public float getMoveSpeed(){ return 1.0f; } // 10 ticks per cell    
     @Override
     public int getMinimumEnoughRange(){ return 0; }
     @Override

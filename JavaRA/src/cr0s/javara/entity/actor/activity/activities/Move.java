@@ -29,9 +29,18 @@ public class Move extends Activity {
     public int currentPathIndex;
     public boolean forceRange = false;
 
+    /**
+     * Optional: stop at the next cell boundary once this is true, e.g. when
+     * an attacker has its target in weapon range. Without it a unit ordered
+     * to attack walked on toward the target instead of stopping in range.
+     */
+    public java.util.function.BooleanSupplier stopWhen;
+
     private boolean hasNotifiedBlocker, hasWaited;
     private boolean isNewPath;
     private final static int REPATHING_INTERVAL_TICKS = 35;
+    /** Fastest a vehicle or aircraft may cross one cell. */
+    public final static int MIN_TICKS_PER_CELL = 4;
 
     private int waitTicksRemaining;
     private int ticksBeforeRepath = REPATHING_INTERVAL_TICKS;
@@ -70,6 +79,22 @@ public class Move extends Activity {
 	if (this.currentPath == null || currentPathIndex >= this.currentPath.getElements().size() || this.currentPath.getElements().size() < 1) {
 	    this.currentPath = null;
 	    return null;
+	}
+	if (this.stopWhen != null && this.stopWhen.getAsBoolean()) {
+	    this.currentPath = null;
+	    return null;
+	}
+
+	// Re-plan from where we stand *before* taking the next cell. Doing it
+	// after (as before) took the next cell from the old path, then skipped
+	// the first step of the new one, so units jumped two cells sideways.
+	if (--this.ticksBeforeRepath <= 0) {
+	    this.ticksBeforeRepath = Move.REPATHING_INTERVAL_TICKS;
+	    chooseNewPath(me);
+	    if (this.currentPath == null || currentPathIndex >= this.currentPath.getElements().size()) {
+		this.currentPath = null;
+		return null;
+	    }
 	}
 
 	MoveTo s = (MoveTo)currentPath.getElements().get(currentPathIndex);
@@ -121,12 +146,6 @@ public class Move extends Activity {
 	    chooseNewPath(me);
 
 	    return null;
-	}
-
-	if (--this.ticksBeforeRepath <= 0) {
-	    this.ticksBeforeRepath = Move.REPATHING_INTERVAL_TICKS;
-
-	    chooseNewPath(me);
 	}
 
 	this.currentPathIndex++;
@@ -269,7 +288,9 @@ public class Move extends Activity {
 	    this.end = aDestCell.Clone();
 	    this.start = aStart.Clone();
 
-	    this.lengthInTicks = (int) (20 - (10 * me.getMoveSpeed()));
+	    // Speeds of 1.9 and up made this 1 tick or less, so the unit jumped a
+	    // whole cell every tick. Keep a floor so no speed can teleport.
+	    this.lengthInTicks = Math.max(MIN_TICKS_PER_CELL, (int) (20 - (10 * me.getMoveSpeed())));
 
 	    this.desiredFacing = RotationUtil.getRotationFromXY(start.getX() + 12, start.getY() + 12, end.getX() + 12, end.getY() + 12) % Turn.MAX_FACING;
 	    this.startFacing = me.currentFacing;

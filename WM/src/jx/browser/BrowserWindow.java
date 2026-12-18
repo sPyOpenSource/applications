@@ -1,0 +1,735 @@
+package jx.browser;
+
+import java.util.Vector;
+
+import jx.devices.fb.PixelPoint;
+import jx.devices.fb.PixelRect;
+import jx.wm.Keycode;
+import jx.wm.Qualifiers;
+import jx.wm.WWindow;
+import jx.wm.WindowFlags;
+import jx.wm.message.WMessage;
+
+/**
+ * The browser window: a tool bar with Back, Reload and the address, the page,
+ * a scroll bar and a status line.
+ *
+ * Mouse: click a link to follow it, click the address to type one, click the
+ * scroll bar to page. Keys: Up, Down, Page Up, Page Down, Home, End and Space
+ * scroll; Backspace goes back; Tab or Escape moves into and out of the address.
+ *
+ * Pages load in a PageLoader thread; the result comes back as a message, so
+ * all drawing happens in the window's own thread.
+ */
+final class BrowserWindow extends WWindow {
+
+    private static final int CHAR_W = 9;
+    private static final int CHAR_H = 14;
+    private static final int LINE_H = 16;
+    private static final int TOOLBAR_H = 26;
+    private static final int STATUS_H = 18;
+    private static final int SCROLL_W = 14;
+    private static final int MARGIN = 8;
+    private static final int BUTTON_W = 26;
+
+    /** Messages from the loader thread */
+    private static final int MSG_LOADED = 0x1001;
+    private static final int MSG_STATUS = 0x1002;
+    private static final int MSG_START = 0x1003;
+
+    private static final class BrowserMessage extends WMessage {
+        BrowserMessage(int code) {
+            super(code);
+        }
+    }
+
+    private final String home;
+    private final Vector history = new Vector();
+    private String current;
+    private HtmlDocument document = HtmlDocument.message("", "");
+    private HtmlDocument.Line[] lines = new HtmlDocument.Line[0];
+    private int top;
+
+    private String address = "";
+    private int cursor;
+    private boolean editing;
+    /** The whole address is selected: typing replaces it */
+    private boolean selectAll;
+    private String status = "";
+
+    /** Which load is the current one; older loads are ignored when they finish */
+    private volatile int generation;
+    private volatile PageLoader.Page loadedPage;
+    private volatile int loadedGeneration = -1;
+    private volatile String loaderStatus;
+    private volatile int loaderStatusGeneration = -1;
+
+    // Mouse
+    private String pressedLink;
+    private int pressedButton = -1;
+    private boolean draggingThumb;
+    private int dragOffset;
+    private String hoverLink;
+
+    BrowserWindow(PixelRect frame, String home) {
+        super("Browser", frame, new WindowFlags());
+        this.home = home;
+    }
+
+    /** Opens the first page, in the window's thread: call after show() */
+    void start() {
+        postMessage(new BrowserMessage(MSG_START));
+    }
+
+    // ---------------------------------------------------------------- loading
+
+    private void open(String url, boolean addToHistory) {
+        if (addToHistory && current != null && !current.equals(url)) {
+            history.addElement(current);
+        }
+        current = url;
+        address = url;
+        cursor = address.length();
+        editing = false;
+        selectAll = false;
+        generation++;
+        status = "Loading " + url + " ...";
+        redrawToolbar();
+        redrawStatus();
+        new PageLoader(this, url, generation).start();
+    }
+
+    /** From the loader thread */
+    void pageLoaded(int gen, PageLoader.Page page) {
+        if (gen != generation) {
+            return;
+        }
+        loadedPage = page;
+        loadedGeneration = gen;
+        postMessage(new BrowserMessage(MSG_LOADED));
+    }
+
+    /** From the loader thread */
+    void status(int gen, String text) {
+        if (gen != generation) {
+            return;
+        }
+        loaderStatus = text;
+        loaderStatusGeneration = gen;
+        postMessage(new BrowserMessage(MSG_STATUS));
+    }
+
+    @Override
+    public void handleMessage(WMessage msg) {
+        switch (msg.getCode()) {
+            case MSG_START:
+                open(home, true);
+                break;
+            case MSG_LOADED:
+                final PageLoader.Page page = loadedPage;
+                if (page == null || loadedGeneration != generation) {
+                    return;
+                }   loadedPage = null;
+                document = page.document;
+                current = page.url;
+                if (!editing) {
+                    address = current;
+                    cursor = address.length();
+                }   top = 0;
+                lines = document.layout(columns());
+                final String title = document.getTitle();
+                status = title.length() > 0 ? title : "Done";
+                setTitle(title.length() > 0 ? title + " - Browser" : "Browser");
+                redrawAll();
+                break;
+            case MSG_STATUS:
+                final String text = loaderStatus;
+                if (text != null && loaderStatusGeneration == generation) {
+                    status = text;
+                    redrawStatus();
+                }   break;
+            default:
+                break;
+        }
+    }
+
+    private void back() {
+        if (!history.isEmpty()) {
+            final String url = (String) history.lastElement();
+            history.removeElementAt(history.size() - 1);
+            open(url, false);
+        } else {
+            status = "No page to go back to";
+            redrawStatus();
+        }
+    }
+
+    private void follow(String href) {
+        final String url = Url.resolve(current, href);
+        if (!Url.isFile(url) && !Url.isHttp(url)) {
+            status = "Cannot open " + url + ": only file: and http:// links";
+            redrawStatus();
+            return;
+        }
+        open(url, true);
+    }
+
+    // ---------------------------------------------------------------- geometry
+
+    private int width() {
+        return getFrame().width();
+    }
+
+    private int height() {
+        return getFrame().height();
+    }
+
+    private int contentTop() {
+        return TOOLBAR_H;
+    }
+
+    private int contentBottom() {
+        return height() - STATUS_H;
+    }
+
+    private int scrollX() {
+        return width() - SCROLL_W;
+    }
+
+    private int columns() {
+        return Math.max(10, (scrollX() - 2 * MARGIN) / CHAR_W);
+    }
+
+    private int visibleLines() {
+        return Math.max(1, (contentBottom() - contentTop() - 4) / LINE_H);
+    }
+
+    private int maxTop() {
+        return Math.max(0, lines.length - visibleLines());
+    }
+
+    private int addressX() {
+        return 3 * BUTTON_W + 16;
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    @Override
+    public void paint(PixelRect update) {
+        lines = document.layout(columns());
+        if (top > maxTop()) {
+            top = maxTop();
+        }
+        paintToolbar();
+        paintContent();
+        paintScrollbar();
+        paintStatus();
+    }
+
+    @Override
+    public void windowResized(PixelRect frame) {
+        lines = document.layout(columns());
+        if (top > maxTop()) {
+            top = maxTop();
+        }
+    }
+
+    private void redrawAll() {
+        startUpdate();
+        paint(getFrame());
+        endUpdate();
+    }
+
+    private void redrawToolbar() {
+        startUpdate();
+        paintToolbar();
+        endUpdate();
+    }
+
+    private void redrawStatus() {
+        startUpdate();
+        paintStatus();
+        endUpdate();
+    }
+
+    private void redrawPage() {
+        startUpdate();
+        paintContent();
+        paintScrollbar();
+        endUpdate();
+    }
+
+    private void paintToolbar() {
+        final int w = width();
+        fill(0, 0, w, TOOLBAR_H, 212, 208, 200);
+        button(4, "<", !history.isEmpty());
+        button(4 + BUTTON_W + 4, "R", true);
+        button(4 + 2 * (BUTTON_W + 4), "H", true);
+        // The address field
+        final int x = addressX();
+        final int fw = w - x - 4;
+        fill(x, 3, fw, TOOLBAR_H - 6, 255, 255, 255);
+        frame(x, 3, fw, TOOLBAR_H - 6, editing ? 0 : 128, editing ? 0 : 128, editing ? 160 : 128);
+        final int chars = Math.max(1, (fw - 8) / CHAR_W);
+        int first = 0;
+        if (editing && cursor > chars - 1) {
+            first = cursor - chars + 1;
+        }
+        String shown = address.substring(Math.min(first, address.length()));
+        if (shown.length() > chars) {
+            shown = shown.substring(0, chars);
+        }
+        if (selectAll && shown.length() > 0) {
+            fill(x + 3, 5, shown.length() * CHAR_W + 2, CHAR_H + 2, 0, 0, 160);
+            text(x + 4, 6, shown, 255, 255, 255, 0, 0, 160);
+        } else {
+            text(x + 4, 6, shown, 0, 0, 0, 255, 255, 255);
+        }
+        if (editing && !selectAll) {
+            final int cx = x + 4 + (cursor - first) * CHAR_W;
+            fill(cx, 5, 2, CHAR_H + 2, 0, 0, 160);
+        }
+    }
+
+    private void button(int x, String label, boolean enabled) {
+        fill(x, 3, BUTTON_W, TOOLBAR_H - 6, 236, 233, 226);
+        frame(x, 3, BUTTON_W, TOOLBAR_H - 6, 128, 128, 128);
+        final int c = enabled ? 0 : 150;
+        text(x + (BUTTON_W - label.length() * CHAR_W) / 2, 6, label, c, c, c, 236, 233, 226);
+    }
+
+    private void paintContent() {
+        final int y0 = contentTop();
+        final int y1 = contentBottom();
+        final int w = scrollX();
+        // A margin at the top, then the lines; each line clears its own background
+        fill(0, y0, w, 4, 255, 255, 255);
+        int y = y0 + 4;
+        for (int i = top; y + LINE_H <= y1; i++, y += LINE_H) {
+            fill(0, y, w, LINE_H, 255, 255, 255);
+            if (i >= lines.length) {
+                continue;
+            }
+            final HtmlDocument.Line line = lines[i];
+            if (line.rule) {
+                fill(MARGIN, y + LINE_H / 2 - 1, w - 2 * MARGIN, 1, 160, 160, 160);
+                fill(MARGIN, y + LINE_H / 2, w - 2 * MARGIN, 1, 230, 230, 230);
+                continue;
+            }
+            for (HtmlDocument.Run run : line.runs) {
+                drawRun(run, y);
+            }
+        }
+        if (y < y1) {
+            fill(0, y, w, y1 - y, 255, 255, 255);
+        }
+    }
+
+    private void drawRun(HtmlDocument.Run run, int y) {
+        final int x = MARGIN + run.col * CHAR_W;
+        final int style = run.style;
+        int r = 0;
+        int g = 0;
+        int b = 0;
+        if ((style & HtmlDocument.LINK) != 0) {
+            final boolean hover = run.href != null && run.href.equals(hoverLink);
+            r = hover ? 200 : 0;
+            g = 0;
+            b = hover ? 0 : 200;
+        } else if ((style & HtmlDocument.HEADING) != 0) {
+            r = 0;
+            g = 40;
+            b = 110;
+        } else if ((style & HtmlDocument.CODE) != 0) {
+            r = 120;
+            g = 20;
+            b = 20;
+        } else if ((style & HtmlDocument.ITALIC) != 0) {
+            r = 70;
+            g = 70;
+            b = 70;
+        }
+        final String s = visible(run.text);
+        text(x, y + 1, s, r, g, b, 255, 255, 255);
+        if ((style & HtmlDocument.BOLD) != 0) {
+            // Bold: the same text once more, one pixel to the right, without its background
+            for (int i = 0; i < s.length(); i++) {
+                final char c = s.charAt(i);
+                if (c != ' ') {
+                    overprint(x + i * CHAR_W + 1, y + 1, c, r, g, b);
+                }
+            }
+        }
+        if ((style & (HtmlDocument.LINK | HtmlDocument.UNDERLINE)) != 0) {
+            fill(x, y + CHAR_H, s.length() * CHAR_W, 1, r, g, b);
+        }
+    }
+
+    /** No-break spaces and control characters as blanks */
+    private static String visible(String s) {
+        StringBuffer b = null;
+        for (int i = 0; i < s.length(); i++) {
+            final char c = s.charAt(i);
+            if (c == '\u00a0' || c < ' ') {
+                if (b == null) {
+                    b = new StringBuffer(s);
+                }
+                b.setCharAt(i, ' ');
+            }
+        }
+        return b == null ? s : b.toString();
+    }
+
+    /** Draws a character over what is there: the font draws its background too, so draw it pixel by pixel */
+    private void overprint(int x, int y, char c, int r, int g, int b) {
+        final jx.wm.Glyph glyph = FONT.getGlyph(c);
+        if (glyph == null || glyph.m_anRaster == null) {
+            return;
+        }
+        setFgColor(r, g, b);
+        final int bpl = glyph.m_nBytesPerLine;
+        for (int gy = 0; gy < CHAR_H; gy++) {
+            int start = -1;
+            for (int gx = 0; gx <= bpl; gx++) {
+                final boolean on = gx < bpl && glyph.m_anRaster[gy * bpl + gx] != 0;
+                if (on && start < 0) {
+                    start = gx;
+                } else if (!on && start >= 0) {
+                    fillRect(x + start, y + gy, gx - start, 1);
+                    start = -1;
+                }
+            }
+        }
+    }
+
+    private static final jx.wm.WFont FONT = new jx.wm.WFont();
+
+    private void paintScrollbar() {
+        final int x = scrollX();
+        final int y0 = contentTop();
+        final int h = contentBottom() - y0;
+        fill(x, y0, SCROLL_W, h, 230, 230, 230);
+        fill(x, y0, 1, h, 190, 190, 190);
+        final int total = Math.max(lines.length, 1);
+        final int visible = visibleLines();
+        if (lines.length <= visible) {
+            return;
+        }
+        final int[] thumb = thumb();
+        fill(x + 2, thumb[0], SCROLL_W - 3, thumb[1], 150, 150, 160);
+        if (total < 0) {
+            return;
+        }
+    }
+
+    /** {y, height} of the scroll bar's thumb */
+    private int[] thumb() {
+        final int y0 = contentTop() + 1;
+        final int h = contentBottom() - contentTop() - 2;
+        final int total = Math.max(lines.length, 1);
+        final int visible = Math.min(visibleLines(), total);
+        final int th = Math.max(20, h * visible / total);
+        final int range = Math.max(1, maxTop());
+        final int ty = y0 + (h - th) * top / range;
+        return new int[]{ty, th};
+    }
+
+    private void paintStatus() {
+        final int y = height() - STATUS_H;
+        final int w = width();
+        fill(0, y, w, STATUS_H, 212, 208, 200);
+        fill(0, y, w, 1, 160, 160, 160);
+        String s = hoverLink != null ? Url.resolve(current, hoverLink) : status;
+        final int chars = Math.max(1, (w - 8) / CHAR_W);
+        if (s.length() > chars) {
+            s = s.substring(0, chars);
+        }
+        text(4, y + 3, visible(s), 0, 0, 0, 212, 208, 200);
+    }
+
+    private void fill(int x, int y, int w, int h, int r, int g, int b) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        setFgColor(r, g, b);
+        fillRect(x, y, w, h);
+    }
+
+    private void frame(int x, int y, int w, int h, int r, int g, int b) {
+        fill(x, y, w, 1, r, g, b);
+        fill(x, y + h - 1, w, 1, r, g, b);
+        fill(x, y, 1, h, r, g, b);
+        fill(x + w - 1, y, 1, h, r, g, b);
+    }
+
+    private void text(int x, int y, String s, int r, int g, int b, int br, int bg, int bb) {
+        if (s.length() == 0) {
+            return;
+        }
+        setFgColor(r, g, b);
+        setBgColor(br, bg, bb);
+        movePenTo(x, y);
+        drawString(s);
+    }
+
+    // ---------------------------------------------------------------- scrolling
+
+    private void scrollTo(int line) {
+        final int t = Math.max(0, Math.min(line, maxTop()));
+        if (t != top) {
+            top = t;
+            redrawPage();
+        }
+    }
+
+    // ---------------------------------------------------------------- mouse
+
+    @Override
+    public void mouseDown(PixelPoint pos, int button) {
+        final int x = pos.m_nX;
+        final int y = pos.m_nY;
+        pressedLink = null;
+        pressedButton = -1;
+        if (y < TOOLBAR_H) {
+            for (int i = 0; i < 3; i++) {
+                final int bx = 4 + i * (BUTTON_W + 4);
+                if (x >= bx && x < bx + BUTTON_W) {
+                    pressedButton = i;
+                    return;
+                }
+            }
+            if (x >= addressX()) {
+                if (!editing) {
+                    startEditing();
+                    redrawToolbar();
+                    return;
+                }
+                selectAll = false;
+                final int chars = Math.max(1, (width() - addressX() - 12) / CHAR_W);
+                final int first = cursor > chars - 1 ? cursor - chars + 1 : 0;
+                cursor = Math.max(0, Math.min(address.length(), first + (x - addressX() - 4 + CHAR_W / 2) / CHAR_W));
+                redrawToolbar();
+            }
+            return;
+        }
+        if (editing) {
+            stopEditing(false);
+        }
+        if (y >= contentTop() && y < contentBottom()) {
+            if (x >= scrollX()) {
+                final int[] t = thumb();
+                if (y < t[0]) {
+                    scrollTo(top - visibleLines() + 1);
+                } else if (y >= t[0] + t[1]) {
+                    scrollTo(top + visibleLines() - 1);
+                } else {
+                    draggingThumb = true;
+                    dragOffset = y - t[0];
+                }
+                return;
+            }
+            pressedLink = linkAt(x, y);
+        }
+    }
+
+    @Override
+    public void mouseUp(PixelPoint pos, int button) {
+        draggingThumb = false;
+        if (pressedButton >= 0) {
+            final int b = pressedButton;
+            pressedButton = -1;
+            final int bx = 4 + b * (BUTTON_W + 4);
+            if (pos.m_nY < TOOLBAR_H && pos.m_nX >= bx && pos.m_nX < bx + BUTTON_W) {
+                if (b == 0) {
+                    back();
+                } else if (b == 1) {
+                    open(current, false);
+                } else {
+                    open(home, true);
+                }
+            }
+            return;
+        }
+        final String link = pressedLink;
+        pressedLink = null;
+        if (link != null && link.equals(linkAt(pos.m_nX, pos.m_nY))) {
+            follow(link);
+        }
+    }
+
+    @Override
+    public void mouseMoved(PixelPoint pos, int transit) {
+        if (draggingThumb) {
+            final int y0 = contentTop() + 1;
+            final int h = contentBottom() - contentTop() - 2;
+            final int th = thumb()[1];
+            final int range = Math.max(1, h - th);
+            scrollTo((pos.m_nY - dragOffset - y0) * maxTop() / range);
+            return;
+        }
+        final String link = linkAt(pos.m_nX, pos.m_nY);
+        if (!same(link, hoverLink)) {
+            hoverLink = link;
+            redrawPage();
+            redrawStatus();
+        }
+    }
+
+    private static boolean same(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    /** The link under a point of the page, or null */
+    private String linkAt(int x, int y) {
+        if (y < contentTop() + 4 || y >= contentBottom() || x >= scrollX() || x < MARGIN) {
+            return null;
+        }
+        final int index = top + (y - contentTop() - 4) / LINE_H;
+        if (index < 0 || index >= lines.length) {
+            return null;
+        }
+        final int col = (x - MARGIN) / CHAR_W;
+        final HtmlDocument.Run[] runs = lines[index].runs;
+        for (HtmlDocument.Run run : runs) {
+            if (run.href != null && col >= run.col && col < run.col + run.text.length()) {
+                return run.href;
+            }
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- keys
+
+    @Override
+    public void keyDown(Keycode key, Keycode raw, Qualifiers qualifiers) {
+        final int k = key.value;
+        if (editing) {
+            editKey(k);
+            return;
+        }
+        switch (k) {
+            case Keycode.VK_UP_ARROW:
+                scrollTo(top - 1);
+                break;
+            case Keycode.VK_DOWN_ARROW:
+                scrollTo(top + 1);
+                break;
+            case Keycode.VK_PAGE_UP:
+                scrollTo(top - visibleLines() + 1);
+                break;
+            case Keycode.VK_PAGE_DOWN:
+            case Keycode.VK_SPACE:
+                scrollTo(top + visibleLines() - 1);
+                break;
+            case Keycode.VK_HOME:
+                scrollTo(0);
+                break;
+            case Keycode.VK_END:
+                scrollTo(maxTop());
+                break;
+            case Keycode.VK_BACKSPACE:
+            case Keycode.VK_LEFT_ARROW:
+                back();
+                break;
+            case Keycode.VK_TAB:
+            case Keycode.VK_ESCAPE:
+                startEditing();
+                redrawToolbar();
+                break;
+            default:
+                // Typing starts a new address
+                if (k > ' ' && k != 0x7f && k < 256) {
+                    startEditing();
+                    editKey(k);
+                }
+                break;
+        }
+    }
+
+    private void startEditing() {
+        editing = true;
+        selectAll = true;
+        address = current;
+        cursor = address.length();
+    }
+
+    private void editKey(int k) {
+        if (selectAll) {
+            selectAll = false;
+            if (k == Keycode.VK_BACKSPACE || k == Keycode.VK_DELETE) {
+                address = "";
+                cursor = 0;
+                redrawToolbar();
+                return;
+            }
+            if (k >= ' ' && k != 0x7f && k < 256) {
+                address = "";
+                cursor = 0;
+            }
+        }
+        switch (k) {
+            case Keycode.VK_ENTER:
+                stopEditing(true);
+                return;
+            case Keycode.VK_ESCAPE:
+            case Keycode.VK_TAB:
+                stopEditing(false);
+                return;
+            case Keycode.VK_BACKSPACE:
+                if (cursor > 0) {
+                    address = address.substring(0, cursor - 1) + address.substring(cursor);
+                    cursor--;
+                }
+                break;
+            case Keycode.VK_DELETE:
+                if (cursor < address.length()) {
+                    address = address.substring(0, cursor) + address.substring(cursor + 1);
+                }
+                break;
+            case Keycode.VK_LEFT_ARROW:
+                if (cursor > 0) {
+                    cursor--;
+                }
+                break;
+            case Keycode.VK_RIGHT_ARROW:
+                if (cursor < address.length()) {
+                    cursor++;
+                }
+                break;
+            case Keycode.VK_HOME:
+                cursor = 0;
+                break;
+            case Keycode.VK_END:
+                cursor = address.length();
+                break;
+            default:
+                if (k >= ' ' && k != 0x7f && k < 256 && address.length() < 1000) {
+                    address = address.substring(0, cursor) + (char) k + address.substring(cursor);
+                    cursor++;
+                } else {
+                    return;
+                }
+                break;
+        }
+        redrawToolbar();
+    }
+
+    private void stopEditing(boolean go) {
+        editing = false;
+        selectAll = false;
+        if (go) {
+            open(Url.fromInput(address, current), true);
+        } else {
+            address = current;
+            cursor = address.length();
+            redrawToolbar();
+        }
+    }
+
+    @Override
+    public void closeRequested() {
+        // Hide the window; the loader threads end on their own
+        generation++;
+        show(false);
+    }
+}

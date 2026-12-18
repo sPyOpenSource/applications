@@ -2,7 +2,6 @@ package cr0s.javara.entity.aircraft;
 
 import cr0s.javara.combat.Armament;
 import cr0s.javara.combat.attack.AttackBase;
-import cr0s.javara.combat.attack.AttackFrontal;
 import cr0s.javara.combat.attack.AutoTarget;
 import cr0s.javara.combat.attack.ICanAttack;
 import cr0s.javara.combat.weapon.WeaponDragon;
@@ -17,7 +16,10 @@ import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
 
 public class Dragon extends EntityAircraft implements IHaveCost, ICanAttack {
-    private final AttackFrontal attack;
+    private final AttackAircraft attack;
+    /** Index into the sprite list: 0 left, 1 attack left, 2 right, 3 attack right. */
+    private int spriteIndex = -1;
+    private boolean facingLeft = true;
     private final AutoTarget autoTarget;
     
     public Dragon(Pos x) {
@@ -34,7 +36,7 @@ public class Dragon extends EntityAircraft implements IHaveCost, ICanAttack {
 	name = "dragon";
 
 	// Attack setup - dragon breathes fire on ground targets
-	this.attack = new AttackFrontal(this);
+	this.attack = new AttackAircraft(this, 35);
 	Armament arma = new Armament(this, new WeaponDragon());
 	arma.addBarrel(new Pos(0, 0), 0);
 	this.attack.addArmament(arma);
@@ -56,8 +58,42 @@ public class Dragon extends EntityAircraft implements IHaveCost, ICanAttack {
 	}
     }
 
+    /**
+     * The art only has a left and a right view. Pick the one matching the
+     * flight direction, with some slack so a mostly vertical flight does not
+     * flicker between them, and the fire-breathing view while attacking.
+     */
     @Override
-    public float getMoveSpeed(){ return 3; }    
+    protected void updateSprite() {
+	super.updateSprite();
+	if (getImageView() == null || getImages().size() < 4) {
+	    return;
+	}
+	double dx = Math.cos(getHeading());
+	if (dx < -0.25) {
+	    this.facingLeft = true;
+	} else if (dx > 0.25) {
+	    this.facingLeft = false;
+	}
+	int idx = (this.facingLeft ? 0 : 2) + ((this.attack != null && this.attack.isAttacking) ? 1 : 0);
+	if (idx != this.spriteIndex) {
+	    this.spriteIndex = idx;
+	    getImageView().setImage(getImages().get(idx));
+	}
+    }
+
+    @Override
+    public double getTurnRateDegrees() {
+	return 5.0;
+    }
+
+    @Override
+    protected boolean loitersWhenIdle() {
+	return true;
+    }
+
+    @Override
+    public float getMoveSpeed(){ return 0.6f; } // 14 ticks per cell: big and heavy, a bit slower than a heavy tank    
     @Override
     public int getMinimumEnoughRange(){ return 4; }
     @Override
@@ -70,6 +106,8 @@ public class Dragon extends EntityAircraft implements IHaveCost, ICanAttack {
     public StackPane renderEntity(){ 
 	if(getImageView() == null){
 	    setImageView(new ImageView(getImages().get(0)));
+	    this.spriteIndex = -1;
+	    updateSprite();
 	}
 	StackPane combined = new StackPane();
 	combined.getChildren().add(getImageView());
@@ -78,7 +116,8 @@ public class Dragon extends EntityAircraft implements IHaveCost, ICanAttack {
 
     @Override
     public int getBuildingCost() {
-	return 20;
+	// 3000 HP and 300 DPS: priced above the heaviest ground units (1150).
+	return 1500;
     }
 
     @Override

@@ -23,12 +23,20 @@ class UDPSender implements jx.net.UDPSender, Service {
 	this.remotePort = remotePort;
 	this.dst = dst;
 	PacketsConsumer ipLayer;
-	byte dest[] = net.arp.lookup(dst);
-	PacketsConsumer etherLayer = net.ether.getTransmitter(dest, "IP");
+	PacketsConsumer etherLayer;
+	PacketsConsumer1 etherLayer1;
+	if (net.isOwnAddress(dst)) {
+	    // To this host itself: the loopback, no ARP and no network
+	    etherLayer = net.ether.getLoopbackTransmitter("IP");
+	    etherLayer1 = net.ether.getLoopbackTransmitter1("IP");
+	} else {
+	    byte dest[] = net.arp.lookup(net.getNextHop(dst));
+	    etherLayer = net.ether.getTransmitter(dest, "IP");
+	    etherLayer1 = net.ether.getTransmitter1(dest, "IP");
+	}
 	ipLayer = net.ip.getTransmitter(etherLayer, dst, "UDP");
 	udpSender = net.udp.getTransmitter(ipLayer, localPort, remotePort);
 
-	PacketsConsumer1 etherLayer1 = net.ether.getTransmitter1(dest, "IP");
 	PacketsConsumer1 ipLayer1 = net.ip.getTransmitter1(etherLayer1, dst, IP.PROTO_UDP);
 	udpSender1 = net.udp.getTransmitter1(ipLayer1, localPort, remotePort);
     }      

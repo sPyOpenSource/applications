@@ -25,7 +25,7 @@ BuildingLimits:
 BuildingFractions:
     proc: 10%
     powr: 1%
-    apwr: 30%
+    apwr: 8%
     tent: 1%
     barr: 1%
     dome: 1%
@@ -34,10 +34,10 @@ BuildingFractions:
     spen: 1%
     syrd: 1%
     afld: 4%
-    pbox: 7%
-    gun: 7%
-    ftur: 40%
-    tsla: 25%
+    pbox: 5%
+    gun: 5%
+    ftur: 10%
+    tsla: 8%
     fix: 1%
     agun: 5%
     sam: 1%
@@ -64,6 +64,8 @@ UnitsToBuild:
     ca: 10%
     pt: 10%
 SquadSize: 16
+MaxBuildings: 30
+MaxDefenses: 10
 CombatTuning:
     RetreatHealthPercent: 50
     RetreatCasualtyPercent: 40

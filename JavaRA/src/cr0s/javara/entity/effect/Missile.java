@@ -139,7 +139,8 @@ public class Missile extends Projectile {
 	
 	if (shouldExplode) {
 	    explode();
-	}	
+	}
+	this.syncView();
     }
     
     private void explode() {

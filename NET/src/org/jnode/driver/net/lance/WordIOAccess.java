@@ -42,6 +42,16 @@ public class WordIOAccess extends IOAccess implements LanceConstants {
     }
 
     @Override
+    public int getSelectedRegister() {
+        return io.inw(iobase + WIO_RAP);
+    }
+
+    @Override
+    public void selectRegister(int nr) {
+        io.outw(iobase + WIO_RAP, (short) nr);
+    }
+
+    @Override
     public int getCSR(int csrnr) {
         io.outw(iobase + WIO_RAP, (short) csrnr);
         return io.inw(iobase + WIO_RDP);

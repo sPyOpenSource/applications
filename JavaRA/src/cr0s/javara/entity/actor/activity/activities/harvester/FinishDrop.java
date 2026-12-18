@@ -2,10 +2,12 @@ package cr0s.javara.entity.actor.activity.activities.harvester;
 
 import cr0s.javara.entity.actor.EntityActor;
 import cr0s.javara.entity.actor.activity.Activity;
+import cr0s.javara.entity.vehicle.common.EntityHarvester;
 
 public class FinishDrop extends Activity {
 
-    private static final int FINISH_DELAY_TICKS = 8;
+    // Time for the unloading animation to play back down (see EntityHarvester).
+    private static final int FINISH_DELAY_TICKS = EntityHarvester.DROPPING_FRAMES * EntityHarvester.DROPPING_FRAMES_DELAY_TICKS;
     private int waitTicks = FINISH_DELAY_TICKS;
     
     @Override

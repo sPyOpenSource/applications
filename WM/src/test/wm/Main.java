@@ -184,6 +184,9 @@ class TestWindow extends WWindow
 				break;
 			}
 		default:
+			/* no character: shift, ctrl and similar keys */
+			if (eKeyCode.value < ' ')
+				break;
 			if (m_nCursorX < m_nColumns)
 			{
 				m_cScreen[m_nCursorY].insert (m_nCursorX++, (char)eKeyCode.value);

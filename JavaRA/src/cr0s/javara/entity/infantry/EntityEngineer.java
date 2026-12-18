@@ -5,6 +5,7 @@ import cr0s.javara.combat.attack.AttackBase;
 import cr0s.javara.combat.attack.AttackFrontal;
 import cr0s.javara.combat.attack.AutoTarget;
 import cr0s.javara.combat.attack.ICanAttack;
+import cr0s.javara.combat.weapon.WeaponCapture;
 import cr0s.javara.combat.weapon.WeaponM1Carabine;
 
 import cr0s.javara.entity.IHaveCost;
@@ -54,6 +55,12 @@ public class EntityEngineer extends EntityInfantry implements ISelectable, IHave
 	this.deathSequences.add(new Sequence(electro, 0, 14, 0, 1, null));
 
 	this.attack = new AttackFrontal(this);
+	// Capture first: the attack picks the first weapon that works on the
+	// target, so an order on an enemy building means "go in and take it".
+	Armament capture = new Armament(this, new WeaponCapture());
+	capture.name = "capture";
+	capture.addBarrel(new Pos(0.0, 0.0, 0.0), 0);
+	this.attack.addArmament(capture);
 	Armament arma = new Armament(this, new WeaponM1Carabine());
 	arma.addBarrel(new Pos(0, 0), 0);
 	this.attack.addArmament(arma);

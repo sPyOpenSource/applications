@@ -1,4 +1,3 @@
-package jx.start;
 
 import javax.swing.*;
 import java.io.IOException;

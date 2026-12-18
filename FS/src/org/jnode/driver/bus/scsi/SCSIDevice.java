@@ -58,7 +58,7 @@ public abstract class SCSIDevice implements Device {
      * @return the number of transfered bytes.
      */
     public abstract int executeCommand(CDB cdb, Memory data,
-                                       int dataOffset, long timeout) throws SCSIException,
+                                       int dataOffset, int timeout) throws SCSIException,
         Exception, InterruptedException;
 
     /**
@@ -68,7 +68,7 @@ public abstract class SCSIDevice implements Device {
      */
     public final SenseData requestSense() throws SCSIException, Exception, InterruptedException {
         MemoryManager rm = (MemoryManager)InitialNaming.getInitialNaming().lookup("MemoryManager");
-        final Memory data = rm.alloc(96);
+        final Memory data = rm.alloc(18);
         final CDB cdb = new CDBRequestSense(data.size());
         executeCommand(cdb, data, 0, SCSIConstants.GROUP_NOTIMEOUT);
         return new SenseData(data);
@@ -88,7 +88,7 @@ public abstract class SCSIDevice implements Device {
          *      byte[], int, long)
          */
         public int executeCommand(CDB cdb, Memory data, int dataOffset,
-                                  long timeout) throws SCSIException, Exception,
+                                  int timeout) throws SCSIException, Exception,
             InterruptedException {
             return dev.executeCommand(cdb, data, dataOffset, timeout);
         }

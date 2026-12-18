@@ -8,6 +8,7 @@ public class WMessageQueue
 	int		m_nMsgCount = 0;
 	public WMessageQueue ()
 	{
+		m_acMsgs = new WMessage[0];
 	}
 	public void addMessage (jx.wm.message.WMessage cMsg)
 	{
@@ -24,7 +25,7 @@ public class WMessageQueue
 	    WMessage cMsg = m_acMsgs[0];
 		if (m_nMsgCount == 1)
 		{
-			m_acMsgs = null;
+			m_acMsgs = new WMessage[0];
 			m_nMsgCount = 0;
 		}
 		else

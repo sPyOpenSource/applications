@@ -88,7 +88,17 @@ public class ResourceManager {
 	}
     }
 
+    /** Names known to be absent from conquer.mix. */
+    private final java.util.HashSet<String> conquerMisses = new java.util.HashSet<>();
+
+    /** Opened archives by path: opening one parses its whole index. */
+    private final HashMap<String, MixFile> mixesByPath = new HashMap<>();
+
     private MixFile loadMixes(String path) {
+	MixFile cached = mixesByPath.get(path);
+	if (cached != null) {
+	    return cached;
+	}
 	try {
 	    //List<Path> mixFiles = listDirectoryMixes(Paths.get(RESOURCE_FOLDER));
 
@@ -98,6 +108,7 @@ public class ResourceManager {
 		MixFile mix = new MixFile(path, inChannel);
 
 		mixes.put(mix.getFileName(), mix);
+		mixesByPath.put(path, mix);
                 return mix;
 	    //}
 	} catch (IOException e) {
@@ -138,6 +149,9 @@ public class ResourceManager {
 	    return commonTextureSources.get(name);
 	}
         
+	if (conquerMisses.contains(name)) {
+	    return null;
+	}
 	MixFile mix = loadMixes("/assets/mix/conquer.mix");
 
 	if (mix != null) {
@@ -152,6 +166,9 @@ public class ResourceManager {
 		commonTextureSources.put(name, shpTexture);
 		return shpTexture;
 	    } else {
+		// Remember misses too: weapons with no projectile art (name "")
+		// looked the archive up again on every single shot.
+		conquerMisses.add(name);
 		return null;
 	    }
 	}

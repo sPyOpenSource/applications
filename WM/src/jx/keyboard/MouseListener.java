@@ -30,7 +30,8 @@ public class MouseListener extends EventListener implements Runnable
         byte anBuf[] = {0,0,0,0};
 
         Debug.out.println("starting to listen to mouse");
-        m_cKeyboard.openAux();
+        if (!m_cKeyboard.openAux())
+            return;
 
         while (true)
         {
@@ -41,7 +42,7 @@ public class MouseListener extends EventListener implements Runnable
                     nByte &= 0xff;
                     if (nIndex == 0)
                     {
-                        if ((nByte & 0x08) == 0 || (nByte & 0x04) != 0)
+                        if ((nByte & 0x08) == 0)
                             {
                                 nByte = m_cKeyboard.readAuxUnblocked();
                                 continue;							// Out of sync.

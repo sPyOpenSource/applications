@@ -126,13 +126,18 @@ public abstract class EntityActor extends Entity implements IOrderIssuer, IOrder
     }
 
     public Pos getPosition() {
-	return new Pos(this.boundingBox.getX() + this.boundingBox.getWidth() / 2, this.boundingBox.getY() + this.boundingBox.getArcHeight() / 2);
+	return new Pos(this.boundingBox.getX() + this.boundingBox.getWidth() / 2, this.boundingBox.getY() + this.boundingBox.getHeight() / 2);
     }
     
     public Pos getCellPosition() {
 	return getPosition().Clone();
     }   
     
+    /** Most of this unit type one player may have at once; 0 means no limit. */
+    public int getMaxPerPlayer() {
+	return 0;
+    }
+
     public int getMaxFacings() {
 	return this.maxFacings;
     }

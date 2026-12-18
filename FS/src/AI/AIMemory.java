@@ -8,11 +8,9 @@ import jx.fs.Node;
 
 import jx.zero.Clock;
 import jx.zero.Debug;
-import jx.zero.LookupHelper;
 import jx.zero.Memory;
 import jx.zero.MemoryManager;
 import jx.zero.Naming;
-import test.fs.FSDomain;
 
 /**
  * This is the memory class of AI.
@@ -33,14 +31,15 @@ public class AIMemory extends AIZeroMemory implements FileSystem
     
     /**
      * Constructor for objects of class AIMemory
+     * @param naming
      */
     public AIMemory(Naming naming)
     {
         this.naming = new jx.InitialNaming(naming);
-        try{
-            bioide.Main.main(new String[]{"TimerManager", "BioRAM", "0", "1"});
+        try {
+            //bioide.Main.main(new String[]{"TimerManager", "BioRAM", "0", "1"});
 
-            FSDomain.main(new String[]{"BioRAM", "FS"});
+            //FSDomain.main(new String[]{"BioRAM", "FS"});
             // Initialize instance variables
             /*try {
                 serialPort = (SerialPort)CommPortIdentifier.getPortIdentifier("/dev/ttyACM0").open(this.getClass().getName(), 2000);
@@ -48,9 +47,9 @@ public class AIMemory extends AIZeroMemory implements FileSystem
             } catch (NoSuchPortException | PortInUseException | UnsupportedCommOperationException ex) {
                 Logger.getLogger(AIMemory.class.getName()).log(Level.SEVERE, null, ex);
             }*/
-            drive = (BlockIO)LookupHelper.waitUntilPortalAvailable(naming, "BioRAM");
+            //drive = (BlockIO)LookupHelper.waitUntilPortalAvailable(naming, "BioRAM");
             memoryManager = (MemoryManager)naming.lookup("MemoryManager");
-            buffer = memoryManager.alloc(512);
+            buffer = memoryManager.alloc(512 * 4);
             /*for(int i = 0; i < buffer.size(); i++){
                 buffer.set8(i, (byte)0xff);
             }*/

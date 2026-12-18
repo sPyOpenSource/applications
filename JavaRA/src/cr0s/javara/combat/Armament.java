@@ -111,6 +111,11 @@ public class Armament {
 	return this.barrels;
     }
 
+    /** Keeps this armament from firing for at least the given ticks (e.g. while stabbing). */
+    public void holdFire(int ticks) {
+	this.fireDelay = Math.max(this.fireDelay, ticks);
+    }
+
     public boolean isReloading() {
 	return this.fireDelay > 0;
     }

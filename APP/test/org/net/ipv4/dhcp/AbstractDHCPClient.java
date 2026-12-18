@@ -18,11 +18,13 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
  
-package org.jnode.net.ipv4.dhcp;
+package org.net.ipv4.dhcp;
 
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import org.jnode.net.ipv4.dhcp.DHCPMessage;
+
 import jx.net.IPAddress;
 import jx.net.IPv4Address;
 import jx.net.NetInit;
@@ -128,7 +130,7 @@ public class AbstractDHCPClient extends BOOTP {
         return null;//false;
     }
 
-    protected void doConfigure(DHCPMessage msg) throws IOException {
+    protected void doConfigure(org.jnode.net.ipv4.dhcp.DHCPMessage msg) throws IOException {
         //doConfigure(msg.getHeader());
         BOOTPFormat hdr = msg.getHeader();
         //net., hdr.getYiaddr();

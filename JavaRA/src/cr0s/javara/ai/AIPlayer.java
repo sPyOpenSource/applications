@@ -14,6 +14,11 @@ import java.util.Map.Entry;
 import cr0s.javara.ai.Squad.SquadType;
 import cr0s.javara.ai.states.ExplorationState;
 import cr0s.javara.ai.states.GroundCombatState;
+import cr0s.javara.ai.states.GroundDefendState;
+import cr0s.javara.combat.Armament;
+import cr0s.javara.entity.building.Defensive;
+import cr0s.javara.entity.building.common.EntityProc;
+import cr0s.javara.entity.building.common.EntityWall;
 import cr0s.javara.combat.Warhead;
 import cr0s.javara.combat.attack.ICanAttack;
 import cr0s.javara.entity.Entity;
@@ -26,6 +31,7 @@ import cr0s.javara.entity.building.BuildingType;
 import cr0s.javara.entity.building.EntityBuilding;
 import cr0s.javara.entity.building.EntityBuildingProgress;
 import cr0s.javara.entity.building.common.EntityConstructionYard;
+import cr0s.javara.entity.infantry.china.EntityHacker;
 import cr0s.javara.entity.vehicle.common.EntityHarvester;
 import cr0s.javara.entity.vehicle.common.EntityMcv;
 
@@ -58,6 +64,10 @@ public class AIPlayer extends Player {
     private int ticks;
     private final int feedbackTime = 30;
     public int squadSize = 16;
+    /** Stop adding optional buildings at this many (power and refineries still get built when needed). */
+    public int maxBuildings = 30;
+    /** Most defensive structures to keep. */
+    public int maxDefenses = 10;
 
     public int retreatHealthPercent = 50;
     public int retreatCasualtyPercent = 40;
@@ -94,10 +104,21 @@ public class AIPlayer extends Player {
 
     public int newProductionCashThreshold = 5000;
     public int idleBaseUnitsMaximum = 12;
+
+    /** Hackers kept at home to earn money; any beyond this fight as usual. */
+    public static final int MAX_HOME_HACKERS = 6;
+    private final ArrayList<EntityHacker> homeHackers = new ArrayList<>();
     public int rushAttackScanRadius = 15;
     public int protectUnitScanRadius = 15;
 
     public int maxBaseRadius = 20;
+
+    /** Harvesters wanted per refinery; the refinery itself comes with one. */
+    public int harvestersPerRefinery = 2;
+    /** Never build more harvesters than this. */
+    public int maxHarvesters = 8;
+    /** Stop building aircraft at this many; Dragons are cheap and would crowd out everything else. */
+    public int maxAirUnits = 12;
     public boolean shoudlRepairBuildings = true;
 
     // Tables
@@ -111,6 +132,13 @@ public class AIPlayer extends Player {
     private final BaseBuilder bb;
     private final DefensePlanner defensePlanner;
     private final HashMap<Player, Enemy> aggro = new HashMap<>();
+
+    /** Enemies closer than this (in cells) to the spawn count as an attack on the base. */
+    public int baseThreatRadius = 22;
+    /** Squads deal with armed enemies within this many cells before anything else. */
+    public int engageRadius = 8;
+    private final int threatScanInterval = 60;
+    int threatScanTicks = 0;
 
     int assignRolesTicks = 0;
     int baseRegenTicks = 0;
@@ -184,6 +212,8 @@ public class AIPlayer extends Player {
 	    }		    
 
 	    this.squadSize = intValue(map, "SquadSize", this.squadSize);
+	    this.maxBuildings = intValue(map, "MaxBuildings", this.maxBuildings);
+	    this.maxDefenses = intValue(map, "MaxDefenses", this.maxDefenses);
 	    loadCombatTuning(map);
 	    loadDefenseTuning(map);
 	} catch (IOException e) {
@@ -518,8 +548,8 @@ public class AIPlayer extends Player {
 	    }
 	    
 	    // Protect our harvesters and buildings
-	    if ((who instanceof EntityHarvester) || (who instanceof EntityBuilding) 
-		    && by.owner.isEnemyFor(this)) {
+	    if (((who instanceof EntityHarvester) || (who instanceof EntityBuilding))
+		    && by.owner != null && by.owner.isEnemyFor(this)) {
 		this.defenseCenter = ((EntityActor) who).getCellPosition();
 		this.protectOwn(by);
 	    }
@@ -710,6 +740,11 @@ public class AIPlayer extends Player {
 	    this.regenerateBaseUnits();
 	}
 
+	if (--this.threatScanTicks <= 0) {
+	    this.threatScanTicks = this.threatScanInterval;
+	    this.scanBaseThreats();
+	}
+
 	if (--this.rushTicks <= 0) {
 	    this.rushTicks = this.rushInterval;
 
@@ -824,9 +859,14 @@ public class AIPlayer extends Player {
 	    }
 	}
 
+	this.homeHackers.removeIf(h -> h.isDead() || h.owner != this);
 	for (EntityActor a : newUnits) {
 	    if (a instanceof EntityHarvester) {
 		a.resolveOrder(new Order("Harvest", a, null, false));
+	    } else if (a instanceof EntityHacker && this.homeHackers.size() < MAX_HOME_HACKERS) {
+		// Hackers earn money standing still: keep them out of squads.
+		this.homeHackers.add((EntityHacker) a);
+		this.sendHackerHome(a);
 	    } else {
 		this.unitsHangingAroundTheBase.add(a);
 	    }
@@ -835,6 +875,36 @@ public class AIPlayer extends Player {
 
 	    this.activeUnits.add(a);
 	}
+    }
+
+    /** Walks a hacker to a free spot a few cells from the construction yard. */
+    private void sendHackerHome(EntityActor hacker) {
+	EntityBuilding home = null;
+	for (EntityBuilding b : this.getBase().getBuildings()) {
+	    if (b.isDead()) {
+		continue;
+	    }
+	    if (b instanceof EntityConstructionYard) {
+		home = b;
+		break;
+	    }
+	    if (home == null) {
+		home = b;
+	    }
+	}
+	if (home == null) {
+	    return; // no base: just stand and hack where it is
+	}
+	double angle = this.homeHackers.size() * (Math.PI * 2 / MAX_HOME_HACKERS);
+	double dist = 3 * 24;
+	Pos c = home.getPosition();
+	Pos spot = new Pos(c.getX() + Math.cos(angle) * dist, c.getY() + Math.sin(angle) * dist);
+	hacker.resolveOrder(new Order("Move", hacker, spot));
+    }
+
+    /** Hackers this AI keeps at home to make money. */
+    public java.util.List<EntityHacker> getHomeHackers() {
+	return this.homeHackers;
     }
 
     private void giveOrdersToIdleHarvesters() {
@@ -878,38 +948,227 @@ public class AIPlayer extends Player {
             return;
         }
 
-        ArrayList<EntityActor> enemies = chooseEnemyTarget();
-        if (enemies.isEmpty()) {
+        // Keep a squad on the target it is already working on; switching every
+        // rush interval made squads turn around half way to their target.
+        if (assault.targetIsValid()) {
             return;
         }
 
-        assault.setTarget(enemies.get(0));
+        EntityActor target = this.chooseSquadTarget(assault, null);
+        if (target == null) {
+            ArrayList<EntityActor> enemies = chooseEnemyTarget();
+            if (enemies.isEmpty()) {
+                return;
+            }
+            target = enemies.get(0);
+        }
+
+        assault.setTarget(target);
     }
 
     void protectOwn(EntityActor attacker) {
+	if (attacker == null || attacker.isDead()) {
+	    return;
+	}
+
 	Squad protectSquad = this.getSquadOfType(SquadType.PROTECTION);
 
 	if (protectSquad == null) {
-	    protectSquad = this.registerNewSquad(SquadType.PROTECTION, attacker);
+	    protectSquad = this.registerNewSquad(SquadType.PROTECTION, null);
+	    protectSquad.getFsm().changeState(protectSquad, new GroundDefendState(), false);
 	}
+
+	this.recruitDefenders(protectSquad);
 
 	if (!protectSquad.targetIsValid()) {
 	    protectSquad.setTarget(attacker);
 	}
+    }
 
-	// Call to arms for units around
-	if (!protectSquad.isValid()) {
-	    ArrayList<EntityActor> actors = this.world.getActorsInCircle(this.getPlayerSpawnPoint(), this.protectUnitScanRadius);
+    /**
+     * Moves idle armed units at the base into the protection squad. Units
+     * already in an attack or exploration squad are left alone.
+     */
+    public void recruitDefenders(Squad protectSquad) {
+	Pos spawn = this.getPlayerSpawnPoint();
+	double radius = this.protectUnitScanRadius * 24.0 + this.baseThreatRadius * 24.0;
+	for (EntityActor a : new ArrayList<>(this.unitsHangingAroundTheBase)) {
+	    if (a.isDead() || a.owner != this || !(a instanceof ICanAttack)
+		    || a instanceof EntityBuilding || a instanceof EntityHarvester) {
+		continue;
+	    }
+	    if (spawn != null && a.getPosition().distanceTo(spawn) > radius) {
+		continue;
+	    }
+	    protectSquad.addUnit(a);
+	    this.unitsHangingAroundTheBase.remove(a);
+	}
+    }
 
-	    for (EntityActor a : actors) {
-		if (!a.isDead() 
-			&& a.owner == this 
-			&& !(a instanceof EntityBuilding)
-			&& (a instanceof ICanAttack)) {
-		    protectSquad.addUnit(a);
+    /** Looks for enemies inside the base and calls defenders before anything is hit. */
+    public void scanBaseThreats() {
+	EntityActor threat = this.findBaseThreat();
+	if (threat != null) {
+	    this.defenseCenter = threat.getCellPosition();
+	    this.protectOwn(threat);
+	}
+    }
+
+    /** Nearest enemy unit inside {@link #baseThreatRadius} of the spawn, or null. */
+    public EntityActor findBaseThreat() {
+	return this.findBaseThreat(null);
+    }
+
+    /**
+     * Nearest enemy unit inside {@link #baseThreatRadius} of the spawn that
+     * {@code squad} can hit (any, if squad is null), or null.
+     */
+    public EntityActor findBaseThreat(Squad squad) {
+	Pos spawn = this.getPlayerSpawnPoint();
+	if (spawn == null) {
+	    return null;
+	}
+	double radius = this.baseThreatRadius * 24.0;
+	EntityActor best = null;
+	double bestD = Double.MAX_VALUE;
+	for (EntityActor a : this.enemyActors()) {
+	    if (!(a instanceof MobileEntity)) {
+		continue;
+	    }
+	    double d = a.getPosition().distanceTo(spawn);
+	    if (d <= radius && d < bestD && (squad == null || squadCanHit(squad, a))) {
+		bestD = d;
+		best = a;
+	    }
+	}
+	return best;
+    }
+
+    /** All living enemy actors that can actually be damaged. */
+    public ArrayList<EntityActor> enemyActors() {
+	ArrayList<EntityActor> result = new ArrayList<>();
+	for (Player p : this.world.getPlayers()) {
+	    if (p == this || !p.isEnemyFor(this)) {
+		continue;
+	    }
+	    for (Entity e : p.entities) {
+		if (e.isDead() || !(e instanceof EntityActor a)) {
+		    continue;
+		}
+		// Building sites are invulnerable: attacking one never ends.
+		if (a instanceof EntityBuildingProgress || a.getInvuln()) {
+		    continue;
+		}
+		result.add(a);
+	    }
+	}
+	return result;
+    }
+
+    /** True if at least one living member of the squad has a weapon that works against the target. */
+    public static boolean squadCanHit(Squad squad, EntityActor target) {
+	for (EntityActor u : squad.getUnits()) {
+	    if (u.isDead() || !(u instanceof ICanAttack ica) || ica.getAttackStrategy() == null) {
+		continue;
+	    }
+	    for (Armament arma : ica.getAttackStrategy().armaments) {
+		if (arma.getWeapon().isValidAgainst(target)) {
+		    return true;
 		}
 	    }
 	}
+	return false;
+    }
+
+    /** True for enemies that shoot back: armed units and defensive buildings. */
+    public static boolean isArmedThreat(EntityActor a) {
+	if (a instanceof Defensive) {
+	    return true;
+	}
+	return a instanceof MobileEntity && a instanceof ICanAttack;
+    }
+
+    /** Nearest armed enemy within {@code radiusCells} of {@code center} that the squad can hit. */
+    public EntityActor nearestArmedThreat(Squad squad, Pos center, double radiusCells) {
+	if (center == null) {
+	    return null;
+	}
+	double radius = radiusCells * 24.0;
+	EntityActor best = null;
+	double bestD = Double.MAX_VALUE;
+	for (EntityActor a : this.enemyActors()) {
+	    if (!isArmedThreat(a)) {
+		continue;
+	    }
+	    double d = a.getPosition().distanceTo(center);
+	    if (d <= radius && d < bestD && squadCanHit(squad, a)) {
+		bestD = d;
+		best = a;
+	    }
+	}
+	return best;
+    }
+
+    /**
+     * Picks a target for an attacking squad. Another squad's target wins, so
+     * forces fight together; otherwise the closest enemy, weighted so that
+     * production, economy and defences come before walls.
+     */
+    public EntityActor chooseSquadTarget(Squad squad, java.util.Set<EntityActor> ignore) {
+	for (Squad other : this.squads) {
+	    if (other == squad || other.getType() != SquadType.ASSAULT || !other.targetIsValid()) {
+		continue;
+	    }
+	    if (other.getTarget().getTargetEntity() instanceof EntityActor t
+		    && !t.isDead() && (ignore == null || !ignore.contains(t))
+		    && !(t instanceof EntityBuildingProgress) && squadCanHit(squad, t)) {
+		return t;
+	    }
+	}
+
+	Pos from = squad.getCenter();
+	if (from == null) {
+	    from = this.getPlayerSpawnPoint();
+	}
+	if (from == null) {
+	    return null;
+	}
+
+	EntityActor best = null;
+	double bestScore = Double.MAX_VALUE;
+	for (EntityActor a : this.enemyActors()) {
+	    if (ignore != null && ignore.contains(a)) {
+		continue;
+	    }
+	    if (!squadCanHit(squad, a)) {
+		continue;
+	    }
+	    double score = a.getPosition().distanceTo(from) * targetWeight(a);
+	    if (score < bestScore) {
+		bestScore = score;
+		best = a;
+	    }
+	}
+	return best;
+    }
+
+    /** Lower is more attractive. Multiplies the distance to a candidate target. */
+    static double targetWeight(EntityActor a) {
+	if (a instanceof EntityWall) {
+	    return 3.0;
+	}
+	if (isArmedThreat(a)) {
+	    return 0.7;
+	}
+	if (a instanceof EntityConstructionYard || a instanceof cr0s.javara.entity.building.china.TownHall
+		|| a instanceof cr0s.javara.entity.building.common.EntityWarFactory
+		|| a instanceof cr0s.javara.entity.building.soviet.EntityBarracks) {
+	    return 0.6;
+	}
+	if (a instanceof EntityProc || a instanceof EntityHarvester) {
+	    return 0.8;
+	}
+	return 1.0;
     }
 
     void productUnits() {
@@ -921,6 +1180,13 @@ public class AIPlayer extends Player {
 	// If we have no Construction Yards, then build a new MCV
 	if (!this.hasAdequateFact() && thereIsNoMcv()) {
 	    this.buildVehicle("mcv");
+	}
+
+	// Income comes from harvesters, and each refinery only brings one.
+	// Without more the AI spends most of the game with no cash. This only
+	// takes the vehicle queue; infantry and air keep being built.
+	if (this.needsMoreHarvesters()) {
+	    this.buildVehicle("harv");
 	}
 
 	this.buidUnits(this.unitsHangingAroundTheBase.size() < this.idleBaseUnitsMaximum);
@@ -970,9 +1236,13 @@ public class AIPlayer extends Player {
 	    break;
 
 	case 3: // TODO: Air units
-            if(this.getBase().isAirLinePresent){
-                for(String name:this.getBase().getProductionQueue().air.keySet())
-                    buildables.add(name);
+            if (this.getBase().isAirLinePresent && this.countOwnAircraft() < this.maxAirUnits) {
+                for (String name : this.getBase().getProductionQueue().air.keySet()) {
+                    // Only offer aircraft whose prerequisites are met.
+                    if (this.getBase().getProductionQueue().getBuildables().containsKey(name)) {
+                        buildables.add(name);
+                    }
+                }
             }
 	    break;
 	}
@@ -986,8 +1256,49 @@ public class AIPlayer extends Player {
 	}
     }
 
+    public int countOwnHarvesters() {
+	int n = 0;
+	for (Entity e : this.entities) {
+	    if (!e.isDead() && e instanceof EntityHarvester && e.owner == this) {
+		n++;
+	    }
+	}
+	return n;
+    }
+
+    public int countOwnAircraft() {
+	int n = 0;
+	for (Entity e : this.entities) {
+	    if (!e.isDead() && e instanceof cr0s.javara.entity.aircraft.EntityAircraft && e.owner == this) {
+		n++;
+	    }
+	}
+	return n;
+    }
+
+    public int countOwnDefenses() {
+	int n = 0;
+	for (EntityBuilding b : this.getBase().getBuildings()) {
+	    if (!b.isDead() && b instanceof cr0s.javara.entity.IDefense) {
+		n++;
+	    }
+	}
+	return n;
+    }
+
+    public boolean needsMoreHarvesters() {
+	Integer refineries = this.countBuildingByCommonName("Refinery", this);
+	if (refineries == null || refineries == 0) {
+	    return false;
+	}
+	int wanted = Math.min(this.maxHarvesters, refineries * this.harvestersPerRefinery);
+	return this.countOwnHarvesters() < wanted;
+    }
+
     private void buildVehicle(String name) {
-	if (this.getBase().getProductionQueue().isBuildable(name)
+	// Buildables are keyed by icon name ("harvicon.shp"), so a bare name
+	// like "mcv" never matched and the AI could never rebuild an MCV.
+	if (this.getBase().getProductionQueue().isBuildable(name + "icon.shp")
 		&& (!this.getBase().getProductionQueue().getCurrentVehicleProduction().isBuilding()
 			|| this.getBase().getProductionQueue().getCurrentVehicleProduction().isReady())) {
 
@@ -996,7 +1307,7 @@ public class AIPlayer extends Player {
     }
 
     public void buildInfantry(String name) {
-	if (this.getBase().getProductionQueue().isBuildable(name)
+	if (this.getBase().getProductionQueue().isBuildable(name + "icon.shp")
 		&& (!this.getBase().getProductionQueue().getCurrentInfantryProduction().isBuilding()
 			|| this.getBase().getProductionQueue().getCurrentInfantryProduction().isReady())) {
 

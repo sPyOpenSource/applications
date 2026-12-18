@@ -23,7 +23,7 @@ class Lance implements NetworkDevice {
     @Override
     public Memory transmit(Memory buf) {return null;}
     @Override
-    public Memory transmit1(Memory buf, int offset, int size) {return null;}
+    public Memory transmit(Memory buf, int offset, int size) {return null;}
     @Override
     public byte[] getMACAddress() { return null; }
     @Override

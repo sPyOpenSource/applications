@@ -6,6 +6,7 @@ import cr0s.javara.resources.ResourceManager;
 import cr0s.javara.resources.ShpTexture;
 import cr0s.javara.util.Pos;
 import cr0s.javara.util.SpriteSheet;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
 
@@ -17,6 +18,7 @@ public class Smoke extends Entity implements IEffect {
     private int maxFrames;
     private int ticks = TICKS_PER_FRAME;
     private int width, height;
+    private ImageView view;
     
     public Smoke(Pos pos, String texture) {
 	this(pos, 24, 24);
@@ -44,15 +46,24 @@ public class Smoke extends Entity implements IEffect {
 	    if (this.frameIndex >= this.maxFrames) {
 		this.frameIndex = 0;
 		this.setDead();
+	    } else if (this.view != null) {
+		// Advance the animation on the node already in the scene graph.
+		this.view.setViewport(new Rectangle2D(0, this.frameIndex * this.height, this.width, this.height));
 	    }
 	}
     }
 
     @Override
     public StackPane renderEntity() {
-	ImageView view = tex.getSubImage(0, frameIndex);//.draw(this.posX - this.width / 2, this.posY - this.height / 2);
+	if (this.tex == null) {
+	    return null;
+	}
+	this.view = tex.getSubImage(0, frameIndex);
+	// Centre the sprite on the effect position (it used to be drawn at 0,0).
+	this.view.setX(this.boundingBox.getX() - this.width / 2);
+	this.view.setY(this.boundingBox.getY() - this.height / 2);
         StackPane combined = new StackPane();
-        combined.getChildren().add(view);
+        combined.getChildren().add(this.view);
         return combined;
     }
 

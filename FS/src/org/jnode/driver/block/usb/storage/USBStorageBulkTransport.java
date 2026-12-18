@@ -9,17 +9,23 @@
  * (at your option) any later version.
  *
  * This library is distributed in the hope that it will be useful, but 
- * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
- * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public 
- * License for more details.
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * Lesser General Public License for more details.
  *
- * You should have received a copy of the GNU Lesser General Public License
- * along with this library; If not, write to the Free Software Foundation, Inc., 
- * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; If not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston,
+ * MA 02110-1301 USA.
  */
  
 package org.jnode.driver.block.usb.storage;
 
+import jx.zero.AtomicVariable;
+import jx.zero.CAS;
+import jx.zero.CPUManager;
+import jx.zero.Debug;
+import jx.zero.InitialNaming;
 import jx.zero.Memory;
 import org.jnode.driver.bus.scsi.CDB;
 import org.jnode.driver.bus.usb.SetupPacket;
@@ -41,6 +47,12 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
     private final USBStorageDeviceData storageDeviceData;
     /** */
     private int nextTag = 1;
+    /** Blocking transport lock; JCore ignores synchronized modifiers. */
+    private final CAS casLock;
+    private final AtomicVariable lockChanged;
+    private static final Object SIGNAL_A = new Object();
+    private static final Object SIGNAL_B = new Object();
+    private int lock;
     /** */
     private static final int MAX_BOT_TRANSFER = 65536; // 64KB
 
@@ -49,13 +61,41 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
      */
     public USBStorageBulkTransport(USBStorageDeviceData storageDeviceData) {
         this.storageDeviceData = storageDeviceData;
+        CPUManager cpuManager = (CPUManager) InitialNaming.getInitialNaming().lookup("CPUManager");
+        this.casLock = cpuManager.getCAS("org.jnode.driver.block.usb.storage.USBStorageBulkTransport", "lock");
+        this.lockChanged = cpuManager.getAtomicVariable();
+        this.lockChanged.set(SIGNAL_A);
+        this.lockChanged.activateListMode();
     }
 
     /*
      * (non-Javadoc)
      * @see org.jnode.driver.block.usb.storage.ITransport#transport(org.jnode.driver.bus.scsi.CDB, int)
      */
-    public void transport(CDB cdb, Memory data, int dataOffset, long timeout) throws USBException {
+    public void transport(CDB cdb, Memory data, int dataOffset, int timeout) throws USBException {
+        while (!casLock.casInt(this, 0, 1)) {
+            Object seen = lockChanged.get();
+            lockChanged.blockIfEqual(seen);
+        }
+        try {
+            execute(cdb, data, dataOffset, timeout);
+        } catch (SCSICommandFailedException ex) {
+            throw ex; // the device is fine, it has only refused the command
+        } catch (USBException ex) {
+            recover();
+            throw ex;
+        } finally {
+            unlock();
+        }
+    }
+
+    private void unlock() {
+        casLock.casInt(this, 1, 0);
+        Object seen = lockChanged.get();
+        lockChanged.atomicUpdateUnblock(seen == SIGNAL_A ? SIGNAL_B : SIGNAL_A, null);
+    }
+
+    private void execute(CDB cdb, Memory data, int dataOffset, int timeout) throws USBException {
         Memory cdbMem = cdb.toByteArray();
         int dataLen = cdb.getDataTransfertCount();
         if (dataLen > 0 && data == null) {
@@ -90,9 +130,22 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
                 : (USBDataPipe) storageDeviceData.getBulkOutEndPoint().getPipe();
             for (int offset = 0; offset < dataLen; offset += MAX_BOT_TRANSFER) {
                 int chunk = Math.min(MAX_BOT_TRANSFER, dataLen - offset);
-                USBPacket packet = new USBPacket(data.getSubRange(dataOffset + offset, chunk));
+                USBPacket packet = new USBPacket(data, dataOffset + offset, chunk);
                 USBRequest dataReq = dataPipe.createRequest(packet);
-                dataPipe.syncSubmit(dataReq, timeout);
+                try {
+                    dataPipe.syncSubmit(dataReq, timeout);
+                } catch (USBException ex) {
+                    if ((dataReq.getStatus() & USBREQ_ST_STALLED) == 0) {
+                        throw ex;
+                    }
+                    // The device refuses the data, the CSW tells the reason
+                    (dataIn ? storageDeviceData.getBulkInEndPoint() : storageDeviceData.getBulkOutEndPoint())
+                        .clearHalt();
+                    break;
+                }
+                if (dataReq.getActualLength() < chunk) {
+                    break; // all data that the device has
+                }
                 if (dataReq.getStatus() != USBREQ_ST_COMPLETED) {
                     throw new USBException("Data phase failed, status: 0x" + NumberUtils.hex(dataReq.getStatus(), 4));
                 }
@@ -103,7 +156,17 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
         CSW csw = new CSW();
         USBDataPipe inPipe = (USBDataPipe) storageDeviceData.getBulkInEndPoint().getPipe();
         USBRequest cswReq = inPipe.createRequest(csw);
-        inPipe.syncSubmit(cswReq, timeout);
+        try {
+            inPipe.syncSubmit(cswReq, timeout);
+        } catch (USBException ex) {
+            if ((cswReq.getStatus() & USBREQ_ST_STALLED) == 0) {
+                throw ex;
+            }
+            // The specification asks for a second try
+            storageDeviceData.getBulkInEndPoint().clearHalt();
+            cswReq = inPipe.createRequest(csw);
+            inPipe.syncSubmit(cswReq, timeout);
+        }
         if (cswReq.getStatus() != USBREQ_ST_COMPLETED) {
             throw new USBException("CSW submit failed, status: 0x" + NumberUtils.hex(cswReq.getStatus(), 4));
         }
@@ -122,7 +185,7 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
         }
         int residue = csw.getResidue();
         if (residue != 0) {
-            System.err.println("WARNING: CSW residue = " + residue + " on opcode 0x"
+            Debug.out.println("WARNING: CSW residue = " + residue + " on opcode 0x"
                 + NumberUtils.hex(cdb.getOpcode(), 2));
         }
     }
@@ -136,6 +199,19 @@ final class USBStorageBulkTransport implements ITransport, USBStorageConstants {
         int opcode = cdb.getOpcode();
         return opcode == 0x12 || opcode == 0x03 || opcode == 0x1A ||
                opcode == 0x25 || opcode == 0x28 || opcode == 0xA8;
+    }
+
+    /**
+     * Bring the device and the driver back in step after a failure, so the next command can work.
+     */
+    private void recover() {
+        try {
+            reset();
+            storageDeviceData.getBulkInEndPoint().clearHalt();
+            storageDeviceData.getBulkOutEndPoint().clearHalt();
+        } catch (USBException ex) {
+            Debug.out.println("USB storage: reset failed: " + ex.getMessage());
+        }
     }
 
     /**

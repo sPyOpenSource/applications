@@ -35,8 +35,15 @@ public class MultiComponentStart {
 	Vector start = new Vector();
 
         for (ComponentSpec component : componentSpec) {
-            String initLib = component.getString("InitLib");
-            String startClass = component.getString("StartClass");
+            String initLib = null;
+            String startClass = null;
+            try {
+                initLib = component.getString("InitLib");
+                startClass = component.getString("StartClass");
+            } catch(NameNotFoundException e) {
+                Debug.out.println("Component missing InitLib or StartClass, skipping.");
+                continue;
+            }
             // optional parameters
             String[] argv = new String[]{};
             String schedulerClass = null;
@@ -46,7 +53,7 @@ public class MultiComponentStart {
             StartInfo info = new StartInfo();
             info.name = startClass;
             info.args = new Object[]{argv};
-            //int componentID = componentManager.load(initLib);
+            int componentID = componentManager.load(initLib);
             try {
                 String[] cname = component.getStringArray("InheritThread");
                 for (String name : cname) {
@@ -72,7 +79,6 @@ public class MultiComponentStart {
             start.addElement(info);
         }
 
-        
 	for(int i = 0; i < start.size(); i++) {
 	    final StartInfo info = (StartInfo)start.elementAt(i);
 	    cpuManager.start(cpuManager.createCPUState(new ThreadEntry() {
