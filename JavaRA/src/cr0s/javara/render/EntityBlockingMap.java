@@ -296,20 +296,15 @@ public class EntityBlockingMap {
                 int x = (((int)eb.boundingBox.getX() + 12) / 24) + bx;
                 int y = (((int)eb.boundingBox.getY() + 12) / 24) + by;
                 int blockType = eb.getBlockingCells()[bx][by];
-                // occupySubCell() expects a pixel position (it calls getCellX()),
-                // so convert the cell index back to pixels. Passing the raw cell
-                // index made every building block cells near the map origin
-                // instead of its own footprint, so anything could be built on top.
-                Pos cellPixel = new Pos(x * 24, y * 24);
                 
                 switch (blockType) {
                 case TileSet.SURFACE_BUILDING:
-                    occupySubCell(cellPixel, SubCell.FULL_CELL, eb);
+                    occupySubCell(new Pos(x, y), SubCell.FULL_CELL, eb);
                     break;
 
                 case TileSet.SURFACE_BUILDING_CLEAR_ID:
                 //case TileSet.SURFACE_CLEAR_ID:
-                    occupySubCell(cellPixel, SubCell.FULL_CELL_PASSABLE, eb);
+                    occupySubCell(new Pos(x, y), SubCell.FULL_CELL_PASSABLE, eb);
                     break;
                 }
             }

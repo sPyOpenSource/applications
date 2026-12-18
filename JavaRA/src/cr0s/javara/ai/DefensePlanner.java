@@ -153,7 +153,7 @@ public class DefensePlanner {
                 if (dx == 0 && dy == 0) {
                     continue;
                 }
-                if (isTerrainPassable(new Pos((cell.getCellX() + dx) * 24, (cell.getCellY() + dy) * 24))) {
+                if (isTerrainPassable(new Pos(cell.getCellX() + dx, cell.getCellY() + dy))) {
                     count++;
                 }
             }

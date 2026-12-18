@@ -98,9 +98,36 @@ public class World extends AnimationTimer {
 	}
     }
 
+    private int dbgOverlapTicks = 0;
+    private void dbgReportOverlaps() {
+	java.util.HashMap<String, String> owners = new java.util.HashMap<>();
+	java.util.HashSet<String> reported = new java.util.HashSet<>();
+	int n = 0;
+	for (Player p : players) {
+	    for (Entity e : p.entities) {
+		if (e.isDead() || !(e instanceof cr0s.javara.entity.building.EntityBuilding eb)) continue;
+		n++;
+		int[][] bc = eb.getBlockingCells();
+		int bx0 = (int) eb.boundingBox.getX(), by0 = (int) eb.boundingBox.getY();
+		String me = eb.getClass().getSimpleName() + "@" + bx0 + "," + by0 + "(" + p.hashCode() % 1000 + ",w" + eb.getWidthInTiles() + "h" + eb.getHeightInTiles() + ",fp=" + eb.getFootprint() + ")";
+		for (int x = 0; x < eb.getWidthInTiles(); x++) for (int y = 0; y < eb.getHeightInTiles(); y++) {
+		    if (bc == null || x >= bc.length || y >= bc[x].length) continue;
+		    if (bc[x][y] == cr0s.javara.render.map.TileSet.SURFACE_CLEAR_ID) continue;
+		    String key = (((bx0 + 12) / 24) + x) + ":" + (((by0 + 12) / 24) + y);
+		    String other = owners.putIfAbsent(key, me);
+		    if (other != null && !other.equals(me) && reported.add(other + " | " + me)) {
+			LOG.info("DBG OVERLAP cell " + key + ": " + other + " | " + me);
+		    }
+		}
+	    }
+	}
+	LOG.info("DBG buildings=" + n);
+    }
+
     @Override
     public void handle(long delta) {
 	Profiler.getInstance().startForSection("World tick");
+	if (++dbgOverlapTicks % 200 == 0) dbgReportOverlaps();
 	
 	Profiler.getInstance().startForSection("World: shroud tick");
 	/*if (GUI.getInstance().getPlayer().getShroud() != null) {
@@ -640,15 +667,12 @@ public class World extends AnimationTimer {
 	
 	for (int i = minRange; i <= maxRange; i++) {
 	    for (Pos p : this.pointsInRange[i]) {
-		// pointsInRange holds offsets in cells, not pixels: getCellX() on
-		// them divided by 24 again and collapsed every offset to 0.
-		int cellPosX = centerPos.getCellX() + (int) p.getX();
-		int cellPosY = centerPos.getCellY() + (int) p.getY();
+		int cellPosX = centerPos.getCellX() + p.getCellX();
+		int cellPosY = centerPos.getCellY() + p.getCellY();
 
-		// Return pixel positions, like every other Pos in the game.
-		Pos cellPoint = new Pos(cellPosX * 24, cellPosY * 24);
+		Pos cellPoint = new Pos(cellPosX, cellPosY);
 
-		if (map.isInMap(cellPoint.getX(), cellPoint.getY()) && chooser.isCellChoosable(cellPoint)) {
+		if (map.isInMap(cellPosX * 24, cellPosY * 24) && chooser.isCellChoosable(cellPoint)) {
 		    res.add(cellPoint);
 		}
 	    }
@@ -662,14 +686,12 @@ public class World extends AnimationTimer {
 
 	for (int i = 0; i <= range; i++) {
 	    for (Pos p : this.pointsInRange[i]) {
-		// pointsInRange holds offsets in cells; adding them to a pixel
-		// position moved only one pixel per cell.
-		int cellPosX = centerPos.getCellX() + (int) p.getX();
-		int cellPosY = centerPos.getCellY() + (int) p.getY();
+		double cellPosX = centerPos.getX() + p.getX();
+		double cellPosY = centerPos.getY() + p.getY();
 
-		Pos cellPoint = new Pos(cellPosX * 24, cellPosY * 24);
+		Pos cellPoint = new Pos(cellPosX, cellPosY);
 
-		if (map.isInMap(cellPoint.getX(), cellPoint.getY()) && chooser.isCellChoosable(cellPoint)) {
+		if (map.isInMap(cellPosX, cellPosY) && chooser.isCellChoosable(cellPoint)) {
 		    res.add(cellPoint);
 		}
 	    }
