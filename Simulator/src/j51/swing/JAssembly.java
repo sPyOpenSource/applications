@@ -153,6 +153,11 @@ public class JAssembly extends J51Panel
                 g.gridwidth = 1;
                 g.gridheight = 1;
 		g.fill  = GridBagConstraints.BOTH;
+		// Without weights GridBagLayout falls back to the scroll pane's
+		// minimum size whenever its preferred size does not fit, which
+		// collapses the table to a few pixels.  Let it fill the panel.
+		g.weightx = 1;
+		g.weighty = 1;
                 g.insets = new Insets(1, 1, 1, 1);
 		g.anchor = GridBagConstraints.CENTER;
 
@@ -334,11 +339,43 @@ public class JAssembly extends J51Panel
 			if (row >= jt.getRowCount()){
 				row = jt.getRowCount() - 1;
 			}
-			Rectangle rect = jt.getCellRect(row, 0, true);
-			jt.scrollRectToVisible(rect);
 			jt.clearSelection();
 			jt.setRowSelectionInterval(row, row);
+			scrollToRow(row);
 		}
+	}
+
+	/* Rows kept visible above and below the current instruction. */
+	private static final int SCROLL_MARGIN_ROWS = 3;
+
+	/**
+	 * Keep the row of the current PC on screen with a few rows of context
+	 * around it.  When it is off screen it is placed a third of the way down,
+	 * so the instructions that follow are visible too.  Before the table is
+	 * laid out (no visible height yet) the scroll is retried after layout.
+	 */
+	private void scrollToRow(int row)
+	{
+		Rectangle visible = jt.getVisibleRect();
+		if (visible.height <= 0) {
+			if (jt.isShowing()) {
+				SwingUtilities.invokeLater(() -> {
+					if (jt.getVisibleRect().height > 0 && row < jt.getRowCount()) {
+						scrollToRow(row);
+					}
+				});
+			}
+			return;
+		}
+		Rectangle cell = jt.getCellRect(row, 0, true);
+		int rowHeight = Math.max(1, jt.getRowHeight());
+		int margin = Math.min(SCROLL_MARGIN_ROWS, visible.height / rowHeight / 3) * rowHeight;
+		if (cell.y - margin >= visible.y
+				&& cell.y + cell.height + margin <= visible.y + visible.height) {
+			return;                                 // already comfortably visible
+		}
+		int top = Math.max(0, cell.y - visible.height / 3);
+		jt.scrollRectToVisible(new Rectangle(visible.x, top, visible.width, visible.height));
 	}
 
         @Override

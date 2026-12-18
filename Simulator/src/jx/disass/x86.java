@@ -38,25 +38,43 @@ public class x86 implements iCPU {
     public x86(){
     }
     
+    /* Longest x86 instruction, so the decoder never reads past its buffer. */
+    private static final int MAX_INSN_BYTES = 15;
+
+    /* A decoder over the bytes at pc. */
+    private Disassembler decoderAt(int pc){
+        dis = new Disassembler(new byte[MAX_INSN_BYTES]);
+        for(int i = 0; i < MAX_INSN_BYTES; i++){
+            dis.code[i] = (byte)code(pc + i);
+        }
+        return dis;
+    }
+
+    /**
+     * The decoder does not implement every opcode: those raise an Error
+     * (Debug.throwError).  Such a byte is shown as "db XX" with length 1, so
+     * the GUI panels that call this from the event thread keep working.
+     */
     @Override
     public String getDecodeAt(int pc){
-        dis = new Disassembler(new byte[10]);
-        for(int i = 0; i < 10; i++){
-            //dis.instruction = dis.toHexInt(i) + " ";
-            //System.out.println(dis.disasmInstr());
-            dis.code[i] = (byte)code(pc + i);
+        String text;
+        try {
+            text = decoderAt(pc).disasmInstr();
+        } catch (Throwable t) {
+            text = String.format("db %02X", code(pc) & 0xFF);
         }
-        return "     " + Disassembler.toHexInt(code(pc)) + dis.disasmInstr();
+        return "     " + Disassembler.toHexInt(code(pc)) + text;
     }
-    
+
     @Override
     public int getLengthAt(int pc){
-        dis = new Disassembler(new byte[10]);
-        for(int i = 0; i < 10; i++){
-            dis.code[i] = (byte)code(pc + i);
+        try {
+            Disassembler d = decoderAt(pc);
+            d.disasmInstr();
+            return d.codePosition > 0 ? d.codePosition : 1;
+        } catch (Throwable t) {
+            return 1;
         }
-        dis.disasmInstr();
-        return dis.codePosition;
     }
 
     @Override

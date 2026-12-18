@@ -171,11 +171,39 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		assembly.setMinimumSize(new Dimension(0, 220));
 		assembly.setPreferredSize(new Dimension(0, 220));
 		tp.setMinimumSize(new Dimension(0, 140));
+		// setDividerLocation(double) does nothing before the pane has a size,
+		// and while no location is set the split follows the preferred sizes:
+		// once the CODE tab fills with memory rows it takes all the height and
+		// the assembler is squeezed to nothing.  Whenever the pane is resized
+		// and the assembler is below its minimum height, give it half the
+		// height (at least its minimum), keeping the CODE tab's minimum.
 		bottomSplit.addComponentListener(new java.awt.event.ComponentAdapter() {
+			/* Whether a divider location has been set explicitly; until then
+			 * the split follows the preferred sizes. */
+			private boolean placed;
+
 			@Override
-			public void componentShown(java.awt.event.ComponentEvent e) {
-				bottomSplit.removeComponentListener(this);
-				bottomSplit.setDividerLocation(0.58);
+			public void componentResized(java.awt.event.ComponentEvent e) {
+				// After the split pane has laid out its children, so the
+				// assembler's height is current.
+				SwingUtilities.invokeLater(this::fitAssembly);
+			}
+
+			private void fitAssembly() {
+				int h = bottomSplit.getHeight() - bottomSplit.getDividerSize();
+				if (h <= 0) {
+					return;
+				}
+				int codeMin = tp.getMinimumSize().height;
+				// At least half the height, and the assembler's minimum when
+				// the CODE tab's minimum still fits beside it.
+				int assemblyMin = Math.min(assembly.getMinimumSize().height, h - codeMin);
+				int assemblyHeight = Math.max(assemblyMin, h / 2);
+				if (placed && assembly.getHeight() >= assemblyMin) {
+					return;
+				}
+				bottomSplit.setDividerLocation(h - assemblyHeight);
+				placed = true;
 			}
 		});
 
@@ -809,6 +837,10 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		}
 		if (cpu instanceof jCPU.x86.CPU && code.isShowing()) {
 			code.update(false);
+		}
+		// Follow the PC in the assembler while the program runs.
+		if (cpu instanceof jCPU.x86.CPU && assembly.isShowing()) {
+			assembly.update(false);
 		}
 		updateStatusBar();
 	}
