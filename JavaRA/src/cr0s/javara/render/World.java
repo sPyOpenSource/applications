@@ -109,15 +109,13 @@ public class World extends AnimationTimer {
 		n++;
 		int[][] bc = eb.getBlockingCells();
 		int bx0 = (int) eb.boundingBox.getX(), by0 = (int) eb.boundingBox.getY();
-		String me = eb.getClass().getSimpleName() + "@" + bx0 + "," + by0 + "(" + p.hashCode() % 1000 + ",w" + eb.getWidthInTiles() + "h" + eb.getHeightInTiles() + ",fp=" + eb.getFootprint() + ")";
+		String me = eb.getClass().getSimpleName() + "@" + bx0 + "," + by0;
 		for (int x = 0; x < eb.getWidthInTiles(); x++) for (int y = 0; y < eb.getHeightInTiles(); y++) {
 		    if (bc == null || x >= bc.length || y >= bc[x].length) continue;
-		    if (bc[x][y] == cr0s.javara.render.map.TileSet.SURFACE_CLEAR_ID) continue;
+		    if (bc[x][y] != cr0s.javara.render.map.TileSet.SURFACE_BUILDING) continue;
 		    String key = (((bx0 + 12) / 24) + x) + ":" + (((by0 + 12) / 24) + y);
 		    String other = owners.putIfAbsent(key, me);
-		    if (other != null && !other.equals(me) && reported.add(other + " | " + me)) {
-			LOG.info("DBG OVERLAP cell " + key + ": " + other + " | " + me);
-		    }
+		    if (other != null && !other.equals(me) && reported.add(other + " | " + me)) LOG.info("DBG OVERLAP cell " + key + ": " + other + " | " + me);
 		}
 	    }
 	}

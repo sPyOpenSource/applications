@@ -31,13 +31,16 @@ public class TownHall extends EntityBuilding {
         return true;
     }
 
+    // The town hall is 120x120 px with a 5x5 footprint. These used to return
+    // 2, so only its top-left 2x2 cells were checked and blocked, and other
+    // buildings could be placed on the rest of it.
     @Override
     public int getHeightInTiles() {
-        return 2;
+        return this.tileHeight;
     }
 
     @Override
     public int getWidthInTiles() {
-        return 2;
+        return this.tileWidth;
     }
 }

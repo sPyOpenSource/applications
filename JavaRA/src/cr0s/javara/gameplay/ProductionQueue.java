@@ -222,9 +222,11 @@ public class ProductionQueue {
 	EntityActor a = this.buildables.get(name + "icon.shp");
 	
 	if (a != null) {
+	    // Only a template for footprint checks and production. Do not add it
+	    // to player.entities: every call used to leave an invisible building
+	    // at (0,0) that was ticked and blocked cells for the rest of the game.
 	    EntityActor b = a.newInstance();
             b.owner = player;
-            player.entities.add(b);
             return b;
 	}
 	
