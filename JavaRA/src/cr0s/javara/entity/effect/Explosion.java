@@ -14,7 +14,9 @@ public class Explosion extends Entity implements IEffect {
 
     private SpriteSheet tex;
     private int frameIndex = 0;
-    private final int TICKS_PER_FRAME = 1;
+    // The game runs at ~60 ticks a second; 3 ticks a frame keeps a hit or a
+    // blast on screen long enough to be seen (about 0.5-1 s per sheet).
+    public static final int TICKS_PER_FRAME = 3;
     private int maxFrames;
     
     private int ticks = TICKS_PER_FRAME;

@@ -15,8 +15,8 @@ public class SmokeOnUnit extends Entity implements IEffect {
 
     private SpriteSheet tex;
     private EntityActor parentUnit;
-    private static final int DEFAULT_LIFETIME_TICKS = 250;
-    private final int TICKS_PER_FRAME = 1;
+    // Burns for as long as the unit stays badly damaged (below half HP).
+    public static final int TICKS_PER_FRAME = 2;
     // smoke_m.shp: frames 49..90 are the looping "burning" part of the puff.
     private static final int LOOP_START = 49;
     private static final int LOOP_LENGTH = 42;
@@ -25,14 +25,21 @@ public class SmokeOnUnit extends Entity implements IEffect {
     private int maxFrames;
     private int ticks = TICKS_PER_FRAME;
     private int width, height;
-    private int lifeTicks = DEFAULT_LIFETIME_TICKS;
+    private double offsetX, offsetY;
     private int startFrame;
     private ImageView view;
     
     public SmokeOnUnit(EntityActor parentUnit, String texture) {
+	this(parentUnit, texture, 0, 0);
+    }
+
+    /** Smoke or fire pinned to the parent at an offset from its position. */
+    public SmokeOnUnit(EntityActor parentUnit, String texture, double offsetX, double offsetY) {
 	this(parentUnit.getPosition(), 24, 24);
 	
 	this.parentUnit = parentUnit;
+	this.offsetX = offsetX;
+	this.offsetY = offsetY;
 	
 	ShpTexture t = ResourceManager.getInstance().getConquerTexture(texture);
 	this.width = t.width;
@@ -58,7 +65,7 @@ public class SmokeOnUnit extends Entity implements IEffect {
 
     @Override
     public void updateEntity(long delta) {
-	if (this.parentUnit.isDead() || --this.lifeTicks <= 0) {
+	if (this.parentUnit.isDead() || this.parentUnit.getHp() >= this.parentUnit.getMaxHp() / 2) {
 	    this.setDead();
 	    return;
 	}
@@ -87,12 +94,16 @@ public class SmokeOnUnit extends Entity implements IEffect {
 
     private void placeOnParent() {
 	Pos p = this.parentUnit.getPosition();
-	this.view.setX(p.getX() - this.width / 2);
-	this.view.setY(p.getY() - this.height / 2);
+	this.view.setX(p.getX() + this.offsetX - this.width / 2);
+	this.view.setY(p.getY() + this.offsetY - this.height / 2);
     }
 
     @Override
     public boolean shouldRenderedInPass(int passNum) {
+	// Fire on a building is drawn over it, like explosions.
+	if (this.parentUnit instanceof cr0s.javara.entity.building.EntityBuilding) {
+	    return passNum == 1;
+	}
 	return this.parentUnit.shouldRenderedInPass(passNum);
     }
 

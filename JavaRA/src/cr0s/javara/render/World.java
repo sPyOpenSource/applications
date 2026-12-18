@@ -459,6 +459,11 @@ public class World extends AnimationTimer {
      * finishes, so it cannot leak for the rest of the session.
      * @param e
      */
+    /** Visual effects still playing (read-only view, for tests). */
+    public java.util.List<Entity> getEffects() {
+        return java.util.Collections.unmodifiableList(this.effects);
+    }
+
     public void registerEffect(Entity e) {
         spawnEntityInWorld(e);
         this.effects.add(e);

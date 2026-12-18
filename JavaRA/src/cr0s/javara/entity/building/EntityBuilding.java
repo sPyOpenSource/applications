@@ -6,6 +6,7 @@ import cr0s.javara.combat.Warhead;
 import cr0s.javara.entity.Entity;
 import cr0s.javara.entity.actor.EntityActor;
 import cr0s.javara.entity.effect.ScreenShaker;
+import cr0s.javara.entity.effect.SmokeOnUnit;
 
 import cr0s.javara.order.InputAttributes;
 import cr0s.javara.order.Order;
@@ -341,7 +342,13 @@ public abstract class EntityBuilding extends EntityActor {
 		    }
 
 		    if (World.getRandomInt(0, 10) >= 8) { 
-			owner.world.spawnExplosionAt(new Pos(this.boundingBox.getX() + bX * 24 + 12, this.boundingBox.getY() + bY * 24 + 12), "fire1.shp");
+			// Keep the fire burning until the building is repaired or destroyed.
+			Pos c = this.getPosition();
+			SmokeOnUnit fire = new SmokeOnUnit(this, "fire1.shp",
+				this.boundingBox.getX() + bX * 24 + 12 - c.getX(),
+				this.boundingBox.getY() + bY * 24 + 12 - c.getY());
+			fire.isVisible = true;
+			owner.world.registerEffect(fire);
 		    }
 		}
 	    }	    
