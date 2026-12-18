@@ -39,12 +39,23 @@ public class X86Amd64 implements X86Core.iExecutor
 
     private static final int ADD = 0, OR = 1, ADC = 2, SBB = 3, AND = 4, XOR = 6, CMP = 7;
 
+    /* The legacy prefix bytes: 66, 67, F2, F3, F0 and the segment overrides. */
+    private static final boolean[] PREFIX = new boolean[256];
+    static {
+        for (int b : new int[] { 0x66, 0x67, 0xF2, 0xF3, 0xF0, 0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65 }) {
+            PREFIX[b] = true;
+        }
+    }
+
     /* Longest possible x86 instruction. */
     private static final int MAX_INSN_BYTES = 15;
 
     /* ---------------- state of the instruction being executed ---------------- */
 
     private X86Core core;
+    /* The core's register file (RAX at REG_RAX) and memory, cached for the hot path. */
+    private long[] regs;
+    private byte[] mem;
 
     /* 64-bit code, 32-bit code, or 16-bit code (the CS L/D bits). */
     private boolean code64;
@@ -83,20 +94,25 @@ public class X86Amd64 implements X86Core.iExecutor
     /* Addresses of the most recently executed instructions, as a ring buffer.
      * Reported when execution stops on an unknown instruction, to show how
      * the program got there. */
-    private static final int HISTORY_SIZE = 16;
+    private static final int HISTORY_SIZE = 16;          // a power of two
     private final long[] history = new long[HISTORY_SIZE];
     private long historyCount = 0;
 
     @Override
     public int step(X86Core core) throws Exception {
-        this.core = core;
+        // Reference stores pay a GC write barrier, so only store on a change.
+        if (this.core != core) {
+            this.core = core;
+            regs = core.registerFile();
+            mem = core.getMemory();
+        }
         code64 = core.isLongMode() && core.isCodeLong();
         code16 = !code64 && !core.isCodeSize32();
         codeBase = code64 ? 0 : core.getSegBase(SEG_CS);
         long rip = core.getPC64();
         core.addTimestampCounter(1);
         if (core.firmwareTrap(rip)) {
-            history[(int) (historyCount++ % HISTORY_SIZE)] = rip;
+            history[(int) (historyCount++ & (HISTORY_SIZE - 1))] = rip;
             return 1;
         }
         insnStart = rip;
@@ -124,6 +140,9 @@ public class X86Amd64 implements X86Core.iExecutor
         int opcode;
         for (;;) {
             opcode = fetch8();
+            if (!PREFIX[opcode]) {
+                break;
+            }
             if (opcode == 0x66) {
                 opSize16 = true;
             } else if (opcode == 0x67) {
@@ -173,7 +192,7 @@ public class X86Amd64 implements X86Core.iExecutor
             executeOneByte(opcode);
         }
         core.setPC64(currentPc());
-        history[(int) (historyCount++ % HISTORY_SIZE)] = insnStart;
+        history[(int) (historyCount++ & (HISTORY_SIZE - 1))] = insnStart;
         if (deliverDebug && dataBreakpoint >= 0) {
             // A data breakpoint is a trap: the instruction has run.
             deliverDebugException(dataBreakpoint, ip);
@@ -268,19 +287,35 @@ public class X86Amd64 implements X86Core.iExecutor
         ip = code16 ? (ip + count) & 0xFFFF : ip + count;
     }
 
+    /* Outside 16-bit code IP does not wrap, so fetches skip the masking.
+     * A byte outside memory reads as 0, as in X86Core.readMem8. */
     private int fetch8() {
+        if (!code16) {
+            long a = codeBase + ip++;
+            return a >= 0 && a < mem.length ? mem[(int) a] & 0xFF : 0;
+        }
         int v = core.readMem8(instructionAddress(ip));
         skipInstructionBytes(1);
         return v;
     }
 
     private int fetch16() {
+        if (!code16) {
+            int v = core.readMem16(codeBase + ip);
+            ip += 2;
+            return v;
+        }
         int v = core.readMem16(instructionAddress(ip));
         skipInstructionBytes(2);
         return v;
     }
 
     private int fetch32() {
+        if (!code16) {
+            int v = core.readMem32(codeBase + ip);
+            ip += 4;
+            return v;
+        }
         int v = core.readMem32(instructionAddress(ip));
         skipInstructionBytes(4);
         return v;
@@ -309,7 +344,7 @@ public class X86Amd64 implements X86Core.iExecutor
     /* ---------------- registers and memory ---------------- */
 
     private static long mask(int size) {
-        return size == 8 ? -1L : (1L << (size * 8)) - 1;
+        return -1L >>> (64 - size * 8);             // size is 1, 2, 4 or 8
     }
 
     private static long signBit(int size) {
@@ -323,11 +358,11 @@ public class X86Amd64 implements X86Core.iExecutor
     }
 
     private long reg64(int r) {
-        return core.getReg64(REG_RAX + r);
+        return regs[REG_RAX + r];
     }
 
     private void setReg64(int r, long v) {
-        core.setReg64(REG_RAX + r, v);
+        regs[REG_RAX + r] = v;
     }
 
     /* Without a REX prefix, byte registers 4..7 are AH, CH, DH and BH. */
@@ -572,11 +607,19 @@ public class X86Amd64 implements X86Core.iExecutor
 
     /* SF, ZF and PF for a result. */
     private static long szp(long res, int size) {
-        long f = 0;
-        if ((res & mask(size)) == 0) f |= ZF;
-        if ((res & signBit(size)) != 0) f |= SF;
-        if ((Integer.bitCount((int) (res & 0xFF)) & 1) == 0) f |= PF;
-        return f;
+        // Branch-free: the result bits are data-dependent and mispredict.
+        long v = res & mask(size);
+        long zf = (((v - 1) & ~v) >>> 63) << FLAG_ZF;    // top bit set only for v == 0
+        long sf = ((v >>> (size * 8 - 1)) & 1) << FLAG_SF;
+        return zf | sf | PARITY[(int) (res & 0xFF)];
+    }
+
+    /* PF for each low result byte: set when it has an even number of 1 bits. */
+    private static final long[] PARITY = new long[256];
+    static {
+        for (int i = 0; i < 256; i++) {
+            PARITY[i] = (Integer.bitCount(i) & 1) == 0 ? PF : 0;
+        }
     }
 
     private long add(long a, long b, long carryIn, int size, long changed) {
