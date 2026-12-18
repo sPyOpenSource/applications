@@ -560,11 +560,15 @@ public class Base {
             EntityActor a = entityAircraft.newInstance();
             a.owner = owner;
             ewf.deployEntity(a);
-            owner.entities.add(a);
+            // EntityAirField.deployEntity already adds it; adding it twice
+            // made every aircraft update (move, fire) twice per tick.
+            if (!owner.entities.contains(a)) {
+                owner.entities.add(a);
+            }
             
             // Assign the drone to its home air field and count it
             if (a instanceof EntityDrone ed) {
-                ed.setHomeBase(ewf);
+                ed.launchFrom(ewf);
                 ewf.droneDeployed();
             }
         }    

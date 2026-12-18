@@ -2,7 +2,6 @@ package cr0s.javara.entity.aircraft;
 
 import cr0s.javara.combat.Armament;
 import cr0s.javara.combat.attack.AttackBase;
-import cr0s.javara.combat.attack.AttackFrontal;
 import cr0s.javara.combat.attack.AutoTarget;
 import cr0s.javara.combat.attack.ICanAttack;
 import cr0s.javara.combat.weapon.WeaponM1Carabine;
@@ -28,7 +27,15 @@ import javafx.scene.layout.StackPane;
  * @author Cr0s
  */
 public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack {
-    private final AttackFrontal attack;
+    private final AttackAircraft attack;
+    /** Ticks spent idle in the air; after a while the drone lands at home. */
+    private int idleTicks;
+    private static final int IDLE_TICKS_BEFORE_LANDING = 120;
+
+    @Override
+    protected boolean loitersWhenIdle() {
+	return true;
+    }
     private final AutoTarget autoTarget;
     
     // The air field this drone was deployed from (one drone per airport)
@@ -56,7 +63,7 @@ public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack
 	this.homeBase = null;
 
 	// Attack setup - drone engages ground targets with a forward-mounted cannon
-	this.attack = new AttackFrontal(this);
+	this.attack = new AttackAircraft(this, 30);
 	Armament arma = new Armament(this, new WeaponM1Carabine());
 	arma.addBarrel(new Pos(0, 0), 0);
 	this.attack.addArmament(arma);
@@ -66,9 +73,44 @@ public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack
 	this.ordersList.addAll(this.attack.getOrders());
     }
 
+    /** Start parked on the home runway and take off. */
+    public void launchFrom(EntityAirField af) {
+	this.setHomeBase(af);
+	this.parkAtRunwayStart(af);
+	this.queueActivity(new Takeoff(this, af));
+    }
+
+    public EntityAirField getHomeBase() {
+	return this.homeBase;
+    }
+
+    /** The art points north, so rotate it a quarter turn past the heading. */
+    @Override
+    protected void updateSprite() {
+	super.updateSprite();
+	if (getImageView() != null) {
+	    getImageView().setRotate(Math.toDegrees(getHeading()) + 90);
+	}
+    }
+
+    @Override
+    public double getTurnRateDegrees() {
+	return 8.0;
+    }
+
     @Override
     public void updateEntity(long delta) {
 	super.updateEntity(delta);
+
+	// Nothing to do in the air for a while: go home and land.
+	if (this.isIdle() && this.airborne && this.homeBase != null && !this.homeBase.isDead()) {
+	    if (++this.idleTicks > IDLE_TICKS_BEFORE_LANDING) {
+		this.idleTicks = 0;
+		this.queueActivity(new Land(this, this.homeBase));
+	    }
+	} else {
+	    this.idleTicks = 0;
+	}
 
 	if (this.attack != null) {
 	    this.attack.update(delta);
@@ -98,7 +140,7 @@ public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack
 
     @Override
     public float getMoveSpeed() {
-	return 22;
+	return 1.5f; // 5 ticks per cell
     }
 
     @Override
@@ -130,7 +172,7 @@ public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack
 		getImages().add(getImageView().getImage());
 	    }
 	}
-        getImageView().setRotate(-90);
+        updateSprite();
 	StackPane combined = new StackPane();
 	combined.getChildren().add(getImageView());
 	return combined;

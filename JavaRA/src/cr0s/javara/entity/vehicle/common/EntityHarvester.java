@@ -70,7 +70,11 @@ public class EntityHarvester extends EntityVehicle implements ISelectable, IShro
     private int harvestingFrame;
 
     private final static int HARVESTING_FRAMES = 8;
-    private final static int HARVESTING_FRAMES_DELAY_TICKS = 1;
+    private final static int HARVESTING_FRAMES_DELAY_TICKS = 3;
+    // harv.shp: 0-31 driving (one per facing), 32-95 harvesting (8 directions
+    // x 8 frames of the scoop), 96-110 unloading at the refinery.
+    private final static int HARVESTING_FIRST_FRAME = 32;
+    private final static int DROPPING_FIRST_FRAME = HARVESTING_FIRST_FRAME + 8 * 8;
     private int harvestingTicks = HARVESTING_FRAMES_DELAY_TICKS;
 
     public final static int DROPPING_FRAMES = 15;
@@ -104,37 +108,63 @@ public class EntityHarvester extends EntityVehicle implements ISelectable, IShro
     @Override
     public void updateEntity(long delta) {
 	super.updateEntity(delta);
-        getImageView().setViewport(texture.getSubImage(0, currentFacing).getViewport());
 
-	//boundingBox.setBounds(posX + 6, posY - 6, (TEXTURE_WIDTH / 2), (TEXTURE_HEIGHT / 2));
-	if ((this.currentActivity instanceof Wait && (this.currentActivity.nextActivity instanceof HarvestResource)) 
-		|| (this.currentActivity instanceof HarvestResource)) {
+	if (this.isHarvestingNow()) {
 	    if (--this.harvestingTicks <= 0) {
 		this.harvestingTicks = EntityHarvester.HARVESTING_FRAMES_DELAY_TICKS;
 		this.harvestingFrame = (this.harvestingFrame + 1) % EntityHarvester.HARVESTING_FRAMES;
 	    }
-	} else if (this.currentActivity instanceof DropResources) {
+	} else if (this.isUnloadingNow() && this.currentActivity instanceof DropResources) {
+	    // Tip the bin up, then keep shaking the last few frames while ore pours out.
 	    if (--this.droppingTicks <= 0) {
 		this.droppingTicks = EntityHarvester.DROPPING_FRAMES_DELAY_TICKS;
-
 		this.droppingFrame++;
-
-		// Repeat dropping sequence
-		if (this.droppingFrame == EntityHarvester.DROPPING_FRAMES) {
+		if (this.droppingFrame >= EntityHarvester.DROPPING_FRAMES) {
 		    this.droppingFrame = EntityHarvester.DROPPING_FRAMES - 5;
 		}
 	    }
-	} else if (this.currentActivity instanceof FinishDrop) {
+	} else if (this.isUnloadingNow() && this.currentActivity instanceof FinishDrop) {
+	    // Lower the bin again: play the sequence backwards.
 	    if (--this.droppingTicks <= 0) {
 		this.droppingTicks = EntityHarvester.DROPPING_FRAMES_DELAY_TICKS;
-
-		this.droppingFrame++;
-
-		if (this.droppingFrame >= EntityHarvester.DROPPING_FRAMES) {
-		    this.droppingFrame = EntityHarvester.DROPPING_FRAMES - 1;
-		}
+		this.droppingFrame = Math.max(0, this.droppingFrame - 1);
 	    }
+	} else {
+	    this.harvestingFrame = 0;
+	    this.droppingFrame = 0;
+	    this.droppingTicks = EntityHarvester.DROPPING_FRAMES_DELAY_TICKS;
 	}
+
+	// This used to reset the sprite to a driving frame every tick, so the
+	// harvesting and unloading frames were never seen.
+	if (getImageView() != null) {
+	    getImageView().setViewport(texture.getSubImage(0, this.currentFrameIndex()).getViewport());
+	}
+    }
+
+    /** Scooping ore: between loads (Wait) or taking one (HarvestResource). */
+    private boolean isHarvestingNow() {
+	return (this.currentActivity instanceof Wait && this.currentActivity.nextActivity instanceof HarvestResource)
+		|| this.currentActivity instanceof HarvestResource;
+    }
+
+    /** Parked at the refinery facing its dock, tipping ore out. */
+    private boolean isUnloadingNow() {
+	return this.currentFacing == EntityProc.HARV_FACING
+		&& (this.currentActivity instanceof DropResources || this.currentActivity instanceof FinishDrop);
+    }
+
+    /** Frame of harv.shp to show for what the harvester is doing now. */
+    public int currentFrameIndex() {
+	if (this.isHarvestingNow()) {
+	    // 8 harvesting directions; facing 31 rounds up to 8, which is north again.
+	    int dir = RotationUtil.quantizeFacings(this.currentFacing, EntityHarvester.MAX_FACINGS) % EntityHarvester.MAX_FACINGS;
+	    return HARVESTING_FIRST_FRAME + HARVESTING_FRAMES * dir + this.harvestingFrame;
+	}
+	if (this.isUnloadingNow()) {
+	    return DROPPING_FIRST_FRAME + Math.max(0, Math.min(DROPPING_FRAMES - 1, this.droppingFrame));
+	}
+	return this.currentFacing % this.MAX_ROTATION;
     }
 
     @Override
@@ -153,16 +183,7 @@ public class EntityHarvester extends EntityVehicle implements ISelectable, IShro
 
 	//texture.startUse();
 
-	if ((this.currentActivity instanceof Wait) || (this.currentActivity instanceof HarvestResource)) {
-	    view = texture.getSubImage(0, 32 + (HARVESTING_FRAMES * RotationUtil.quantizeFacings(this.currentFacing, this.MAX_FACINGS) + harvestingFrame));//.drawEmbedded(tx, ty, TEXTURE_WIDTH, TEXTURE_HEIGHT); 	    
-	} else if ((this.currentFacing == EntityProc.HARV_FACING) 
-		&& ((this.currentActivity instanceof DropResources) || (this.currentActivity instanceof FinishDrop))) {
-	    boolean isFinishing = (this.currentActivity instanceof FinishDrop);
-
-	    view = texture.getSubImage(0, 32 + (HARVESTING_FRAMES * 8) + ((isFinishing) ? DROPPING_FRAMES - this.droppingFrame :this.droppingFrame));//.drawEmbedded(tx, ty, TEXTURE_WIDTH, TEXTURE_HEIGHT);
-	} else {
-	    view = texture.getSubImage(0, this.currentFacing);//.drawEmbedded(tx, ty, TEXTURE_WIDTH, TEXTURE_HEIGHT);
-	}
+	view = texture.getSubImage(0, this.currentFrameIndex());
 
 	//texture.endUse();
 

@@ -3,62 +3,79 @@ package cr0s.javara.render.map;
 import cr0s.javara.entity.MobileEntity;
 import cr0s.javara.render.World;
 import cr0s.javara.util.Pos;
-import java.util.ArrayList;
-import java.util.HashMap;
-
-import java.util.Map;
-import java.util.Objects;
+import java.util.Arrays;
 import java.util.PriorityQueue;
 import javafx.scene.shape.Path;
 import javafx.scene.shape.MoveTo;
 
 /**
- * A proper A* Pathfinding implementation using Manhattan distance heuristic.
- * Replaces the inefficient Ant Colony Optimization simulation.
- * 
+ * A* pathfinding on the cell grid with a Manhattan heuristic and
+ * 4-connectivity.
+ *
+ * Search state lives in flat arrays indexed by cell, reused between searches
+ * (a generation stamp marks which entries belong to the current search), and
+ * the open set is a heap of packed (fCost, cell) longs with stale entries
+ * skipped when polled. The earlier version used a HashMap of node objects and
+ * PriorityQueue.contains(), a linear scan per neighbour, so a search for an
+ * unreachable goal, which floods the whole map, took quadratic time.
+ *
  * @author opencode
  */
 public class AStarPathFinder {
-    
+
+    private static final int[] DX = { 0, 0, 1, -1 };
+    private static final int[] DY = { 1, -1, 0, 0 };
+
     private final World world;
     private final int maxSearchDistance;
+
+    private int width, height;
+    private int[] gCost;
+    private int[] parent;
+    private int[] stamp;
+    private int generation;
+    /** 1 where terrain (water, river, rock) blocks ground units; built once per map. */
+    private byte[] terrainBlocked;
+    private TileMap terrainFor;
+    private final PriorityQueue<Long> open = new PriorityQueue<>();
 
     public AStarPathFinder(World world, int MAX_SEARCH_DISTANCE) {
         this.world = world;
         this.maxSearchDistance = MAX_SEARCH_DISTANCE;
     }
 
-    private static class Node implements Comparable<Node> {
-        final int x, y;
-        int gCost = Integer.MAX_VALUE;
-        int hCost;
-        Node parent;
-
-        Node(int x, int y) {
-            this.x = x;
-            this.y = y;
+    private void ensureBuffers(int w, int h) {
+        if (this.gCost == null || this.width != w || this.height != h) {
+            this.width = w;
+            this.height = h;
+            this.gCost = new int[w * h];
+            this.parent = new int[w * h];
+            this.stamp = new int[w * h];
+            this.generation = 0;
+            this.terrainBlocked = null;
         }
-
-        int getFCost() {
-            return gCost + hCost;
+        if (++this.generation == Integer.MAX_VALUE) {
+            Arrays.fill(this.stamp, 0);
+            this.generation = 1;
         }
+    }
 
-        @Override
-        public int compareTo(Node other) {
-            return Integer.compare(this.getFCost(), other.getFCost());
+    private void ensureTerrain() {
+        TileMap map = this.world.getMap();
+        if (this.terrainBlocked != null && this.terrainFor == map) {
+            return;
         }
-
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) return true;
-            if (!(o instanceof Node)) return false;
-            Node node = (Node) o;
-            return x == node.x && y == node.y;
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(x, y);
+        this.terrainFor = map;
+        this.terrainBlocked = new byte[this.width * this.height];
+        for (int x = 0; x < this.width; x++) {
+            for (int y = 0; y < this.height; y++) {
+                int surfaceId = map.getSurfaceIdAt(new Pos(x, y));
+                if (surfaceId == TileSet.SURFACE_WATER_ID
+                        || surfaceId == TileSet.SURFACE_RIVER_ID
+                        || surfaceId == TileSet.SURFACE_ROCK_ID) {
+                    this.terrainBlocked[x * this.height + y] = 1;
+                }
+            }
         }
     }
 
@@ -72,81 +89,111 @@ public class AStarPathFinder {
             return new Path();
         }
 
-        PriorityQueue<Node> openSet = new PriorityQueue<>();
-        Map<Integer, Node> allNodes = new HashMap<>();
-
-        Node startNode = new Node(startX, startY);
-        startNode.gCost = 0;
-        startNode.hCost = Math.abs(startX - goalX) + Math.abs(startY - goalY);
-        
-        openSet.add(startNode);
-        allNodes.put(startX * 10000 + startY, startNode);
-
-        int[][] blockingMap = world.blockingEntityMap.blockingMap;
+        int[][] blockingMap = this.world.blockingEntityMap.blockingMap;
         int mapW = blockingMap.length;
         int mapH = (mapW > 0) ? blockingMap[0].length : 0;
+        if (startX < 0 || startX >= mapW || startY < 0 || startY >= mapH) {
+            return null;
+        }
 
-        while (!openSet.isEmpty()) {
-            Node current = openSet.poll();
+        ensureBuffers(mapW, mapH);
+        ensureTerrain();
 
-            if (current.x == goalX && current.y == goalY) {
-                return reconstructPath(current);
+        final int gen = this.generation;
+        final long maxVisited = Math.min((long) this.maxSearchDistance * this.maxSearchDistance, (long) mapW * mapH);
+        int visited = 0;
+
+        int start = startX * mapH + startY;
+        int goal = (goalX >= 0 && goalX < mapW && goalY >= 0 && goalY < mapH) ? goalX * mapH + goalY : -1;
+
+        this.open.clear();
+        this.stamp[start] = gen;
+        this.gCost[start] = 0;
+        this.parent[start] = -1;
+        this.open.add(pack(manhattan(startX, startY, goalX, goalY), start));
+        visited++;
+
+        while (!this.open.isEmpty()) {
+            long top = this.open.poll();
+            int cur = (int) top;
+            int cx = cur / mapH;
+            int cy = cur % mapH;
+            int g = this.gCost[cur];
+            if ((int) (top >>> 32) != g + manhattan(cx, cy, goalX, goalY)) {
+                continue; // stale entry: this cell was reached more cheaply later
             }
 
-            // Neighbors (4-connectivity)
-            int[][] dirs = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}};
-            for (int[] dir : dirs) {
-                int nx = current.x + dir[0];
-                int ny = current.y + dir[1];
+            if (cur == goal) {
+                // A blocked goal (a building being attacked) is never entered:
+                // the path ends next to it.
+                boolean goalBlocked = blockingMap[cx][cy] == -1 || this.terrainBlocked[cur] != 0;
+                int end = (goalBlocked && this.parent[cur] != -1) ? this.parent[cur] : cur;
+                return reconstructPath(end, mapH);
+            }
 
-                if (nx < 0 || nx >= mapW || ny < 0 || ny >= mapH) continue;
-                
-                // Obstacle check: in this engine, -1 typically means occupied/blocked
-                if (blockingMap[nx][ny] == -1) continue;
-
-                // Terrain check: ground units cannot walk through water, river or rocks
-                int surfaceId = world.getMap().getSurfaceIdAt(new Pos(nx, ny));
-                if (surfaceId == TileSet.SURFACE_WATER_ID
-                    || surfaceId == TileSet.SURFACE_RIVER_ID
-                    || surfaceId == TileSet.SURFACE_ROCK_ID) {
+            for (int d = 0; d < 4; d++) {
+                int nx = cx + DX[d];
+                int ny = cy + DY[d];
+                if (nx < 0 || nx >= mapW || ny < 0 || ny >= mapH) {
                     continue;
                 }
-
-                int newGCost = current.gCost + 1;
-                int nodeKey = nx * 10000 + ny;
-                Node neighbor = allNodes.getOrDefault(nodeKey, new Node(nx, ny));
-
-                if (newGCost < neighbor.gCost) {
-                    neighbor.parent = current;
-                    neighbor.gCost = newGCost;
-                    neighbor.hCost = Math.abs(nx - goalX) + Math.abs(ny - goalY);
-                    
-                    if (!openSet.contains(neighbor)) {
-                        openSet.add(neighbor);
+                int n = nx * mapH + ny;
+                // The goal may be a building's own cell (attacking it); let
+                // the search finish there, or it floods the whole map every
+                // time and never finds a path. Move stops short of the
+                // blocked cell on its own.
+                if (n != goal) {
+                    // -1 marks a cell occupied by a building.
+                    if (blockingMap[nx][ny] == -1) {
+                        continue;
                     }
-                    allNodes.put(nodeKey, neighbor);
+                    if (this.terrainBlocked[n] != 0) {
+                        continue;
+                    }
                 }
+
+                int ng = g + 1;
+                if (this.stamp[n] != gen) {
+                    this.stamp[n] = gen;
+                    visited++;
+                } else if (ng >= this.gCost[n]) {
+                    continue;
+                }
+                this.gCost[n] = ng;
+                this.parent[n] = cur;
+                this.open.add(pack(ng + manhattan(nx, ny, goalX, goalY), n));
             }
-            
-            // Safety break to prevent infinite loop or excessive search
-            if (allNodes.size() > maxSearchDistance * maxSearchDistance) break;
+
+            if (visited > maxVisited) {
+                break;
+            }
         }
 
-        return null; // Return null if no route found
+        return null; // no route found
     }
 
-    private Path reconstructPath(Node endNode) {
-        ArrayList<Pos> pathPoints = new ArrayList<>();
-        Node curr = endNode;
-        while (curr != null) {
-            pathPoints.add(0, new Pos(curr.x, curr.y));
-            curr = curr.parent;
-        }
+    private static int manhattan(int x, int y, int gx, int gy) {
+        return Math.abs(x - gx) + Math.abs(y - gy);
+    }
 
-        Path path = new Path();
-        for (Pos p : pathPoints) {
-            path.getElements().add(new MoveTo(p.getX(), p.getY()));
+    private static long pack(int f, int cell) {
+        return ((long) f << 32) | (cell & 0xffffffffL);
+    }
+
+    private Path reconstructPath(int end, int mapH) {
+        int length = 0;
+        for (int c = end; c != -1; c = this.parent[c]) {
+            length++;
         }
+        MoveTo[] points = new MoveTo[length];
+        int i = length - 1;
+        for (int c = end; c != -1; c = this.parent[c]) {
+            // new Pos(int, int) takes cells, so the points are pixel positions.
+            Pos p = new Pos(c / mapH, c % mapH);
+            points[i--] = new MoveTo(p.getX(), p.getY());
+        }
+        Path path = new Path();
+        path.getElements().addAll(points);
         return path;
     }
 }

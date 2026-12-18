@@ -14,7 +14,7 @@ public class ArcherBalloon extends EntityAircraft {
     }
     
     @Override
-    public float getMoveSpeed(){ return 13; }    
+    public float getMoveSpeed(){ return 0.8f; } // 12 ticks per cell    
     @Override
     public int getMinimumEnoughRange(){ return 0; }
     @Override

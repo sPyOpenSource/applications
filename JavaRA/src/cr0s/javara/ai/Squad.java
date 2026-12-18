@@ -96,22 +96,7 @@ public class Squad {
 	    return;
 	}
 
-	EntityActor tgt = (EntityActor) this.target.getTargetEntity();
-	for (EntityActor u : this.units) {
-	    if (!u.isIdle()) {
-		continue;
-	    }
-	    if (u instanceof ICanAttack iCanAttack) {
-		AttackBase ab = (AttackBase) iCanAttack.getAttackStrategy();
-		if (ab.chooseArmamentForTarget(new Target(tgt)) != null) {
-		    u.resolveOrder(new Order("Attack", u, null, tgt));
-		} else {
-		    u.resolveOrder(new Order("Move", u, tgt.getCellPosition()));
-		}
-	    } else {
-		u.resolveOrder(new Order("Move", u, tgt.getCellPosition()));
-	    }
-	}
+	this.orderAttack(true);
     }
 
     public void addUnit(EntityActor a) {
@@ -184,6 +169,21 @@ public class Squad {
      * otherwise Move to it.
      * @param onlyIdle only order members that have nothing to do
      */
+    private static final int ALT_TARGET_RADIUS_CELLS = 12;
+
+    private EntityActor nearestHittableEnemy(EntityActor u, AttackBase ab, int radiusCells) {
+	EntityActor best = null;
+	double bestD = radiusCells * 24.0;
+	for (EntityActor e : this.bot.enemyActors()) {
+	    double d = e.getPosition().distanceTo(u.getPosition());
+	    if (d < bestD && ab.chooseArmamentForTarget(new Target(e)) != null) {
+		best = e;
+		bestD = d;
+	    }
+	}
+	return best;
+    }
+
     public void orderAttack(boolean onlyIdle) {
 	if (!(this.target.getTargetEntity() instanceof EntityActor tgt) || tgt.isDead()) {
 	    return;
@@ -192,12 +192,20 @@ public class Squad {
 	    if (u.isDead() || (onlyIdle && !u.isIdle())) {
 		continue;
 	    }
-	    if (u instanceof ICanAttack iCanAttack) {
+	    if (u instanceof ICanAttack iCanAttack && iCanAttack.getAttackStrategy() != null
+		    && !iCanAttack.getAttackStrategy().armaments.isEmpty()) {
 		AttackBase ab = (AttackBase) iCanAttack.getAttackStrategy();
 		if (ab.chooseArmamentForTarget(new Target(tgt)) != null) {
 		    u.resolveOrder(new Order("Attack", u, null, tgt));
-		} else {
-		    u.resolveOrder(new Order("Move", u, tgt.getCellPosition()));
+		} else if (u.isIdle()) {
+		    // Armed, but not against this target (e.g. a drone's gun
+		    // against a Dragon). Moving onto it only parks the unit under
+		    // something it can't shoot, so fight the nearest enemy it can
+		    // hit instead, or stay put.
+		    EntityActor alt = nearestHittableEnemy(u, ab, ALT_TARGET_RADIUS_CELLS);
+		    if (alt != null) {
+			u.resolveOrder(new Order("Attack", u, null, alt));
+		    }
 		}
 	    } else {
 		u.resolveOrder(new Order("Move", u, tgt.getCellPosition()));

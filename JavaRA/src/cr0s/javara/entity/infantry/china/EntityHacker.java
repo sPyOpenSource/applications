@@ -24,6 +24,17 @@ public class EntityHacker extends EntityInfantry implements ISelectable, IHaveCo
 
     private final int BUILD_COST = 75;
 
+    /** Ticks a hacker must stand still before it starts hacking (about 3 s). */
+    public static final int HACK_SETUP_TICKS = 180;
+    /** Ticks between payouts while hacking (about 4 s). */
+    public static final int HACK_INTERVAL_TICKS = 240;
+    /** Cash each payout adds to the owner. Pays back the hacker in about 30 s. */
+    public static final int HACK_CASH = 10;
+
+    private int idleTicks;
+    private int hackTicks;
+    private int totalHacked;
+
     public EntityHacker(Pos pos) {
 	this(pos, SubCell.CENTER);
     }
@@ -69,6 +80,34 @@ public class EntityHacker extends EntityInfantry implements ISelectable, IHaveCo
     @Override
     public void updateEntity(long delta) {
 	super.updateEntity(delta);
+	this.updateHacking();
+    }
+
+    /** Stands still and hacks: earns cash for its owner while idle and alive. */
+    private void updateHacking() {
+	if (this.isDead() || this.owner == null || this.owner.base == null
+		|| this.currentActivity != null || this.attack.isAttacking) {
+	    this.idleTicks = 0;
+	    this.hackTicks = 0;
+	    return;
+	}
+	if (this.idleTicks < HACK_SETUP_TICKS) {
+	    this.idleTicks++;
+	    return;
+	}
+	if (++this.hackTicks >= HACK_INTERVAL_TICKS) {
+	    this.hackTicks = 0;
+	    this.owner.base.gainCash(HACK_CASH);
+	    this.totalHacked += HACK_CASH;
+	}
+    }
+
+    public boolean isHacking() {
+	return this.idleTicks >= HACK_SETUP_TICKS;
+    }
+
+    public int getTotalHacked() {
+	return this.totalHacked;
     }
 
     @Override

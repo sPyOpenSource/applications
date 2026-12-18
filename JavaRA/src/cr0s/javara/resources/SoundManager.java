@@ -4,6 +4,7 @@ import cr0s.javara.main.GUI;
 import cr0s.javara.util.Log;
 import cr0s.javara.util.Pos;
 
+import javafx.scene.media.AudioClip;
 import javafx.scene.media.Media;
 import javafx.scene.media.MediaPlayer;
 
@@ -50,7 +51,7 @@ public class SoundManager {
     private static final int LAYER_UNIT = 2;
     private static final int LAYER_SPEECH = 3;
 
-    private double listenerX, listenerY;
+    private double listenerX, listenerY, listenerZoomOut;
     private MediaPlayer currentMusic;
     private File currentMusicTemp;
     private final Map<String, MediaPlayer> activeSounds = new HashMap<>();
@@ -58,6 +59,15 @@ public class SoundManager {
     private final Map<MediaPlayer, File> tempFiles = new HashMap<>();
     // Cached mix archives, keyed by mix file name (e.g. "sounds.mix").
     private final Map<String, MixFile> mixCache = new HashMap<>();
+    // Decoded sound effects, keyed by sound name; a null value marks a sound
+    // that is missing, so it is not looked up again on every shot.
+    private final Map<String, AudioClip> sfxCache = new HashMap<>();
+    // Last time (ns) each effect started, to keep a battle from stacking
+    // dozens of copies of the same shot sound.
+    private final Map<String, Long> sfxLastPlayed = new HashMap<>();
+    private static final long SFX_MIN_INTERVAL_NS = 80_000_000L;
+    /** Sounds further than this from the centre of the screen are silent. */
+    private static final double SFX_HEARING_RANGE = 1200.0;
 
     private SoundManager() {}
 
@@ -135,49 +145,85 @@ public class SoundManager {
             return;
         }
 
-        MediaPlayer player = loadSoundFromMix("sounds.mix", sound + ".aud");
-        if (player == null) {
-            LOG.debug("Sound effect not found: " + sound);
+        // Effects used to get a new MediaPlayer per shot: decode, write a temp
+        // wav, start a GStreamer pipeline, then dispose it on the FX thread.
+        // In battles that took most of each frame and could stall the game.
+        // An AudioClip is decoded once and can play many overlapping copies.
+        AudioClip clip;
+        if (sfxCache.containsKey(sound)) {
+            clip = sfxCache.get(sound);
+        } else {
+            clip = loadClipFromMix("sounds.mix", sound + ".aud");
+            sfxCache.put(sound, clip);
+            if (clip == null) {
+                LOG.debug("Sound effect not found: " + sound);
+            }
+        }
+        if (clip == null) {
             return;
         }
 
-        double distance = 0.0;
+        double volume = 1.0;
         if (pos != null) {
-            distance = Math.sqrt(pos.getX() * pos.getX() + pos.getY() * pos.getY());
+            updateListener();
+            double dx = pos.getX() - listenerX;
+            double dy = pos.getY() - listenerY;
+            volume = Math.max(0, Math.min(1, 1 - Math.sqrt(dx * dx + dy * dy) / (SFX_HEARING_RANGE + listenerZoomOut)));
         }
-        double volume = Math.max(0, Math.min(1, 1 - distance / 3000.0));
-        player.setVolume(volume);
+        if (volume <= 0.02) {
+            return;
+        }
 
-        // Use a unique key per playback so rapid repeated sounds (weapon fire,
-        // impacts, explosions) overlap instead of cutting each other off.
-        String key = sound + "_" + System.nanoTime();
-        File temp = tempFiles.remove(player);
-        activeSounds.put(key, player);
+        long now = System.nanoTime();
+        Long last = sfxLastPlayed.get(sound);
+        if (last != null && now - last < SFX_MIN_INTERVAL_NS) {
+            return;
+        }
+        sfxLastPlayed.put(sound, now);
 
-        player.setOnEndOfMedia(() -> {
-            player.stop();
-            player.dispose();
-            activeSounds.remove(key);
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp.toPath());
-                } catch (IOException ignored) {
-                }
+        clip.play(volume);
+    }
+
+    /** Decode a mix entry once into a cached wav and wrap it in an AudioClip. */
+    private AudioClip loadClipFromMix(String mixName, String entryName) {
+        try {
+            File wav = extractWavFromMix(mixName, entryName);
+            if (wav == null) {
+                return null;
             }
-        });
-
-        player.play();
+            return new AudioClip(wav.toURI().toString());
+        } catch (IOException | RuntimeException e) {
+            LOG.error("Failed to load sound " + entryName + " from " + mixName, e);
+            return null;
+        }
     }
 
     public void update(int delta) {
-        listenerX = -GUI.getInstance().getCamera().getTranslateX() +
-                GUI.getInstance().getContainer().getWidth() / 2;
-        listenerY = -GUI.getInstance().getCamera().getTranslateY() +
-                GUI.getInstance().getContainer().getHeight() / 2;
+        updateListener();
+    }
+
+    /**
+     * The listener sits at the centre of the screen. The camera is a
+     * PerspectiveCamera(true), so its translate is the world point at the
+     * centre of the view; zooming out (more negative z) widens what we hear.
+     */
+    private void updateListener() {
+        GUI gui = GUI.getInstance();
+        if (gui == null || gui.getCamera() == null) {
+            return;
+        }
+        listenerX = gui.getCamera().getTranslateX();
+        listenerY = gui.getCamera().getTranslateY();
+        listenerZoomOut = Math.max(0, -gui.getCamera().getTranslateZ());
     }
 
     public void stopAllSounds() {
         stopMusic();
+        for (AudioClip clip : sfxCache.values()) {
+            if (clip != null) {
+                clip.stop();
+            }
+        }
         for (MediaPlayer player : activeSounds.values()) {
             player.stop();
             player.dispose();
@@ -218,31 +264,10 @@ public class SoundManager {
      */
     private MediaPlayer loadSoundFromMix(String mixName, String entryName) {
         try {
-            MixFile mix = mixCache.get(mixName);
-            if (mix == null) {
-                Path mixPath = Paths.get(System.getProperty("user.dir") + "/assets/" + mixName);
-                if (!Files.exists(mixPath)) {
-                    LOG.error("Mix file not found: " + mixPath);
-                    return null;
-                }
-                mix = new MixFile(mixName, FileChannel.open(mixPath));
-                mixCache.put(mixName, mix);
-            }
-
-            MixRecord rec = mix.getEntry(entryName);
-            if (rec == null) {
+            File wav = extractWavFromMix(mixName, entryName);
+            if (wav == null) {
                 return null;
             }
-
-            AudFile aud = new AudFile(entryName, mix.getEntryData(rec));
-            byte[] pcm = decodeAudToPcm(aud);
-
-            File wav = File.createTempFile("jr-snd-", ".wav");
-            wav.deleteOnExit();
-            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(wav))) {
-                writeWav(out, aud, pcm);
-            }
-
             MediaPlayer player = new MediaPlayer(new Media(wav.toURI().toString()));
             tempFiles.put(player, wav);
             return player;
@@ -250,6 +275,40 @@ public class SoundManager {
             LOG.error("Failed to load sound " + entryName + " from " + mixName, e);
             return null;
         }
+    }
+
+    /**
+     * Decode a {@code .aud} entry from a mix archive into a temporary
+     * {@code .wav} file, deleted when the game exits.
+     *
+     * @return the wav file, or {@code null} if the archive or entry is missing
+     */
+    private File extractWavFromMix(String mixName, String entryName) throws IOException {
+        MixFile mix = mixCache.get(mixName);
+        if (mix == null) {
+            Path mixPath = Paths.get(System.getProperty("user.dir") + "/assets/" + mixName);
+            if (!Files.exists(mixPath)) {
+                LOG.error("Mix file not found: " + mixPath);
+                return null;
+            }
+            mix = new MixFile(mixName, FileChannel.open(mixPath));
+            mixCache.put(mixName, mix);
+        }
+
+        MixRecord rec = mix.getEntry(entryName);
+        if (rec == null) {
+            return null;
+        }
+
+        AudFile aud = new AudFile(entryName, mix.getEntryData(rec));
+        byte[] pcm = decodeAudToPcm(aud);
+
+        File wav = File.createTempFile("jr-snd-", ".wav");
+        wav.deleteOnExit();
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(wav))) {
+            writeWav(out, aud, pcm);
+        }
+        return wav;
     }
 
     private byte[] decodeAudToPcm(AudFile aud) throws IOException {

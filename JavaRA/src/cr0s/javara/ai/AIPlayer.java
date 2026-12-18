@@ -63,6 +63,10 @@ public class AIPlayer extends Player {
     private int ticks;
     private final int feedbackTime = 30;
     public int squadSize = 16;
+    /** Stop adding optional buildings at this many (power and refineries still get built when needed). */
+    public int maxBuildings = 30;
+    /** Most defensive structures to keep. */
+    public int maxDefenses = 10;
 
     public int retreatHealthPercent = 50;
     public int retreatCasualtyPercent = 40;
@@ -108,6 +112,8 @@ public class AIPlayer extends Player {
     public int harvestersPerRefinery = 2;
     /** Never build more harvesters than this. */
     public int maxHarvesters = 8;
+    /** Stop building aircraft at this many; Dragons are cheap and would crowd out everything else. */
+    public int maxAirUnits = 12;
     public boolean shoudlRepairBuildings = true;
 
     // Tables
@@ -201,6 +207,8 @@ public class AIPlayer extends Player {
 	    }		    
 
 	    this.squadSize = intValue(map, "SquadSize", this.squadSize);
+	    this.maxBuildings = intValue(map, "MaxBuildings", this.maxBuildings);
+	    this.maxDefenses = intValue(map, "MaxDefenses", this.maxDefenses);
 	    loadCombatTuning(map);
 	    loadDefenseTuning(map);
 	} catch (IOException e) {
@@ -1188,9 +1196,13 @@ public class AIPlayer extends Player {
 	    break;
 
 	case 3: // TODO: Air units
-            if(this.getBase().isAirLinePresent){
-                for(String name:this.getBase().getProductionQueue().air.keySet())
-                    buildables.add(name);
+            if (this.getBase().isAirLinePresent && this.countOwnAircraft() < this.maxAirUnits) {
+                for (String name : this.getBase().getProductionQueue().air.keySet()) {
+                    // Only offer aircraft whose prerequisites are met.
+                    if (this.getBase().getProductionQueue().getBuildables().containsKey(name)) {
+                        buildables.add(name);
+                    }
+                }
             }
 	    break;
 	}
@@ -1208,6 +1220,26 @@ public class AIPlayer extends Player {
 	int n = 0;
 	for (Entity e : this.entities) {
 	    if (!e.isDead() && e instanceof EntityHarvester && e.owner == this) {
+		n++;
+	    }
+	}
+	return n;
+    }
+
+    public int countOwnAircraft() {
+	int n = 0;
+	for (Entity e : this.entities) {
+	    if (!e.isDead() && e instanceof cr0s.javara.entity.aircraft.EntityAircraft && e.owner == this) {
+		n++;
+	    }
+	}
+	return n;
+    }
+
+    public int countOwnDefenses() {
+	int n = 0;
+	for (EntityBuilding b : this.getBase().getBuildings()) {
+	    if (!b.isDead() && b instanceof cr0s.javara.entity.IDefense) {
 		n++;
 	    }
 	}

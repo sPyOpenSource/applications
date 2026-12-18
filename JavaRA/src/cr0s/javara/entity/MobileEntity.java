@@ -63,8 +63,11 @@ public abstract class MobileEntity extends EntityActor implements INotifyBlockin
     public void setPos(Pos pos) {
         this.boundingBox.setX(pos.getX());
         this.boundingBox.setY(pos.getY());
-	getImageView().setX(pos.getX());
-	getImageView().setY(pos.getY());
+	// Some units (the Dragon) create their sprite on first render.
+	if (getImageView() != null) {
+	    getImageView().setX(pos.getX());
+	    getImageView().setY(pos.getY());
+	}
     }
     
     public int getDamagePerSecond() {

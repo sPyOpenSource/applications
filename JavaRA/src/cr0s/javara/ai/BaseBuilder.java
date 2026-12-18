@@ -158,7 +158,13 @@ public class BaseBuilder {
 	    }
 	}
 
-	// Build everything else
+	// Build everything else, up to a cap: the fractions are shares of the
+	// current building count, so without one every new building makes room
+	// for more and the AI builds forever instead of spending on units.
+	if (this.ai.getBase().getBuildings().size() >= this.ai.maxBuildings) {
+	    return null;
+	}
+	boolean defensesFull = this.ai.countOwnDefenses() >= this.ai.maxDefenses;
 	ArrayList<String> keys = new ArrayList(this.ai.buildingFractions.keySet());
 	Collections.shuffle(keys, World.random);
 	for (String key : keys) {
@@ -174,8 +180,11 @@ public class BaseBuilder {
 		continue;
 	    }
 
-	    // Will this put us into low power?
 	    EntityBuilding a = (EntityBuilding) this.ai.getBase().getProductionQueue().getBuildableActorByName(key);
+	    if (a == null || (defensesFull && a instanceof cr0s.javara.entity.IDefense)) {
+		continue;
+	    }
+	    // Will this put us into low power?
 	    if ((a instanceof IPowerConsumer) 
 		    && (this.ai.getBase().isLowPower() || this.ai.getBase().getPowerLevel() - this.ai.getBase().getConsumptionLevel() < ((IPowerConsumer) a).getConsumptionLevel())) {
 		// Try to build a power plant instead

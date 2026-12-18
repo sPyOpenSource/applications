@@ -127,6 +127,17 @@ public class World extends AnimationTimer {
 	}
 	
 	this.blockingEntityMap.update();
+	// update() clears every building's cells. Mark them all again before any
+	// unit moves: re-marking each building on its own turn in the loop
+	// below left the later players' buildings unmarked while the earlier
+	// players' units planned paths, so those units walked through them.
+	for (Player player : players) {
+	    for (Entity e : player.entities) {
+		if (!e.isDead() && e instanceof EntityBuilding eb) {
+		    this.blockingEntityMap.occupyForBuilding(eb);
+		}
+	    }
+	}
 	
 	// Update all entities
 	Profiler.getInstance().startForSection("World: entity tick");
@@ -164,9 +175,7 @@ public class World extends AnimationTimer {
                         // Lock next entity position. Or re-lock current, if position is not changed
                         this.blockingEntityMap.occupyForMobileEntity(mobileEntity);
                     } else {
-                        e.updateEntity(delta);	
-                        if(e instanceof EntityBuilding eb)
-                            this.blockingEntityMap.occupyForBuilding(eb);
+                        e.updateEntity(delta);
                     }
 
                     if (e instanceof ITargetLines && e.isSelected) {

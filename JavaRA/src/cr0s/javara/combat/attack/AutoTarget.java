@@ -111,7 +111,10 @@ public class AutoTarget {
 		self.owner.enemies.add(p);
 	    }
 	}
-	ArrayList<EntityActor> actorsInRange = this.self.owner.findClosestEnemy(this.self.getPosition(), this.self.owner.enemies.get(0), rangeInCells * 24.0f - this.RANGE_TOLERANCE * 24.0f);
+	ArrayList<EntityActor> actorsInRange = new ArrayList<>();
+	for (Player enemy : this.self.owner.enemies) {
+	    actorsInRange.addAll(this.self.owner.findClosestEnemy(this.self.getPosition(), enemy, rangeInCells * 24.0f - this.RANGE_TOLERANCE * 24.0f));
+	}
 	
 	// Choose closest hostile actor that we can use our weapons against it
 	EntityActor bestTarget = null;

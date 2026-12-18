@@ -12,7 +12,9 @@ public class DropResources extends Activity {
     private int waitingTicks;
     
     public DropResources(EntityHarvester harv) {
-	this.waitingTicks = DropResources.WAITING_TICKS_PER_RESOURCE * harv.getCapacity();
+	// Long enough for the unloading animation to tip the bin all the way up.
+	this.waitingTicks = Math.max(DropResources.WAITING_TICKS_PER_RESOURCE * harv.getCapacity(),
+		EntityHarvester.DROPPING_FRAMES * EntityHarvester.DROPPING_FRAMES_DELAY_TICKS + 10);
     }
     
     @Override
