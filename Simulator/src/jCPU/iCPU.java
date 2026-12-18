@@ -2,6 +2,7 @@
 package jCPU;
 
 import jCPU.MCS51.MCS51Performance;
+import jCPU.arm.SparseRamRegion;
 
 /**
  *
@@ -86,7 +87,7 @@ public interface iCPU {
 
     default int getCodeSize() { return 0; }
 
-    default void code(int i, int i0) {}
+    default void code(int i, int code) {}
 
     default void reset() {}
 
@@ -109,6 +110,9 @@ public interface iCPU {
     default void stopSimulation() {}
 
     default void pass() throws Exception {}
+
+    /** Whether this CPU implements method-level single stepping. */
+    default boolean supportsStepOver() { return true; }
 
     public int step() throws Exception;
 
@@ -159,4 +163,6 @@ public interface iCPU {
     default String getCsrName(int index) { return ""; }
 
     default int csr(int index) { return 0; }
+    
+    default SparseRamRegion getMemorySpace() { return null; }
 }

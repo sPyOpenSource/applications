@@ -27,13 +27,14 @@ public class X86PciConfigPeripheral implements Peripheral
     public static final int PORT_CONFIG_ADDRESS = 0xCF8; // 0xCF8-0xCFB
     public static final int PORT_CONFIG_DATA    = 0xCFC; // 0xCFC-0xCFF
 
-    private static final int CONFIG_ENABLE = 0x80000000;
-    private static final int NO_DEVICE     = 0xFFFFFFFF;
     public static final int FAKE_VENDOR_ID  = 0x11AB;
     public static final int FAKE_DEVICE_ID  = 0x4353;
     public static final int FAKE_DEVVEND    = (FAKE_DEVICE_ID << 16) | FAKE_VENDOR_ID; // 0x435311AB
-    private static final int FAKE_CLASS_CODE = 0x02000000; // class 0x02, subclass 0, prog-if 0
 
+    private static final boolean DEBUG       = Boolean.getBoolean("x86.pci.debug");
+    private static final int CONFIG_ENABLE   = 0x80000000;
+    private static final int NO_DEVICE       = 0xFFFFFFFF;
+    private static final int FAKE_CLASS_CODE = 0x02000000; // class 0x02, subclass 0, prog-if 0
     private final byte[] configAddress = new byte[4];
 
     public X86PciConfigPeripheral() {
@@ -41,19 +42,22 @@ public class X86PciConfigPeripheral implements Peripheral
 
     @Override
     public byte read(int port) {
+        byte result = 0;
         int offset = port - PORT_CONFIG_ADDRESS;
         if (offset >= 0 && offset < 4) {
-            if (offset == 0) {
-                return (byte) (configAddress[0] & 0xFC); // bits 1:0 hardwired to 0
+            result = offset == 0
+                    ? (byte) (configAddress[0] & 0xFC) // bits 1:0 hardwired to 0
+                    : configAddress[offset];
+        } else {
+            offset = port - PORT_CONFIG_DATA;
+            if (offset >= 0 && offset < 4) {
+                result = (byte) (readConfigData() >>> (offset * 8));
             }
-            return configAddress[offset];
         }
-        offset = port - PORT_CONFIG_DATA;
-        if (offset >= 0 && offset < 4) {
-            int value = readConfigData();
-            return (byte) (value >>> (offset * 8));
+        if (DEBUG) {
+            System.err.printf("PCI read  %04X -> %02X (addr=%08X)%n", port, result & 0xFF, getConfigAddress());
         }
-        return 0;
+        return result;
     }
 
     @Override
@@ -61,12 +65,18 @@ public class X86PciConfigPeripheral implements Peripheral
         int offset = port - PORT_CONFIG_ADDRESS;
         if (offset >= 0 && offset < 4) {
             configAddress[offset] = value;
+            if (DEBUG) {
+                System.err.printf("PCI write %04X <- %02X (addr=%08X)%n", port, value & 0xFF, getConfigAddress());
+            }
             return;
+        }
+        if (DEBUG) {
+            System.err.printf("PCI write %04X <- %02X (data ignored)%n", port, value & 0xFF);
         }
         // CONFIG_DATA writes are ignored (no writable devices).
     }
 
-    /** Return the assembled 32-bit CONFIG_ADDRESS value, with bits 1:0 masked to 0. */
+    /** @return the assembled 32-bit CONFIG_ADDRESS value, with bits 1:0 masked to 0. */
     public int getConfigAddress() {
         return (configAddress[0] & 0xFC)
              | ((configAddress[1] & 0xFF) << 8)
@@ -86,8 +96,10 @@ public class X86PciConfigPeripheral implements Peripheral
         if (bus == 0 && device == 0 && function == 0) {
             switch (register) {
                 case 0x00: return FAKE_DEVVEND;
+                case 0x04: return 0;                // command/status: no capability list (bit 4 clear)
                 case 0x08: return FAKE_CLASS_CODE; // BARs remain 0xFFFFFFFF
-                case 0x0C: return 0;                // header type 0, no capabilities
+                case 0x0C: return 0;                // header type 0
+                case 0x34: return 0;                // capability pointer: no capabilities
                 default:   return NO_DEVICE;
             }
         }

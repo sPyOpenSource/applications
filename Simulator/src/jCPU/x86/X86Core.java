@@ -1,9 +1,11 @@
 package jCPU.x86;
 
+import jCPU.InterruptStatistic;
 import jCPU.iCPU;
 import jCPU.CallListener;
 import jCPU.Peripheral;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -70,10 +72,11 @@ public class X86Core implements iCPU
     public static final int FLAG_IF = 9;
     public static final int FLAG_RF = 16;
 
-    private final int[] regs32 = new int[REG_COUNT_32];
+    /* RAX..R15 live in regs64[REG_RAX..REG_R15]; the 32-bit registers
+     * EAX..EDI are their low halves, so there is one copy of each value. */
     private final long[] regs64 = new long[REG_COUNT_64];
     private final int[] regsVirtual = new int[REG_VIRTUAL_COUNT];
-    private int flags32 = 0;
+    private final long[] mmRegs = new long[8];
     private long rflags64 = 0;
     private final int memSize;
     private final byte[] memory;                // direct-mapped memory of memSize bytes
@@ -262,6 +265,11 @@ public class X86Core implements iCPU
 
     private IntHandler intHandler;
 
+    /** Interrupt statistics delivered through {@link #handleInt}, in delivery
+     *  order.  Used by the GUI Tools -> Interrupt view. */
+    private final ArrayList<InterruptStatistic> interruptStatistics = new ArrayList<>();
+    private final HashMap<Integer, InterruptStatistic> interruptIndex = new HashMap<>();
+
     public void setIntHandler(IntHandler handler) { this.intHandler = handler; }
 
     /**
@@ -270,6 +278,26 @@ public class X86Core implements iCPU
      */
     public void handleInt(int vector) {
         if (intHandler != null) intHandler.handleInt(this, vector);
+        InterruptStatistic stat = interruptIndex.get(vector);
+        if (stat == null) {
+            stat = new InterruptStatistic(null, "INT 0x" + Integer.toHexString(vector).toUpperCase());
+            interruptIndex.put(vector, stat);
+            interruptStatistics.add(stat);
+        }
+        stat.incCounter();
+    }
+
+    /** Returns the number of distinct interrupt vectors delivered so far. */
+    public int getInterruptCount() {
+        return interruptStatistics.size();
+    }
+
+    /** Returns the {@code i}-th interrupt statistic, in delivery order. */
+    public InterruptStatistic getInterruptAt(int i) {
+        if (i >= 0 && i < interruptStatistics.size()) {
+            return interruptStatistics.get(i);
+        }
+        return null;
     }
 
     /**
@@ -319,16 +347,15 @@ public class X86Core implements iCPU
 
     @Override
     public void reset() {
-        for (int i = 0; i < REG_COUNT_32; i++) {
-            regs32[i] = 0;
-        }
         for (int i = 0; i < REG_COUNT_64; i++) {
             regs64[i] = 0;
         }
         for (int i = 0; i < REG_VIRTUAL_COUNT; i++) {
             regsVirtual[i] = 0;
         }
-        flags32 = 0;
+        for (int i = 0; i < mmRegs.length; i++) {
+            mmRegs[i] = 0;
+        }
         rflags64 = 0;
         pc32 = 0;
         rip64 = 0;
@@ -349,26 +376,20 @@ public class X86Core implements iCPU
         debugRegs[6] = 0xFFFF0FF0L;
         debugRegs[7] = 0x400;
         breakpointsEnabled = false;
-        regs32[REG_ESP] = memSize;
         regs64[REG_RSP] = memSize;
     }
 
     /* ---------------- register access ---------------- */
 
-    /* The 32-bit registers are the low halves of RAX..RDI.  Every write keeps
-     * both arrays in step, and a 32-bit write clears the upper half as it
-     * does on the real CPU. */
+    /* The 32-bit registers are the low halves of RAX..RDI.  A 32-bit write
+     * clears the upper half as it does on the real CPU. */
 
     public void setReg(int reg, int value) {
         if (reg >= 0 && reg < REG_COUNT_32) {
-            regs32[reg] = value;
             regs64[reg + REG_RAX] = value & 0xFFFFFFFFL;
         }
         if (longMode && reg >= REG_RAX && reg < REG_COUNT_64) {
             regs64[reg] = value & 0xFFFFFFFFL;
-            if (reg < REG_RAX + REG_COUNT_32) {
-                regs32[reg - REG_RAX] = value;
-            }
         }
         if (reg >= REG_VIRTUAL_BASE && reg < REG_VIRTUAL_BASE + REG_VIRTUAL_COUNT) {
             regsVirtual[reg - REG_VIRTUAL_BASE] = value;
@@ -377,10 +398,10 @@ public class X86Core implements iCPU
 
     public int getReg(int reg) {
         if (reg >= 0 && reg < REG_COUNT_32) {
-            return regs32[reg];
+            return (int) regs64[reg + REG_RAX];
         }
         if (longMode && reg >= REG_RAX && reg < REG_COUNT_64) {
-            return (int) (regs64[reg] & 0xFFFFFFFFL);
+            return (int) regs64[reg];
         }
         if (reg >= REG_VIRTUAL_BASE && reg < REG_VIRTUAL_BASE + REG_VIRTUAL_COUNT) {
             return regsVirtual[reg - REG_VIRTUAL_BASE];
@@ -391,11 +412,7 @@ public class X86Core implements iCPU
     public void setReg64(int reg, long value) {
         if (reg >= REG_RAX && reg < REG_COUNT_64) {
             regs64[reg] = value;
-            if (reg < REG_RAX + REG_COUNT_32) {
-                regs32[reg - REG_RAX] = (int) value;
-            }
         } else if (reg >= 0 && reg < REG_COUNT_32) {
-            regs32[reg] = (int) value;
             regs64[reg + REG_RAX] = value & 0xFFFFFFFFL;
         }
     }
@@ -405,23 +422,32 @@ public class X86Core implements iCPU
             return regs64[reg];
         }
         if (reg >= 0 && reg < REG_COUNT_32) {
-            return regs32[reg] & 0xFFFFFFFFL;
+            return regs64[reg + REG_RAX] & 0xFFFFFFFFL;
         }
         return 0;
     }
 
+    /**
+     * RAX..R15 as an array indexed by REG_RAX + n, for the executor's hot
+     * path: no range checks, and writes go straight to the register file.
+     */
+    long[] registerFile() {
+        return regs64;
+    }
+
+    public long getMmReg(int index) { return mmRegs[index]; }
+    public void setMmReg(int index, long value) { mmRegs[index] = value; }
+
     public void setFlag(int flag, boolean value) {
         if (value) {
-            flags32 |= (1 << flag);
             rflags64 |= (1L << flag);
         } else {
-            flags32 &= ~(1 << flag);
             rflags64 &= ~(1L << flag);
         }
     }
 
     public boolean getFlag(int flag) {
-        return (flags32 & (1 << flag)) != 0;
+        return (rflags64 & (1L << flag)) != 0;
     }
 
     public long getRflags64() {
@@ -430,38 +456,55 @@ public class X86Core implements iCPU
 
     public void setRflags64(long rflags) {
         this.rflags64 = rflags;
-        this.flags32 = (int) rflags;
     }
 
     /* ---------------- stack ---------------- */
 
     public void push32(int value) {
-        regs32[REG_ESP] -= 4;
-        writeMem32(regs32[REG_ESP], value);
-        regs64[REG_RSP] = regs32[REG_ESP] & 0xFFFFFFFFL;
+        int esp = (int) regs64[REG_RSP] - 4;
+        writeMem32(esp, value);
+        regs64[REG_RSP] = esp & 0xFFFFFFFFL;
     }
 
     public int pop32() {
-        int value = readMem32(regs32[REG_ESP]);
-        regs32[REG_ESP] += 4;
-        regs64[REG_RSP] = regs32[REG_ESP] & 0xFFFFFFFFL;
+        int esp = (int) regs64[REG_RSP];
+        int value = readMem32(esp);
+        regs64[REG_RSP] = (esp + 4) & 0xFFFFFFFFL;
         return value;
     }
 
     public void push64(long value) {
         regs64[REG_RSP] -= 8;
         writeMem64(regs64[REG_RSP], value);
-        regs32[REG_ESP] = (int) (regs64[REG_RSP] & 0xFFFFFFFFL);
     }
 
     public long pop64() {
         long value = readMem64(regs64[REG_RSP]);
         regs64[REG_RSP] += 8;
-        regs32[REG_ESP] = (int) (regs64[REG_RSP] & 0xFFFFFFFFL);
         return value;
     }
 
     /* ---------------- memory access ---------------- */
+
+    /* Multi-byte accesses that lie wholly inside memory go through these
+     * little-endian views (one bounds check, one load or store); accesses
+     * that straddle the end of memory, or writes that touch the VGA text
+     * buffer while a VGA hook is installed, fall back to byte accesses so
+     * their behaviour is unchanged. */
+    private static final java.lang.invoke.VarHandle SHORT_LE =
+            java.lang.invoke.MethodHandles.byteArrayViewVarHandle(short[].class, java.nio.ByteOrder.LITTLE_ENDIAN);
+    private static final java.lang.invoke.VarHandle INT_LE =
+            java.lang.invoke.MethodHandles.byteArrayViewVarHandle(int[].class, java.nio.ByteOrder.LITTLE_ENDIAN);
+    private static final java.lang.invoke.VarHandle LONG_LE =
+            java.lang.invoke.MethodHandles.byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.LITTLE_ENDIAN);
+
+    private static final int VGA_TEXT_START = 0xB8000;
+    private static final int VGA_TEXT_END = 0xB8000 + 80 * 25 * 2;
+
+    /* Whether a write of 'size' bytes at an in-range address can skip the VGA hook. */
+    private boolean noVgaHook(long addr, int size) {
+        return vgaMemWrite == null || addr + size <= VGA_TEXT_START || addr >= VGA_TEXT_END;
+    }
 
     public int readMem8(int addr) {
         if (addr < 0 || addr >= memory.length) return 0;
@@ -472,23 +515,33 @@ public class X86Core implements iCPU
         if (addr >= 0 && addr < memory.length) {
             memory[addr] = (byte) value;
         }
-        if (vgaMemWrite != null && addr >= 0xB8000 && addr < 0xB8000 + 80 * 25 * 2) {
+        if (vgaMemWrite != null && addr >= VGA_TEXT_START && addr < VGA_TEXT_END) {
             vgaMemWrite.accept(addr);
         }
     }
 
     public int readMem16(int addr) {
+        if (addr >= 0 && addr <= memory.length - 2) {
+            return (short) SHORT_LE.get(memory, addr) & 0xFFFF;
+        }
         int low = readMem8(addr);
         int high = readMem8(addr + 1);
         return (high << 8) | low;
     }
 
     public void writeMem16(int addr, int value) {
+        if (addr >= 0 && addr <= memory.length - 2 && noVgaHook(addr, 2)) {
+            SHORT_LE.set(memory, addr, (short) value);
+            return;
+        }
         writeMem8(addr, value & 0xFF);
         writeMem8(addr + 1, (value >> 8) & 0xFF);
     }
 
     public int readMem32(int addr) {
+        if (addr >= 0 && addr <= memory.length - 4) {
+            return (int) INT_LE.get(memory, addr);
+        }
         int b0 = readMem8(addr);
         int b1 = readMem8(addr + 1);
         int b2 = readMem8(addr + 2);
@@ -497,6 +550,10 @@ public class X86Core implements iCPU
     }
 
     public void writeMem32(int addr, int value) {
+        if (addr >= 0 && addr <= memory.length - 4 && noVgaHook(addr, 4)) {
+            INT_LE.set(memory, addr, value);
+            return;
+        }
         writeMem8(addr, value & 0xFF);
         writeMem8(addr + 1, (value >> 8) & 0xFF);
         writeMem8(addr + 2, (value >> 16) & 0xFF);
@@ -518,28 +575,49 @@ public class X86Core implements iCPU
     }
 
     public int readMem16(long addr) {
+        if (addr >= 0 && addr <= memory.length - 2) {
+            return (short) SHORT_LE.get(memory, (int) addr) & 0xFFFF;
+        }
         return readMem8(addr) | (readMem8(addr + 1) << 8);
     }
 
     public void writeMem16(long addr, int value) {
+        if (addr >= 0 && addr <= memory.length - 2 && noVgaHook(addr, 2)) {
+            SHORT_LE.set(memory, (int) addr, (short) value);
+            return;
+        }
         writeMem8(addr, value & 0xFF);
         writeMem8(addr + 1, (value >> 8) & 0xFF);
     }
 
     public int readMem32(long addr) {
+        if (addr >= 0 && addr <= memory.length - 4) {
+            return (int) INT_LE.get(memory, (int) addr);
+        }
         return readMem16(addr) | (readMem16(addr + 2) << 16);
     }
 
     public void writeMem32(long addr, int value) {
+        if (addr >= 0 && addr <= memory.length - 4 && noVgaHook(addr, 4)) {
+            INT_LE.set(memory, (int) addr, value);
+            return;
+        }
         writeMem16(addr, value & 0xFFFF);
         writeMem16(addr + 2, (value >> 16) & 0xFFFF);
     }
 
     public long readMem64(long addr) {
+        if (addr >= 0 && addr <= memory.length - 8) {
+            return (long) LONG_LE.get(memory, (int) addr);
+        }
         return (readMem32(addr) & 0xFFFFFFFFL) | ((long) readMem32(addr + 4) << 32);
     }
 
     public void writeMem64(long addr, long value) {
+        if (addr >= 0 && addr <= memory.length - 8 && noVgaHook(addr, 8)) {
+            LONG_LE.set(memory, (int) addr, value);
+            return;
+        }
         writeMem32(addr, (int) value);
         writeMem32(addr + 4, (int) (value >>> 32));
     }
@@ -630,7 +708,7 @@ public class X86Core implements iCPU
 
     @Override
     public int acc() {
-        return regs32[REG_EAX];
+        return getReg(REG_EAX);
     }
 
     @Override
@@ -666,7 +744,7 @@ public class X86Core implements iCPU
 
     @Override
     public void acc(int i) {
-        regs32[REG_EAX] = i;
+        setReg(REG_EAX, i);
     }
 
     @Override
@@ -726,12 +804,12 @@ public class X86Core implements iCPU
 
     @Override
     public int b() {
-        return regs32[REG_EBX];
+        return getReg(REG_EBX);
     }
 
     @Override
     public void b(int i) {
-        regs32[REG_EBX] = i;
+        setReg(REG_EBX, i);
     }
 
     @Override
@@ -871,11 +949,10 @@ public class X86Core implements iCPU
     }
 
     public int getFlags() {
-        return flags32;
+        return (int) rflags64;
     }
 
     public void setFlags(int flags) {
-        this.flags32 = flags;
         this.rflags64 = flags & 0xFFFFFFFFL;
     }
 

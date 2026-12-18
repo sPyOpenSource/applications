@@ -5,6 +5,7 @@ package jCPU;
 
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.datatransfer.StringSelection;
 import java.io.*;
 
 import javax.swing.*;
@@ -17,13 +18,13 @@ import j51.swing.*;
 import jCPU.JVM.ByteCode;
 import jCPU.MCS51.CPU;
 import jCPU.MCS51.MCS51Performance;
+import jCPU.arm.SparseRamRegion;
 import jCPU.x86.X86FatFileSystem;
 import jCPU.x86.X86IdeController;
 import jCPU.x86.X86IdeDevice;
 
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.awt.datatransfer.StringSelection;
 import java.util.Enumeration;
 import java.util.Iterator;
 import java.util.jar.JarEntry;
@@ -70,6 +71,15 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	private final JTextPane codeText;
 	private final JInfo info;
 	private final JTextArea messages;
+	private final JX86Registers x86Registers;
+
+	private final JLabel statusCpu = new JLabel("CPU: -");
+	private final JLabel statusMode = new JLabel("Mode: -");
+	private final JLabel statusPc = new JLabel("PC: -");
+	private final JLabel statusState = new JLabel("State: -");
+	private final JLabel statusEvent = new JLabel(" ");
+	private final Timer debugTimer = new Timer(250, e -> refreshDebugState());
+	private boolean emulating;
 
 	private JToolBar toolBar = new JToolBar();
 	private final JTabbedPane tp;
@@ -112,6 +122,8 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	/** Optional command-line path to a hard disk image to auto-attach AND UEFI-boot after CPU selection. */
 	private String autoHddUefiBootPath;
 
+	private static final int MAX_GUI_CODE_SCAN = 1 << 20;
+
 	GUI(){
 		setTitle("J51 1.05 $Revision: 70 $ - Created by mario@viara.eu");
 
@@ -132,6 +144,11 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		messages.setEditable(false);
 		messages.setFont(new Font("Monospaced", Font.PLAIN, 12));
 
+		x86Registers = new JX86Registers();
+		x86Registers.setVisible(false);
+		debugTimer.setRepeats(true);
+		debugTimer.setInitialDelay(0);
+
 		createMenuBar();
 		register.setChangeListener(this);
 
@@ -151,7 +168,8 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		// screen). Clamp both sides to a minimum height and position the
 		// divider once the pane has a real size.
 		bottomSplit.setDividerLocation(0.58);
-		assembly.setMinimumSize(new Dimension(0, 170));
+		assembly.setMinimumSize(new Dimension(0, 220));
+		assembly.setPreferredSize(new Dimension(0, 220));
 		tp.setMinimumSize(new Dimension(0, 140));
 		bottomSplit.addComponentListener(new java.awt.event.ComponentAdapter() {
 			@Override
@@ -163,6 +181,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 
 		JPanel leftPanel = new JPanel(new BorderLayout());
 		//leftPanel.add(register, BorderLayout.NORTH);
+		leftPanel.add(x86Registers, BorderLayout.NORTH);
 		leftPanel.add(bottomSplit, BorderLayout.CENTER);
 
 		JScrollPane peripheralScroll = new JScrollPane(peripheral);
@@ -175,10 +194,14 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		JScrollPane messagesScroll = new JScrollPane(messages);
 		messagesScroll.setBorder(BorderFactory.createTitledBorder("Messages"));
 
+		JPanel south = new JPanel(new BorderLayout());
+		south.add(createStatusBar(), BorderLayout.NORTH);
+		south.add(messagesScroll, BorderLayout.CENTER);
+
 		setLayout(new BorderLayout());
 		add(toolBar, BorderLayout.NORTH);
 		add(mainSplit, BorderLayout.CENTER);
-		add(messagesScroll, BorderLayout.SOUTH);
+		add(south, BorderLayout.SOUTH);
 
 		panels.add(info);
 		panels.add(assembly);
@@ -188,6 +211,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		panels.add(code);
 		panels.add(csr);
 		panels.add(register);
+		panels.add(x86Registers);
 		panels.add(peripheral);
 
 		addWindowListener(new WindowAdapter()
@@ -236,6 +260,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					Class c = Class.forName(name);
 					setProgress("Loading class");
 					iCPU newCpu = (iCPU)c.newInstance();
+					final boolean isX86 = newCpu instanceof jCPU.x86.CPU;
 					info.reset.setValue(0);
 					GUI.this.cpu = newCpu;
 					setProgress("Reset cpu");
@@ -253,6 +278,27 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					emulation(false);
 					messages(cpu.toString());
 					updateTabs();
+					SwingUtilities.invokeLater(() -> {
+						if (GUI.this.cpu != newCpu) {
+							return;
+						}
+						code.setWideAddresses(isX86);
+						x86Registers.setVisible(isX86);
+						if (x86Registers.getParent() != null) {
+							x86Registers.getParent().revalidate();
+						}
+						x86Registers.update(true);
+						updateStatusBar();
+						// Populate the assembler from the current PC right after
+						// CPU load so the panel is not empty until the user
+						// triggers a PC-related action. For x86 with a boot
+						// address, showX86BootAddress() re-bases from the boot
+						// PC immediately after.
+						assembly.update(false);
+						if (isX86) {
+							showX86BootAddress((jCPU.x86.CPU) newCpu);
+						}
+					});
 					setProgress("Garbage collection");
 					System.gc();
 				} catch (ClassNotFoundException ex) {
@@ -270,9 +316,14 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		w.start();
 	}
 
+	private int codeScanSize()
+	{
+		return cpu == null ? 0 : Math.min(cpu.getCodeSize(), MAX_GUI_CODE_SCAN);
+	}
+
 	private void erase()
 	{
-		for (int i = 0 ; i < cpu.getCodeSize() ; i++){
+		for (int i = 0 ; i < codeScanSize() ; i++){
 			cpu.code(i, 0xff);
 		}
 	}
@@ -376,8 +427,11 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	private void installHighlightListener()
 	{
 		codeText.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                        @Override
 			public void insertUpdate(javax.swing.event.DocumentEvent e) { requestHighlight(); }
+                        @Override
 			public void removeUpdate(javax.swing.event.DocumentEvent e) { requestHighlight(); }
+                        @Override
 			public void changedUpdate(javax.swing.event.DocumentEvent e) { requestHighlight(); }
 		});
 	}
@@ -393,6 +447,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			// Defer: the DocumentListener fires while holding the document write lock;
 			// setCharacterAttributes would mutate during notification and throw.
 			SwingUtilities.invokeLater(new Runnable(){
+                                @Override
 				public void run(){ refreshHighlight(); }
 			});
 		}
@@ -419,8 +474,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		updateTabs();
 
 		// Auto-load floppy and/or UEFI firmware from command-line arguments.
-		if (GUI.this.cpu instanceof jCPU.x86.CPU) {
-			jCPU.x86.CPU x86Cpu = (jCPU.x86.CPU) GUI.this.cpu;
+		if (GUI.this.cpu instanceof jCPU.x86.CPU x86Cpu) {
 			if (autoFloppyPath != null) {
 				try {
 					x86Cpu.attachFloppyImage(autoFloppyPath);
@@ -435,6 +489,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					messages("Failed to auto-load OVMF firmware: " + autoOvmfPath);
 				} else {
 					x86Cpu.setPC(x86Cpu.getOvmfResetVector());
+					showX86BootAddress(x86Cpu);
 					messages("Auto-loaded OVMF firmware: " + size + " bytes. PC set to reset vector 0x"
 							+ Integer.toHexString(x86Cpu.getOvmfResetVector())
 							+ ". Click Go to start.");
@@ -447,6 +502,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					boolean ok = x86Cpu.floppyBoot();
 					if (ok) {
 						messages("Auto-booted floppy: PC jumped to 0x7C00");
+						showX86BootAddress(x86Cpu);
 					} else {
 						messages("Auto-boot floppy failed: no bootable sector found");
 					}
@@ -462,6 +518,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					if (entryPoint != 0) {
 						messages("UEFI boot entry point: 0x" + Long.toHexString(entryPoint));
 						x86Cpu.setPC64(entryPoint);
+						showX86BootAddress(x86Cpu);
 					} else {
 						messages("UEFI boot failed: no bootable ESP found on disk");
 					}
@@ -495,6 +552,10 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		SwingUtilities.invokeLater(() -> {
 			messages.append(msg + "\n");
 			messages.setCaretPosition(messages.getDocument().getLength());
+			if (!msg.startsWith("CPU Usage")) {
+				setStatusEvent(msg, msg.startsWith("[ERROR]"));
+			}
+			updateStatusBar();
 		});
 	}
 
@@ -508,6 +569,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 
 	private void emulation(boolean mode)
 	{
+		emulating = mode;
 		if (cpu != null){
 			cpu.setEmulation(mode);
 		}
@@ -517,7 +579,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		actionDebugReset.setEnabled(!mode);
 		actionDebugGo.setEnabled(!mode);
 		actionDebugTrace.setEnabled(!mode);
-		actionDebugStep.setEnabled(!mode);
+		actionDebugStep.setEnabled(!mode && (cpu == null || cpu.supportsStepOver()));
 		actionFileLoad.setEnabled(!mode);
 		actionFileExit.setEnabled(!mode);
 		actionToolsStatistics.setEnabled(!mode);
@@ -529,6 +591,12 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			panels.get(i).setEmulation(mode);
 		}
 
+		if (mode) {
+			debugTimer.start();
+		} else {
+			debugTimer.stop();
+		}
+		updateStatusBar();
 		updatePanel(false);
 	}
 
@@ -659,6 +727,90 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			b.setToolTipText(s);
 
 		return b;
+	}
+
+	private JComponent statusSeparator()
+	{
+		JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
+		separator.setPreferredSize(new Dimension(1, 16));
+		return separator;
+	}
+
+	private JPanel createStatusBar()
+	{
+		statusPc.setFont(new Font("Monospaced", Font.PLAIN, 12));
+		statusEvent.setFont(new Font("Monospaced", Font.PLAIN, 12));
+		statusEvent.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+
+		JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+		left.add(statusCpu);
+		left.add(statusSeparator());
+		left.add(statusMode);
+		left.add(statusSeparator());
+		left.add(statusPc);
+		left.add(statusSeparator());
+		left.add(statusState);
+
+		JPanel bar = new JPanel(new BorderLayout());
+		bar.add(left, BorderLayout.WEST);
+		bar.add(statusEvent, BorderLayout.CENTER);
+		Color separator = UIManager.getColor("Separator.foreground");
+		bar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0,
+				separator == null ? Color.GRAY : separator));
+		return bar;
+	}
+
+	private void updateStatusBar()
+	{
+		if (cpu == null) {
+			statusCpu.setText("CPU: -");
+			statusMode.setText("Mode: -");
+			statusPc.setText("PC: -");
+			statusState.setText("State: -");
+			return;
+		}
+
+		statusCpu.setText("CPU: " + cpu.getClass().getSimpleName());
+		if (cpu instanceof jCPU.x86.CPU x86) {
+			String mode = x86.isLongMode() ? "Long"
+					: (x86.getCore().isProtectedMode() ? "Protected" : "Real");
+			statusMode.setText("Mode: " + mode);
+			statusPc.setText(String.format("RIP: 0x%016X", x86.getPC64()));
+		} else {
+			statusMode.setText("Mode: -");
+			statusPc.setText(String.format("PC: 0x%08X", cpu.pc()));
+		}
+		statusState.setText("State: " + (emulating ? "Running" : "Paused"));
+	}
+
+	private void setStatusEvent(String message, boolean error)
+	{
+		String text = message == null ? "" : message;
+		int newline = text.indexOf('\n');
+		if (newline >= 0) {
+			text = text.substring(0, newline);
+		}
+		if (text.length() > 160) {
+			text = text.substring(0, 157) + "...";
+		}
+		statusEvent.setText(text);
+		Color normal = UIManager.getColor("Label.foreground");
+		statusEvent.setForeground(error ? Color.RED
+				: (normal == null ? Color.BLACK : normal));
+	}
+
+	private void refreshDebugState()
+	{
+		if (cpu == null) {
+			return;
+		}
+		if (x86Registers.isVisible()) {
+			x86Registers.update(false);
+		}
+		if (cpu instanceof jCPU.x86.CPU && code.isShowing()) {
+			code.update(false);
+		}
+		updateStatusBar();
 	}
 
 	void createMenuBar()
@@ -821,14 +973,28 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			FileInputStream fis = new FileInputStream(file);
 			byte[] code = fis.readAllBytes();
 			fis.close();
-			for(int i = 0; i < code.length; i++){
-				cpu.code(i, code[i]);
-			}
+                        if (cpu instanceof jCPU.arm.CPU){
+                            SparseRamRegion ram = method().getMemorySpace();
+                            if (ram == null) {
+                                throw new IOException("ARM CPU has no memory space; cannot load raw binary");
+                            }
+                            ram.load(code);
+                        } else {
+                            for(int i = 0; i < code.length; i++){
+                                cpu.code(i, code[i]);
+                            }
+                        }
 		} catch (IOException ex) {
 			throw new IOException("Failed to load raw binary " + path + ": " + ex.getMessage(), ex);
+		} catch (RuntimeException | Error ex) {
+			throw new IOException("Failed to load raw binary " + path + ": " + ex, ex);
 		}
 		messages("Raw binary loaded: " + path);
 	}
+
+    iCPU method() {
+        return cpu;
+    }
 
 	private void loadClass(String path) throws Exception
 	{
@@ -981,6 +1147,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			}
 			// Reset vector is 16 bytes below the top of physical memory.
 			x86Cpu.setPC(x86Cpu.getOvmfResetVector());
+			showX86BootAddress(x86Cpu);
 			messages("Loaded OVMF.fd: " + size + " bytes ending at 0x"
 					+ Integer.toHexString(x86Cpu.getOvmfResetVector() + 16)
 					+ ". PC set to reset vector 0x"
@@ -1231,6 +1398,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
                                                         } else {
                                                                 x86Cpu.setPC((int) entryPoint);
                                                         }
+                                                        showX86BootAddress(x86Cpu);
                                                         messages("UEFI boot: entry point at 0x" + Long.toHexString(entryPoint)
                                                                         + ". PC set. Click Go to start execution.");
                                                 } else {
@@ -1246,7 +1414,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		};
 		importMenu.add(importDisk);
 
-		AbstractAction importFloppy = new AbstractAction("Floppy Disk Image...")
+		AbstractAction importFloppy = new AbstractAction("Floppy Image...")
 		{
 			@Override
 			public void actionPerformed(ActionEvent e)
@@ -1272,6 +1440,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
                                                 boolean ok = x86Cpu.floppyBoot();
                                                 if (ok) {
                                                         x86Cpu.setPC(0x7C00);
+                                                        showX86BootAddress(x86Cpu);
                                                         messages("Floppy boot: boot sector loaded at 0x7C00, DL=0x00. PC set to 0x7C00. Click Go to start.");
                                                 } else {
                                                         messages("Floppy boot: no bootable 0x55AA sector found on attached floppy image.");
@@ -1508,7 +1677,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	void performProfile()
 	{
 		SortedLong sl = new SortedLong();
-		for (int i = 0 ; i < cpu.getCodeSize() ; i++)
+		for (int i = 0 ; i < codeScanSize() ; i++)
 		{
 			long counter = cpu.getExecutionCounter(i);
 			if (counter > 0)
@@ -1641,6 +1810,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					}
 					cpu.step();
 					updatePanel(false);
+					updateStatusBar();
 				} catch (Exception ex) {
 					showError("Failed to execute step: " + ex.getMessage(), ex);
 				}
@@ -1702,6 +1872,10 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			{
 				if (cpu == null) {
 					showError("No simulator loaded. Select a CPU from the CPU menu first.", null);
+					return;
+				}
+				if (!cpu.supportsStepOver()) {
+					messages("Step over is not implemented for this CPU. Use Step into instead.");
 					return;
 				}
 				thread = new Thread(() -> {
@@ -1804,6 +1978,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 						} else {
 							x86Cpu.setPC((int) entryPoint);
 						}
+						showX86BootAddress(x86Cpu);
 						messages("UEFI boot: entry point at 0x" + Long.toHexString(entryPoint)
 								+ ". PC set. Click Go to start execution.");
 					} else {
@@ -1814,7 +1989,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 				}
 			}
 		};
-		menu.add(actionDebugUefiBoot);
+		//menu.add(actionDebugUefiBoot);
 
 		AbstractAction actionDebugFloppyBoot = new AbstractAction("Floppy Boot")
 		{
@@ -1833,6 +2008,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					boolean ok = x86Cpu.floppyBoot();
 					if (ok) {
 						x86Cpu.setPC(0x7C00);
+						showX86BootAddress(x86Cpu);
 						messages("Floppy boot: boot sector loaded at 0x7C00, DL=0x00. PC set to 0x7C00. Click Go to start.");
 					} else {
 						messages("Floppy boot: no bootable 0x55AA sector found on attached floppy image.");
@@ -1842,7 +2018,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 				}
 			}
 		};
-		menu.add(actionDebugFloppyBoot);
+		//menu.add(actionDebugFloppyBoot);
 
 		menu.setMnemonic('D');
 
@@ -1884,6 +2060,17 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			Logger.getLogger(GUI.class.getName()).log(Level.SEVERE, null, ex);
 			System.exit(1);
 		}
+	}
+
+	private void showX86BootAddress(jCPU.x86.CPU x86Cpu)
+	{
+		int address = (int) x86Cpu.getPC64();
+		SwingUtilities.invokeLater(() -> {
+			code.setWideAddresses(true);
+			code.setAddress(address);
+			assembly.setStartAddress(address);
+			updatePanel(true);
+		});
 	}
 
 	public void updatePanel(boolean force)

@@ -201,8 +201,8 @@ public class JarmTool {
 		CP7 cp7 = new CP7(cpu);
 		cpu.mapCoprocessor(3, cp3);
 		cpu.mapCoprocessor(7, cp7);
-		cpu.getMemorySpace().mapRegion(0x00000000, new ByteArrayRegion(programSpace));
-		cpu.getMemorySpace().mapRegion(PROGRAM_ARGS_BLOCK_ADDR, new ByteArrayRegion(argSpace, false));
+		//cpu.getMemorySpace().mapRegion(0x00000000, new ByteArrayRegion(programSpace));
+		//cpu.getMemorySpace().mapRegion(PROGRAM_ARGS_BLOCK_ADDR, new ByteArrayRegion(argSpace, false));
 		cpu.reset(false, !littleEndian, false);
 		cpu.loadPC(entryPoint);
 		try {

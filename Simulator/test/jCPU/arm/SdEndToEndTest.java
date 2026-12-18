@@ -10,7 +10,7 @@ public class SdEndToEndTest {
         Files.write(tmp, new byte[4 * 512]); // 4 sectors so sector 3 exists
         try {
             // Boot through the loader, exactly like the CLI: controller is wired at EMMC_BASE
-            CPU cpu = Pi2Loader.loadImageWithSd(new byte[4], tmp.toString());
+            CPU cpu = Pi2.loadImageWithSd(new byte[4], tmp.toString());
             cpu.reset();
             VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 

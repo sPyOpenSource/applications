@@ -31,6 +31,7 @@ import java.awt.Graphics;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
+
 import java.awt.Image;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
@@ -70,6 +71,7 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JToolBar;
+
 import javax.swing.SwingConstants;
 import javax.swing.border.TitledBorder;
 import javax.swing.event.TableModelListener;
@@ -421,9 +423,9 @@ public class Emulate extends JFrame implements ActionListener,
        * @param mode the mode to sort by
        */
       public void setMode(int mode) {
-        if (mode!=curMode) {
-          curMode=mode;
-          mths=new TreeSet<>(comps.get(curMode));
+        if (mode != curMode) {
+          curMode = mode;
+          mths = new TreeSet<>(comps.get(curMode));
           insertMths(methStatMain);
           data.tableChanged(null);
         }
@@ -515,7 +517,7 @@ public class Emulate extends JFrame implements ActionListener,
       radio.add(callSort);
       radio.add(insSort);
       // Buttongroup for exclusive selection
-      ButtonGroup group=new ButtonGroup();
+      ButtonGroup group = new ButtonGroup();
       group.add(methodSort);
       group.add(callSort);
       group.add(insSort);

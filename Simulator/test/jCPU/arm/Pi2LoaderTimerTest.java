@@ -7,7 +7,7 @@ public class Pi2LoaderTimerTest {
     @Test
     public void testTimerMatchThroughMMIO() throws Exception {
         byte[] kernel = new byte[4];
-        CPU cpu = Pi2Loader.loadImage(kernel);
+        CPU cpu = Pi2.loadImage(kernel);
         cpu.reset();
 
         // Write C0 = 5 through MMIO (little-endian)

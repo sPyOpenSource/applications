@@ -62,7 +62,7 @@ public class Pi2BootParamsTest {
 
     @Test
     public void testInstallSetsBootRegisters() {
-        CPU cpu = Pi2Loader.loadImage(new byte[] {0, 0, 0, 0});
+        CPU cpu = Pi2.loadImage(new byte[] {0, 0, 0, 0});
         Pi2BootParams.install(cpu);
         assertEquals(0, cpu.readRegister(0));
         assertEquals(0, cpu.readRegister(1));
@@ -71,7 +71,7 @@ public class Pi2BootParamsTest {
 
     @Test
     public void testInstallCopiesDtbIntoRam() throws Exception {
-        CPU cpu = Pi2Loader.loadImage(new byte[] {0, 0, 0, 0});
+        CPU cpu = Pi2.loadImage(new byte[] {0, 0, 0, 0});
         Pi2BootParams.install(cpu);
         VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
         assertEquals(0xD00DFEED, vm.readInt(Pi2BootParams.DTB_ADDRESS, false, true));

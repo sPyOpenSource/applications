@@ -620,24 +620,24 @@ public class CPU implements iCPU {
     public String getDecodeAt(int pc) {
         // Cannot fetch even 2 bytes from an unmapped address
         if (!code.containsKey(pc) || !code.containsKey(pc + 1)) {
-            return String.format("     0x%08x: <unmapped>", pc);
+            return String.format("     <unmapped>");
         }
 
         int cInstr = code.read16(pc);
 
         // RVC compressed instruction: lowest two bits are not "11"
         if ((cInstr & 0x3) != 0x3) {
-            return String.format("     0x%08x: %04x  %s", pc, cInstr,
+            return String.format("     %04x  %s", cInstr,
                     decodeCompressed(cInstr, pc));
         }
 
         // 32-bit instruction: need all 4 bytes
         if (!code.containsKey(pc + 2) || !code.containsKey(pc + 3)) {
-            return String.format("     0x%08x: <unmapped>", pc);
+            return String.format("     <unmapped>");
         }
 
         int instr = code.read32(pc);
-        return String.format("     0x%08x: %08x  %s", pc, instr,
+        return String.format("     %08x  %s", instr,
                 decode32Bit(instr, pc));
     }
 

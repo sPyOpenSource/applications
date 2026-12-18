@@ -20,7 +20,7 @@ public class SdErrorHandlingTest {
         Path tmp = Files.createTempFile("sd", ".img");
         Files.write(tmp, new byte[2 * 512]); // sectors 0..1
         try {
-            CPU cpu = Pi2Loader.loadImageWithSd(new byte[4], tmp.toString());
+            CPU cpu = Pi2.loadImageWithSd(new byte[4], tmp.toString());
             cpu.reset();
             VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 
@@ -45,7 +45,7 @@ public class SdErrorHandlingTest {
         Path tmp = Files.createTempFile("sd", ".img");
         Files.write(tmp, new byte[2 * 512]);
         try {
-            CPU cpu = Pi2Loader.loadImageWithSd(new byte[4], tmp.toString());
+            CPU cpu = Pi2.loadImageWithSd(new byte[4], tmp.toString());
             cpu.reset();
             VirtualMemorySpace vm = cpu.getVirtualMemorySpace();
 

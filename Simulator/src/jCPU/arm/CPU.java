@@ -1,6 +1,12 @@
 package jCPU.arm;
 
 import j51.swing.VgaPeripheral;
+import static jCPU.arm.Pi2.HIGH_VECTOR_BASE;
+import static jCPU.arm.Pi2.HIGH_VECTOR_SIZE;
+import static jCPU.arm.Pi2.PAGE_OFFSET;
+import static jCPU.arm.Pi2.PAGE_OFFSET_3G;
+import static jCPU.arm.Pi2.findRam;
+import static jCPU.arm.Pi2.wireTimer;
 import java.io.PrintStream;
 import java.util.HashMap;
 import java.util.TreeSet;
@@ -246,7 +252,42 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 	}
 	/*** MEMORY MODEL ***/
 	private final PhysicalMemorySpace mem = new PhysicalMemorySpace();
-	public PhysicalMemorySpace getMemorySpace() { return mem; }
+        private final SparseRamRegion ram = new SparseRamRegion(0x40000000L);
+        @Override
+	public SparseRamRegion getMemorySpace() { return ram; }
+
+	@Override
+	public int getCodeSize() {
+		return (int) getMemorySpace().getRegionSize();
+	}
+
+	@Override
+	public int code(int i) {
+		return getMemorySpace().backingReadByte(i) & 0xFF;
+	}
+
+	@Override
+	public void code(int i, int code) {
+		getMemorySpace().backingWriteByte(i, (byte) code);
+	}
+
+	@Override
+	public int getLengthAt(int pc) {
+		return 4;
+	}
+
+	@Override
+	public String getDecodeAt(int pc) {
+		// Read instruction bytes from the emulated RAM (getMemorySpace()) instead
+		// of the empty nl.lxtreme.arm.CPU.code Memory, so the disassembly panel
+		// shows the loaded code instead of printing "Ignoring read from invalid
+		// address".  Reads from unwritten pages simply return 0.
+		int b0 = getMemorySpace().backingReadByte(pc) & 0xFF;
+		int b1 = getMemorySpace().backingReadByte(pc + 1) & 0xFF;
+		int b2 = getMemorySpace().backingReadByte(pc + 2) & 0xFF;
+		int b3 = getMemorySpace().backingReadByte(pc + 3) & 0xFF;
+		return String.format("     %02x%02x%02x%02x", b0, b1, b2, b3) + super.getDecodeAt((b0<<24)|(b1<<16)|(b2<<8)|(b3));
+	}
 	private final VirtualMemorySpace vm;
 	public VirtualMemorySpace getVirtualMemorySpace() { return vm; }
 	public int instructionReadWord(int address, boolean privileged) throws BusErrorException, AlignmentException, EscapeRetryException, EscapeCompleteException {
@@ -340,8 +381,22 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 			vm.registerPeripheral(Pi2MemoryMap.UART_EARLYCON_FIXMAP_BASE, Pi2MemoryMap.UART_SIZE, uart);
 		}
 		vm.registerPeripheral(VgaPeripheral.VGA_BASE, new VgaPeripheral());
-		mem.mapRegion(Pi2MemoryMap.RAM_BASE, new ByteArrayRegion(0x100000)); /* 1MB RAM at 0x0 */
-		
+                mem.mapRegion(Pi2MemoryMap.RAM_BASE, new ByteArrayRegion(0x100000)); /* 1MB RAM at 0x0 */
+		/* A real Pi 2 has 1 GiB of RAM (0x0–0x3FFFFFFF). Map it lazily so
+		 * both large kernel images and runtime writes far beyond the image
+		 * are handled. The 3G alias (0xC0000000) must cover kernel virtual
+		 * addresses up to ~0xFF000000, so the region needs the full 1 GiB. */
+                mem.unmapRegion(Pi2MemoryMap.RAM_BASE, findRam(mem));
+		mem.mapRegion(Pi2MemoryMap.RAM_BASE, ram);
+		mem.mapRegion(PAGE_OFFSET, ram);
+		mem.mapRegion(PAGE_OFFSET_3G, ram);
+
+		/* With SCTLR.V set, exceptions vector through 0xFFFF0000. That page
+		 * must be backed or the abort handler cannot be reached. */
+		mem.mapRegion(HIGH_VECTOR_BASE, new ByteArrayRegion(HIGH_VECTOR_SIZE));
+                Pi2BootParams.install(this);
+
+		wireTimer(this);
 		coprocessors[10] = new FPU(this);
 		coprocessors[11] = coprocessors[10];
 		coprocessors[14] = cp14 = new CP14(this);
