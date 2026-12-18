@@ -99,6 +99,92 @@ public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack
 	return 8.0;
     }
 
+    // ---- Fuel ----
+
+    /** Longest a drone may stay in the air (ticks, about 60 a second): 45 s. */
+    public static final int MAX_AIR_TICKS = 45 * 60;
+    /** Extra ticks allowed for lining up and landing on the runway. */
+    private static final int LANDING_ALLOWANCE_TICKS = 4 * 60;
+    /** Ticks on the runway to refill an empty tank (9 s); a part-empty tank takes less. */
+    public static final int REFUEL_TICKS = 9 * 60;
+    private static final int REFUEL_PER_TICK = Math.max(1, MAX_AIR_TICKS / REFUEL_TICKS);
+    private int airTicks;
+    private boolean returningToRefuel;
+
+    /** Parked after landing with fuel still to take on: orders wait until it is full. */
+    public boolean isRefuelling() {
+	return !this.airborne && this.airTicks > 0 && !(this.currentActivity instanceof Land);
+    }
+
+    /** Ticks flown since the drone last landed. */
+    public int getAirTicks() {
+	return this.airTicks;
+    }
+
+    public boolean isReturningToRefuel() {
+	return this.returningToRefuel;
+    }
+
+    /** Ticks it would take to fly home from here and land. */
+    private int ticksToGetHome() {
+	if (this.homeBase == null) {
+	    return 0;
+	}
+	Pos home = this.homeBase.getPosition();
+	Pos me = this.getPosition();
+	double dist = Math.hypot(home.getX() - me.getX(), home.getY() - me.getY());
+	return (int) (dist / this.getFlySpeed()) + LANDING_ALLOWANCE_TICKS;
+    }
+
+    /** A live air field of ours to land on: the home base, or another with a free slot. */
+    private boolean findAirField() {
+	if (this.homeBase != null && !this.homeBase.isDead()) {
+	    return true;
+	}
+	if (this.owner == null) {
+	    return false;
+	}
+	for (Entity e : this.owner.entities) {
+	    if (e instanceof EntityAirField af && !af.isDead() && af.canDeployDrone()) {
+		af.droneDeployed();
+		this.homeBase = af;
+		return true;
+	    }
+	}
+	return false;
+    }
+
+    /** Burns fuel in the air, refuels on the ground and heads home in time to land. */
+    private void updateFuel() {
+	if (!this.airborne) {
+	    // On the runway: the tank is refilled once the drone has stopped (see updateEntity).
+	    this.returningToRefuel = false;
+	    return;
+	}
+	this.airTicks++;
+	if (this.currentActivity instanceof Land) {
+	    return;
+	}
+	if (!findAirField()) {
+	    if (this.airTicks >= MAX_AIR_TICKS) {
+		// Nowhere to land: out of fuel, the drone comes down.
+		this.owner.world.spawnExplosionAt(this.getPosition(), "veh-hit2.shp");
+		this.setHp(0);
+		this.setDead();
+	    }
+	    return;
+	}
+	if (this.returningToRefuel || this.airTicks + ticksToGetHome() >= MAX_AIR_TICKS) {
+	    // Running low (or a new order pulled it away): break off and go land.
+	    this.returningToRefuel = true;
+	    this.cancelActivity();
+	    this.currentActivity = null;
+	    this.attack.cancelAttack();
+	    this.attack.isAttacking = false;
+	    this.queueActivity(new Land(this, this.homeBase));
+	}
+    }
+
     // ---- Suicide attack ----
 
     /** At or below this share of its HP, a drone dives into what it is attacking. */
@@ -145,6 +231,11 @@ public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack
 
     @Override
     public void updateEntity(long delta) {
+	if (!this.isDead() && this.isRefuelling()) {
+	    // Parked and refuelling: no takeoff until the tank is full.
+	    this.airTicks = Math.max(0, this.airTicks - REFUEL_PER_TICK);
+	    return;
+	}
 	super.updateEntity(delta);
 	// Hurt badly while strafing: turn the run into a dive at the same target.
 	if (!this.diving && !this.isDead() && this.currentActivity instanceof AttackRun run
@@ -154,6 +245,11 @@ public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack
 	// Dead after the hit, or diving: no more targeting, landing or strafing.
 	if (this.isDead() || this.diving) {
 	    return;
+	}
+
+	this.updateFuel();
+	if (this.isDead() || this.returningToRefuel) {
+	    return; // heading home: no new targets on the way
 	}
 
 	// Nothing to do in the air for a while: go home and land.
