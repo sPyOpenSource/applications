@@ -79,26 +79,47 @@ public abstract class Projectile extends Entity implements IEffect {
 	//this.posY = this.pos.getY() - this.pos.getZ(); // Z is height above ground
     }
 
+    /** The projectile's picture, kept in step with its position and heading. */
+    protected ImageView view;
+    private final java.util.HashMap<Integer, javafx.scene.image.Image> frames = new java.util.HashMap<>();
+
     @Override
     public StackPane renderEntity() {
-	if (this.projectileSq != null) {
-	    ImageView view = new ImageView(this.projectileSq.render());
-            view.setX(this.pos.getX() - this.sizeWidth / 2);
-            view.setY(this.pos.getY() - this.pos.getZ() - this.sizeHeight / 2);
-            StackPane combined = new StackPane();
-            combined.getChildren().add(view);
-            Path path = new Path();
-            MoveTo moveTo = new MoveTo(sourcePos.getX(), sourcePos.getY());
-            LineTo lineTo = new LineTo(passiveTargetPos.getX(), passiveTargetPos.getY());
-            path.getElements().addAll(moveTo, lineTo);
-            PathTransition pathTransition = new PathTransition();
-            pathTransition.setDuration(Duration.millis(1000));
-            pathTransition.setPath(path);
-            pathTransition.setCycleCount(1);
-            pathTransition.setNode(view);
-            Platform.runLater(pathTransition::play);
-            return combined;
+	if (this.projectileSq == null) {
+	    return null;
 	}
-        return null;
-    }    
+	// It used to draw one frame at launch (facing 0, north, since the
+	// sequence had not been told the facing yet) and slide it in a straight
+	// line for a fixed second, whatever the projectile really did.
+	this.view = new ImageView();
+	this.view.setMouseTransparent(true);
+	this.syncView();
+	StackPane combined = new StackPane();
+	combined.getChildren().add(this.view);
+	return combined;
+    }
+
+    /** Puts the picture where the projectile is, turned the way it flies. */
+    protected void syncView() {
+	if (this.view == null || this.projectileSq == null || this.pos == null) {
+	    return;
+	}
+	this.projectileSq.setFacing(this.currentFacing);
+	int index = this.projectileSq.imageIndex();
+	javafx.scene.image.Image img = this.frames.computeIfAbsent(index, k -> this.projectileSq.render());
+	if (this.view.getImage() != img) {
+	    this.view.setImage(img);
+	}
+	this.view.setX(this.pos.getX() - img.getWidth() / 2);
+	this.view.setY(this.pos.getY() - this.pos.getZ() - img.getHeight() / 2);
+    }
+
+    /** The frame of the projectile's sprite shown now (for tests). */
+    public int shownFrameIndex() {
+	if (this.projectileSq == null) {
+	    return -1;
+	}
+	this.projectileSq.setFacing(this.currentFacing);
+	return this.projectileSq.imageIndex();
+    }
 }
