@@ -171,6 +171,11 @@ public abstract class EntityInfantry extends MobileEntity implements IShroudReve
 	return EntityInfantry.DEFAULT_MOVE_SPEED;// * 10;
     }
 
+    /** Game ticks between steps of the animation; fast runners step more often. */
+    protected int getAnimationTicksPerStep() {
+	return ANIMATION_TICKS_PER_STEP;
+    }
+
     @Override
     public void updateEntity(long delta) {
 	super.updateEntity(delta);
@@ -187,7 +192,7 @@ public abstract class EntityInfantry extends MobileEntity implements IShroudReve
 
 	// The first draw runs an update before the picture exists.
 	if (this.currentSequence != null && getImageView() != null) {
-	    if (++this.animationTicks >= ANIMATION_TICKS_PER_STEP) {
+	    if (++this.animationTicks >= getAnimationTicksPerStep()) {
 		this.animationTicks = 0;
 		this.currentSequence.update(this.currentFacing);
 	    } else {

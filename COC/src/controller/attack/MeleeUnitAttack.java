@@ -36,11 +36,12 @@ public abstract class MeleeUnitAttack extends UnitAttack {
         path.getElements().addAll(moveTo, lineTo);
         double width = distance(unit.getImageView().getX(), unit.getImageView().getY(),
                 building.getImageView().getX(), building.getImageView().getY());
-        Transition transition = UnitMotion.walk(unit, path, (width / unit.getMoveSpeed()) * 400);
+        double travelMs = UnitMotion.travelMillis(unit, path);
+        Transition transition = UnitMotion.walk(unit, path, travelMs);
         runOnFx(transition::play);
         long start = System.currentTimeMillis();
         long elapsed = 0;
-        while (elapsed < (long) ((width / unit.getMoveSpeed()) * 400)) {
+        while (elapsed < (long) travelMs) {
             if (unit.getHp() <= 0) {
                 unit.setDead();
                 break;

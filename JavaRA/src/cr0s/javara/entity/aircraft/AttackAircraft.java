@@ -30,6 +30,9 @@ public class AttackAircraft extends AttackBase {
 	if (this.chooseArmamentForTarget(tgt) == null) {
 	    return null;
 	}
+	if (this.aircraft instanceof EntityDrone d && d.wantsToDiveAt(tgt)) {
+	    return d.beginDive(tgt);
+	}
 	return new AttackRun(this.aircraft, this, tgt);
     }
 }

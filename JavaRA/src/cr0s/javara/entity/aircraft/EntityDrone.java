@@ -1,4 +1,5 @@
 package cr0s.javara.entity.aircraft;
+import cr0s.javara.entity.actor.EntityActor;
 
 import cr0s.javara.combat.Armament;
 import cr0s.javara.combat.attack.AttackBase;
@@ -98,9 +99,62 @@ public class EntityDrone extends EntityAircraft implements IHaveCost, ICanAttack
 	return 8.0;
     }
 
+    // ---- Suicide attack ----
+
+    /** At or below this share of its HP, a drone dives into what it is attacking. */
+    public static final double DIVE_AT_HP_FRACTION = 0.35;
+    private boolean diving;
+
+    public boolean isDiving() {
+	return this.diving;
+    }
+
+    /**
+     * Whether to fly into this target instead of strafing it: buildings (the
+     * gun barely scratches them), or anything once the drone is badly hurt
+     * and would be lost anyway.
+     */
+    public boolean wantsToDiveAt(Target tgt) {
+	if (tgt == null || !(tgt.getTargetEntity() instanceof EntityActor)) {
+	    return false;
+	}
+	if (tgt.getTargetEntity() instanceof cr0s.javara.entity.building.EntityBuilding b
+		&& !(b instanceof cr0s.javara.entity.building.common.EntityWall)) {
+	    return true;
+	}
+	return this.getHp() <= this.getMaxHp() * DIVE_AT_HP_FRACTION;
+    }
+
+    /** The dive activity at this target; the drone is lost when it hits. */
+    public KamikazeDive beginDive(Target tgt) {
+	this.diving = true;
+	return new KamikazeDive(this, tgt);
+    }
+
+    /** Starts a dive now, dropping whatever the drone was doing. */
+    public boolean diveAt(Target tgt) {
+	if (this.diving || this.isDead() || tgt == null || !tgt.isValidFor(this)) {
+	    return false;
+	}
+	this.cancelActivity();
+	this.currentActivity = null;
+	this.attack.isAttacking = false;
+	this.queueActivity(beginDive(tgt));
+	return true;
+    }
+
     @Override
     public void updateEntity(long delta) {
 	super.updateEntity(delta);
+	// Hurt badly while strafing: turn the run into a dive at the same target.
+	if (!this.diving && !this.isDead() && this.currentActivity instanceof AttackRun run
+		&& this.getHp() <= this.getMaxHp() * DIVE_AT_HP_FRACTION) {
+	    this.diveAt(run.getTarget());
+	}
+	// Dead after the hit, or diving: no more targeting, landing or strafing.
+	if (this.isDead() || this.diving) {
+	    return;
+	}
 
 	// Nothing to do in the air for a while: go home and land.
 	if (this.isIdle() && this.airborne && this.homeBase != null && !this.homeBase.isDead()) {

@@ -23,6 +23,10 @@ public class AttackRun extends Activity {
 	this.target = target;
     }
 
+    public Target getTarget() {
+	return this.target;
+    }
+
     @Override
     public Activity tick(EntityActor a) {
 	if (this.isCancelled || !this.target.isValidFor(this.aircraft)) {

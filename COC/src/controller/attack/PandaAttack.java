@@ -36,6 +36,8 @@ public class PandaAttack extends Thread {
         this.viewPandaAttackR = new ImageView(panda.getImages().get(3));
         this.map = map;
         panda.setImageView(new ImageView(viewPandaL.getImage()));
+        // rolling ball and standing panda differ in shape: keep it on the ground
+        Proportions.contain(panda.getImageView(), 1);
         this.map.getAttackingHeroes().add(panda);
         this.mediaViewMove = new MediaView(mediaPlayerMove);
         root.getChildren().add(mediaViewMove);
@@ -135,11 +137,12 @@ public class PandaAttack extends Thread {
                 Platform.runLater(mediaPlayerMove::play);
             }
             path.getElements().addAll(moveTo, lineTo);
-            Transition transition = UnitMotion.walk(panda, path, (widthLowe / panda.getMoveSpeed()) * 400);
+            double travelMs = UnitMotion.travelMillis(panda, path);
+            Transition transition = UnitMotion.walk(panda, path, travelMs);
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
-            while (elapsedTime < (long) ((widthLowe / panda.getMoveSpeed()) * 400)) {
+            while (elapsedTime < (long) travelMs) {
                 if (panda.getHp() <= 0){
                     panda.setDead();
                     break;

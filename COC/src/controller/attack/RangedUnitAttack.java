@@ -66,11 +66,12 @@ public abstract class RangedUnitAttack extends UnitAttack {
             LineTo lineTo = new LineTo(nearestPointLineTo[0], nearestPointLineTo[1]);
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            Transition transition = UnitMotion.walk(unit, path, (widthLowe / unit.getMoveSpeed()) * 400);
+            double travelMs = UnitMotion.travelMillis(unit, path);
+            Transition transition = UnitMotion.walk(unit, path, travelMs);
             runOnFx(transition::play);
             long start = System.currentTimeMillis();
             long elapsed = 0;
-            while (elapsed < (long) ((widthLowe / unit.getMoveSpeed()) * 400)) {
+            while (elapsed < (long) travelMs) {
                 if (unit.getHp() <= 0) {
                     unit.setDead();
                     break;

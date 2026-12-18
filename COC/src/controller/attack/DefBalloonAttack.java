@@ -29,6 +29,8 @@ public class DefBalloonAttack extends Thread {
         this.viewBalloonAttack = new ImageView(defBalloon.getImages().get(1));
         this.map = map;
         defBalloon.setImageView(new ImageView(viewBalloonMove.getImage()));
+        // the attack art adds room for falling bombs below: keep the balloon's top still
+        Proportions.fitWidth(defBalloon.getImageView(), 0);
         this.map.getAttackingHeroes().add(defBalloon);
     }
     
@@ -116,7 +118,8 @@ public class DefBalloonAttack extends Thread {
             LineTo lineTo = new LineTo(building.getImageView().getX()+(building.getImageView().getFitWidth()/2),building.getImageView().getY());
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            Transition transition = UnitMotion.walk(defBalloon, path, (widthLowe / defBalloon.getMoveSpeed()) * 400);
+            double travelMs = UnitMotion.travelMillis(defBalloon, path);
+            Transition transition = UnitMotion.walk(defBalloon, path, travelMs);
             final EntityBuilding targetBuilding = building;
             transition.setOnFinished(e -> {
                 if (!defBalloon.isDead()) {
@@ -129,7 +132,7 @@ public class DefBalloonAttack extends Thread {
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
-            while (elapsedTime < (long) ((widthLowe / defBalloon.getMoveSpeed()) * 400)) {
+            while (elapsedTime < (long) travelMs) {
                 if (defBalloon.getHp() <= 0){
                     defBalloon.setDead();
                     Platform.runLater(() -> AttackEffects.unitDeath(root, defBalloon.getImageView()));

@@ -30,6 +30,7 @@ public class ArcherBalloonAttack extends Thread {
         this.viewBalloon = new ImageView(archerBalloon.getImages().get(0));
         this.map = map;
         archerBalloon.setImageView(viewBalloon);
+        Proportions.fitWidth(viewBalloon, 0.5);
         this.map.getAttackingHeroes().add(archerBalloon);
         this.nearestPointLineTo = new double[2];
     }
@@ -121,11 +122,12 @@ public class ArcherBalloonAttack extends Thread {
             LineTo lineTo = new LineTo(nearestPointLineTo[0], nearestPointLineTo[1]);
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            Transition transition = UnitMotion.walk(archerBalloon, path, (widthLowe / archerBalloon.getMoveSpeed()) * 400);
+            double travelMs = UnitMotion.travelMillis(archerBalloon, path);
+            Transition transition = UnitMotion.walk(archerBalloon, path, travelMs);
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
-            while (elapsedTime < (long) ((widthLowe / archerBalloon.getMoveSpeed()) * 400)) {
+            while (elapsedTime < (long) travelMs) {
                 if (archerBalloon.getHp() <= 0){
                     archerBalloon.setDead();
                     break;

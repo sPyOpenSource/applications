@@ -17,6 +17,8 @@ import javafx.util.Duration;
 import cr0s.javara.entity.MobileEntity;
 import cr0s.javara.entity.infantry.EntityGrenadeTrooper;
 import cr0s.javara.entity.aircraft.DefBalloon;
+import cr0s.javara.entity.aircraft.Dragon;
+import cr0s.javara.entity.aircraft.EntityAircraft;
 import cr0s.javara.entity.aircraft.GoblinBalloon;
 import cr0s.javara.entity.infantry.china.Barbarian;
 import cr0s.javara.entity.infantry.china.Wizard;
@@ -26,7 +28,7 @@ import cr0s.javara.resources.ShpTexture;
 /**
  * Moves units by their real position (ImageView x/y) and animates them while
  * they go: infantry cycle the run frames of their sprite sheet in the
- * direction of travel, other ground units waddle and balloons fly level. Also knows where an infantry
+ * direction of travel, other ground units waddle, and fliers glide level with eased starts and stops. Also knows where an infantry
  * unit's hands are, so shots can leave from them.
  */
 public final class UnitMotion {
@@ -46,6 +48,26 @@ public final class UnitMotion {
     public static Transition walk(MobileEntity unit, Path path, double millis) {
         LineTo end = (LineTo) path.getElements().get(path.getElements().size() - 1);
         return new Walk(unit, end.getX(), end.getY(), millis);
+    }
+
+    /** JavaRA advances its world one tick per JavaFX frame. */
+    private static final double JAVARA_TICKS_PER_SECOND = 60;
+
+    /**
+     * How long the move along {@code path} takes, from where the unit is now
+     * to the end point its centre should reach. Fliers use JavaRA's own
+     * cruise speed (pixels per tick); ground units keep COC's original
+     * pace of {@code getMoveSpeed()} pixels per 400 ms.
+     */
+    public static double travelMillis(MobileEntity unit, Path path) {
+        LineTo end = (LineTo) path.getElements().get(path.getElements().size() - 1);
+        ImageView view = unit.getImageView();
+        Bounds b = view.getLayoutBounds();
+        double distance = Math.hypot(end.getX() - b.getCenterX(), end.getY() - b.getCenterY());
+        double pixelsPerSecond = unit instanceof EntityAircraft aircraft
+                ? aircraft.getFlySpeed() * JAVARA_TICKS_PER_SECOND
+                : unit.getMoveSpeed() * 1000.0 / 400.0;
+        return Math.max(1, distance / pixelsPerSecond * 1000.0);
     }
 
     /** Turns an infantry unit to look at a point (parent coordinates). */
@@ -110,10 +132,12 @@ public final class UnitMotion {
             this.endCy = endCy;
             this.millis = Math.max(1, millis);
             this.sheet = Sheet.of(unit);
-            // balloons drift level: only units on foot waddle
-            this.waddles = !(unit instanceof DefBalloon) && !(unit instanceof GoblinBalloon);
+            // fliers stay level: only units on foot waddle
+            boolean flier = unit instanceof DefBalloon || unit instanceof GoblinBalloon || unit instanceof Dragon;
+            this.waddles = !flier;
             setCycleDuration(Duration.millis(this.millis));
-            setInterpolator(Interpolator.LINEAR);
+            // fliers speed up and slow down instead of starting and stopping dead
+            setInterpolator(flier ? Interpolator.EASE_BOTH : Interpolator.LINEAR);
         }
 
         private void begin() {

@@ -26,6 +26,8 @@ public abstract class UnitAttack extends Thread {
         this.unit = unit;
         this.sprite = new ImageView(unit.getImages().get(0));
         unit.setImageView(new ImageView(sprite.getImage()));
+        // infantry frames are 50x39: keep the feet (frame centre) where they were
+        Proportions.fitWidth(unit.getImageView(), 0.5);
         map.getAttackingHeroes().add(unit);
     }
 

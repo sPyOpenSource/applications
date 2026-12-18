@@ -29,6 +29,7 @@ public class GoblinBalloonAttack extends Thread {
         this.viewBalloonAttack = new ImageView(goblinBalloon.getImages().get(1));
         this.map = map;
         goblinBalloon.setImageView(new ImageView(viewBalloonMove.getImage()));
+        Proportions.fitWidth(goblinBalloon.getImageView(), 0);
         this.map.getAttackingHeroes().add(goblinBalloon);
     }
     
@@ -122,7 +123,8 @@ public class GoblinBalloonAttack extends Thread {
             LineTo lineTo = new LineTo(building.getImageView().getX()+(building.getImageView().getFitWidth()/2),building.getImageView().getY());
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            Transition transition = UnitMotion.walk(goblinBalloon, path, (widthLowe / goblinBalloon.getMoveSpeed()) * 400);
+            double travelMs = UnitMotion.travelMillis(goblinBalloon, path);
+            Transition transition = UnitMotion.walk(goblinBalloon, path, travelMs);
             final EntityBuilding targetBuilding = building;
             transition.setOnFinished(e -> {
                 if (!goblinBalloon.isDead()) {
@@ -135,7 +137,7 @@ public class GoblinBalloonAttack extends Thread {
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
-            while (elapsedTime < (long) ((widthLowe / goblinBalloon.getMoveSpeed()) * 400)) {
+            while (elapsedTime < (long) travelMs) {
                 if (goblinBalloon.getHp() <= 0){
                     goblinBalloon.setDead();
                     break;

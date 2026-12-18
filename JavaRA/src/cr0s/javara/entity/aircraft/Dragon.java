@@ -93,7 +93,7 @@ public class Dragon extends EntityAircraft implements IHaveCost, ICanAttack {
     }
 
     @Override
-    public float getMoveSpeed(){ return 1.2f; } // 8 ticks per cell    
+    public float getMoveSpeed(){ return 0.6f; } // 14 ticks per cell: big and heavy, a bit slower than a heavy tank    
     @Override
     public int getMinimumEnoughRange(){ return 4; }
     @Override
