@@ -80,7 +80,10 @@ public class EntityTeslaCoil extends Defensive implements ISelectable, IPowerCon
 	this.attack.setRechargeTicks(20 * 3);
 
 	this.arma = new Armament(this, new WeaponTeslaZap());
-	this.arma.addBarrel(new Pos(0, 10, 32), 0);
+	// Zap from the ball on top of the coil: the building's centre point
+	// (x, y in pixels; z lifts it). It used to start 10 px sideways (turning
+	// with the facing) and 32 px up, i.e. in the air above the coil.
+	this.arma.addBarrel(new Pos(0.0, 0.0, 1.0), 0);
 
 	this.attack.addArmament(this.arma);
 

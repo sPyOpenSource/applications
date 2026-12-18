@@ -60,6 +60,7 @@ public class EntityTanya extends EntityInfantry implements ISelectable, IHaveCos
 
 	this.ordersList.addAll(this.attack.getOrders());
 	this.autoTarget = new AutoTarget(this, this.attack);
+	this.giveKnife(); // stabs enemy foot soldiers at close range
 
 	this.setName("e7");
     }

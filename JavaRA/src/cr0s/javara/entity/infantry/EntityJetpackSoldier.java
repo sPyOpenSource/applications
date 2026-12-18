@@ -60,6 +60,7 @@ public class EntityJetpackSoldier extends EntityInfantry implements ISelectable,
 
 	this.ordersList.addAll(this.attack.getOrders());
 	this.autoTarget = new AutoTarget(this, this.attack);
+	this.giveKnife(); // stabs enemy foot soldiers at close range
 
 	this.setName("e5");
     }

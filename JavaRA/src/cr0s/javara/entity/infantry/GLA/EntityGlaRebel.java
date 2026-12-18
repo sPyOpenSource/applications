@@ -56,6 +56,7 @@ public class EntityGlaRebel extends EntityInfantry implements ISelectable, IHave
 
         this.ordersList.addAll(this.attack.getOrders());
         this.autoTarget = new AutoTarget(this, this.attack);
+        this.giveKnife(); // stabs enemy foot soldiers at close range
 
         this.setName("glaRebel");
     }

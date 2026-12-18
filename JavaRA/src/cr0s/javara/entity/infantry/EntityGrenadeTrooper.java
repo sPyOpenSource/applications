@@ -65,6 +65,8 @@ public class EntityGrenadeTrooper extends EntityInfantry implements ISelectable,
 	
 	this.autoTarget = new AutoTarget(this, this.attack);
 	
+	this.giveKnife(); // stabs enemy foot soldiers at close range
+	
 	this.setName("e2");
     }
 

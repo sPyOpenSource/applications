@@ -31,6 +31,7 @@ import cr0s.javara.entity.building.BuildingType;
 import cr0s.javara.entity.building.EntityBuilding;
 import cr0s.javara.entity.building.EntityBuildingProgress;
 import cr0s.javara.entity.building.common.EntityConstructionYard;
+import cr0s.javara.entity.infantry.china.EntityHacker;
 import cr0s.javara.entity.vehicle.common.EntityHarvester;
 import cr0s.javara.entity.vehicle.common.EntityMcv;
 
@@ -103,6 +104,10 @@ public class AIPlayer extends Player {
 
     public int newProductionCashThreshold = 5000;
     public int idleBaseUnitsMaximum = 12;
+
+    /** Hackers kept at home to earn money; any beyond this fight as usual. */
+    public static final int MAX_HOME_HACKERS = 6;
+    private final ArrayList<EntityHacker> homeHackers = new ArrayList<>();
     public int rushAttackScanRadius = 15;
     public int protectUnitScanRadius = 15;
 
@@ -854,9 +859,14 @@ public class AIPlayer extends Player {
 	    }
 	}
 
+	this.homeHackers.removeIf(h -> h.isDead() || h.owner != this);
 	for (EntityActor a : newUnits) {
 	    if (a instanceof EntityHarvester) {
 		a.resolveOrder(new Order("Harvest", a, null, false));
+	    } else if (a instanceof EntityHacker && this.homeHackers.size() < MAX_HOME_HACKERS) {
+		// Hackers earn money standing still: keep them out of squads.
+		this.homeHackers.add((EntityHacker) a);
+		this.sendHackerHome(a);
 	    } else {
 		this.unitsHangingAroundTheBase.add(a);
 	    }
@@ -865,6 +875,36 @@ public class AIPlayer extends Player {
 
 	    this.activeUnits.add(a);
 	}
+    }
+
+    /** Walks a hacker to a free spot a few cells from the construction yard. */
+    private void sendHackerHome(EntityActor hacker) {
+	EntityBuilding home = null;
+	for (EntityBuilding b : this.getBase().getBuildings()) {
+	    if (b.isDead()) {
+		continue;
+	    }
+	    if (b instanceof EntityConstructionYard) {
+		home = b;
+		break;
+	    }
+	    if (home == null) {
+		home = b;
+	    }
+	}
+	if (home == null) {
+	    return; // no base: just stand and hack where it is
+	}
+	double angle = this.homeHackers.size() * (Math.PI * 2 / MAX_HOME_HACKERS);
+	double dist = 3 * 24;
+	Pos c = home.getPosition();
+	Pos spot = new Pos(c.getX() + Math.cos(angle) * dist, c.getY() + Math.sin(angle) * dist);
+	hacker.resolveOrder(new Order("Move", hacker, spot));
+    }
+
+    /** Hackers this AI keeps at home to make money. */
+    public java.util.List<EntityHacker> getHomeHackers() {
+	return this.homeHackers;
     }
 
     private void giveOrdersToIdleHarvesters() {

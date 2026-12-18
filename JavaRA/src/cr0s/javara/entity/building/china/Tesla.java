@@ -54,7 +54,8 @@ public class Tesla extends Defensive implements ISelectable, IPowerConsumer, ISh
 
         this.attack = new AttackTurreted(this);
         this.arma = new Armament(this, new WeaponTeslaZap());
-        this.arma.addBarrel(new Pos(8, 0, 0), 0);
+        // Zap from the tip at the top of the tower, not 8 px toward the target.
+        this.arma.addBarrel(new Pos(0.0, 0.0, 9.0), 0);
         this.attack.addArmament(this.arma);
 
         this.autoTarget = new AutoTarget(this, this.attack);

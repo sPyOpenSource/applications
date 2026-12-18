@@ -5,7 +5,11 @@ import java.util.HashMap;
 import mazesolver.Director;
 import mazesolver.Maze;
 
+import cr0s.javara.combat.Armament;
 import cr0s.javara.combat.ArmorType;
+import cr0s.javara.combat.weapon.WeaponKnife;
+import cr0s.javara.gameplay.Player;
+import cr0s.javara.util.RotationUtil;
 import cr0s.javara.combat.TargetType;
 import cr0s.javara.combat.Warhead;
 import cr0s.javara.combat.attack.AttackBase;
@@ -63,6 +67,11 @@ public abstract class EntityInfantry extends MobileEntity implements IShroudReve
     protected int currentFrame;
 
     protected Sequence currentSequence;
+
+    /** Close-combat knife, for soldiers that carry one (see {@link #giveKnife()}). */
+    protected Armament knife;
+    private int knifeScanTicks;
+    private static final int KNIFE_SCAN_INTERVAL = 5;
     protected Sequence standSequence;
     protected Sequence runSequence;    
     protected Sequence attackingSequence;
@@ -164,7 +173,10 @@ public abstract class EntityInfantry extends MobileEntity implements IShroudReve
 	    }
 	}
 
-	if (this.currentSequence != null) { 
+	this.updateKnife(delta);
+
+	// The first draw runs an update before the picture exists.
+	if (this.currentSequence != null && getImageView() != null) {
 	    this.currentSequence.update(this.currentFacing);
             getImageView().setImage(currentSequence.render());
 	}
@@ -216,6 +228,78 @@ public abstract class EntityInfantry extends MobileEntity implements IShroudReve
 	} else if (this.getCurrentAnimationState() == AnimationState.WAITING) {
 	    this.currentSequence = this.standSequence;
 	}
+    }
+
+    /** Gives this soldier a knife: it stabs enemy foot soldiers next to it instead of shooting. */
+    protected void giveKnife() {
+	this.knife = new Armament(this, new WeaponKnife());
+	this.knife.name = "knife";
+	this.knife.addBarrel(new Pos(0.0, 0.0, 0.0), 0);
+    }
+
+    public Armament getKnife() {
+	return this.knife;
+    }
+
+    private void updateKnife(long delta) {
+	// No stabbing before the soldier is on screen (its first draw runs an update).
+	if (this.knife == null || this.isDead() || this.owner == null || this.owner.world == null
+		|| this.getImageView() == null) {
+	    return;
+	}
+	this.knife.update(delta);
+	if (this.knife.isReloading() || --this.knifeScanTicks > 0) {
+	    return;
+	}
+	this.knifeScanTicks = KNIFE_SCAN_INTERVAL;
+
+	EntityInfantry victim = this.findKnifeVictim();
+	if (victim == null) {
+	    return;
+	}
+	Pos me = this.getPosition();
+	Pos them = victim.getPosition();
+	int toVictim = RotationUtil.getRotationFromXY(me.getX(), me.getY(), them.getX(), them.getY());
+	if (this.getMaxFacings() != 32) {
+	    toVictim = RotationUtil.quantizeFacings(toVictim, this.getMaxFacings()) % this.getMaxFacings();
+	}
+	this.currentFacing = toVictim;
+	if (this.knife.checkFire(this.currentFacing, new Target(victim)) != null) {
+	    // Stab instead of shooting: hold the gun for the length of the swing.
+	    if (this.attack != null) {
+		for (Armament arma : this.attack.armaments) {
+		    arma.holdFire(WeaponKnife.ROF);
+		}
+	    }
+	    if (this.attackingSequence != null) {
+		this.attackingSequence.reset();
+		this.currentSequence = this.attackingSequence;
+	    }
+	}
+    }
+
+    /** The closest living enemy foot soldier within knife reach, or null. */
+    private EntityInfantry findKnifeVictim() {
+	double reach = WeaponKnife.WEAPON_RANGE * 24;
+	double best = reach * reach;
+	EntityInfantry victim = null;
+	Pos me = this.getPosition();
+	for (Player p : this.owner.world.getPlayers()) {
+	    if (p == this.owner || !p.isEnemyFor(this.owner)) {
+		continue;
+	    }
+	    for (Entity e : p.entities) {
+		if (!(e instanceof EntityInfantry) || e.isDead()) {
+		    continue;
+		}
+		double d = ((EntityInfantry) e).getPosition().distanceToSq(me);
+		if (d <= best) {
+		    best = d;
+		    victim = (EntityInfantry) e;
+		}
+	    }
+	}
+	return victim;
     }
 
     @Override

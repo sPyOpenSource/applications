@@ -15,6 +15,7 @@ import cr0s.javara.ai.AIPlayer;
 import cr0s.javara.ai.Squad;
 import cr0s.javara.ai.states.GroundDefendState;
 import cr0s.javara.entity.infantry.EntityRifleTrooper;
+import cr0s.javara.entity.infantry.china.EntityHacker;
 import cr0s.javara.gameplay.Team;
 import cr0s.javara.gameplay.Team.Alignment;
 import cr0s.javara.render.World;
@@ -145,5 +146,31 @@ public class AIPlayerTacticsTest {
 
         assertEquals(0, ai.countOwnHarvesters());
         assertFalse(ai.needsMoreHarvesters());
+    }
+
+    @Test
+    public void hackersStayHomeOutOfSquads() {
+        World world = new World("forest-path");
+        AIPlayer ai = newAi(world);
+        java.util.List<EntityHacker> hackers = new java.util.ArrayList<>();
+        for (int i = 0; i < AIPlayer.MAX_HOME_HACKERS + 2; i++) {
+            EntityHacker h = new EntityHacker(new Pos(20 + i, 20));
+            h.owner = ai;
+            ai.entities.add(h);
+            hackers.add(h);
+        }
+        ai.findNewUnits();
+
+        assertEquals(AIPlayer.MAX_HOME_HACKERS, ai.getHomeHackers().size());
+        int pooled = 0;
+        for (EntityHacker h : hackers) {
+            boolean home = ai.getHomeHackers().contains(h);
+            boolean squadPool = ai.getUnitsHangingAroundTheBase().contains(h);
+            assertFalse("a hacker is either home or in the squad pool", home && squadPool);
+            if (squadPool) {
+                pooled++;
+            }
+        }
+        assertEquals("extra hackers fight as usual", 2, pooled);
     }
 }
