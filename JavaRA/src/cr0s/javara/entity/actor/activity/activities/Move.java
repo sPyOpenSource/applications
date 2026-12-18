@@ -29,6 +29,13 @@ public class Move extends Activity {
     public int currentPathIndex;
     public boolean forceRange = false;
 
+    /**
+     * Optional: stop at the next cell boundary once this is true, e.g. when
+     * an attacker has its target in weapon range. Without it a unit ordered
+     * to attack walked on toward the target instead of stopping in range.
+     */
+    public java.util.function.BooleanSupplier stopWhen;
+
     private boolean hasNotifiedBlocker, hasWaited;
     private boolean isNewPath;
     private final static int REPATHING_INTERVAL_TICKS = 35;
@@ -70,6 +77,10 @@ public class Move extends Activity {
 
     private Pos popPath(MobileEntity me) {
 	if (this.currentPath == null || currentPathIndex >= this.currentPath.getElements().size() || this.currentPath.getElements().size() < 1) {
+	    this.currentPath = null;
+	    return null;
+	}
+	if (this.stopWhen != null && this.stopWhen.getAsBoolean()) {
 	    this.currentPath = null;
 	    return null;
 	}

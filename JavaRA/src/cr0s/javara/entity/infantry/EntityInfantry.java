@@ -90,6 +90,16 @@ public abstract class EntityInfantry extends MobileEntity implements IShroudReve
     private final static int MAX_IDLE_DELAY_TICKS = 900;
     private Sequence currentDeathSequence;
 
+    /**
+     * Game ticks per animation step. Sequence delays are Red Alert's, made for
+     * about 15-20 ticks a second; the game runs at 60, so without this soldiers
+     * ran, shot and fidgeted three to four times too fast.
+     */
+    public static final int ANIMATION_TICKS_PER_STEP = 3;
+    private int animationTicks;
+    private Sequence shownSequence;
+    private int shownFrame = -1;
+
     private final String SELECTED_SOUND = "ready";
     private HashMap<String, Integer[]> orderSounds;
     private final int MAX_VERSIONS = 4;    
@@ -177,8 +187,19 @@ public abstract class EntityInfantry extends MobileEntity implements IShroudReve
 
 	// The first draw runs an update before the picture exists.
 	if (this.currentSequence != null && getImageView() != null) {
-	    this.currentSequence.update(this.currentFacing);
-            getImageView().setImage(currentSequence.render());
+	    if (++this.animationTicks >= ANIMATION_TICKS_PER_STEP) {
+		this.animationTicks = 0;
+		this.currentSequence.update(this.currentFacing);
+	    } else {
+		this.currentSequence.setFacing(this.currentFacing);
+	    }
+	    // Only rebuild the picture when the shown frame actually changes.
+	    int frame = this.currentSequence.imageIndex();
+	    if (this.currentSequence != this.shownSequence || frame != this.shownFrame) {
+		getImageView().setImage(currentSequence.render());
+		this.shownSequence = this.currentSequence;
+		this.shownFrame = frame;
+	    }
 	}
 
 	// TODO: refactor this crap

@@ -310,7 +310,25 @@ public class AIPlayer extends Player {
 
 	this.bb.update();
         assignRolesToIdleUnits();
+	if (this.ticks % 300 == 0) dbgStats();
 	Profiler.getInstance().stopForSection("AI");
+    }
+
+    private void dbgStats() {
+	int units = 0, bld = 0, def = 0, harv = 0;
+	for (Entity e : entities) {
+	    if (e.isDead()) continue;
+	    if (e instanceof EntityHarvester) harv++;
+	    else if (e instanceof MobileEntity) units++;
+	    else if (e instanceof EntityBuilding && !(e instanceof EntityBuildingProgress)) { bld++; if (e instanceof cr0s.javara.entity.IDefense) def++; }
+	}
+	StringBuilder sq = new StringBuilder();
+	for (Squad s : this.squads) {
+	    Object st = s.getFsm().getCurrentState();
+	    Object t = s.getTarget() == null ? null : s.getTarget().getTargetEntity();
+	    sq.append(s.getType()).append(":").append(s.getLivingCount()).append(":").append(st == null ? "legacy" : st.getClass().getSimpleName()).append("->").append(t == null ? "-" : t.getClass().getSimpleName()).append(" ");
+	}
+	LOG.info("DBGAI " + this.name + "#" + (hashCode() % 1000) + " t=" + ticks + " cash=" + getBase().getCash() + " units=" + units + " harv=" + harv + " idle=" + unitsHangingAroundTheBase.size() + " bld=" + bld + " def=" + def + " squads=[" + sq + "]");
     }
 
     public void findAndDeployAllMcv() {

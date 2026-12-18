@@ -52,6 +52,15 @@ public class Attack extends Activity {
 	    
 	    if (this.allowMove && (self instanceof MobileEntity)) {
 		Activity move = ((MobileEntity) self).moveWithinRange(this.target, (int) this.range);
+		// Stop as soon as the target is in range, so long-range units fire
+		// from their full range instead of walking up to the target.
+		java.util.function.BooleanSupplier inRange = () -> this.target.isValidFor(self)
+			&& this.target.isInRange(self.getPosition(), this.range);
+		if (move instanceof Move) {
+		    ((Move) move).stopWhen = inRange;
+		} else if (move instanceof MoveInfantry) {
+		    ((MoveInfantry) move).stopWhen = inRange;
+		}
 		move.queueActivity(this);
 		
 		return move;
