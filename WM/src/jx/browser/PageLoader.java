@@ -5,6 +5,9 @@ import java.io.OutputStream;
 import java.net.Socket;
 
 import jx.fs.FS;
+import jx.net.IPAddress;
+import jx.net.IPv4Address;
+import jx.net.NetInit;
 import jx.fs.Node;
 import jx.zero.CPUManager;
 import jx.zero.Clock;
@@ -155,17 +158,29 @@ final class PageLoader implements Runnable {
                 host = hostPort.substring(0, colon);
                 port = toInt(hostPort.substring(colon + 1));
             }
-            if (!isIPv4(host)) {
-                page.document = HtmlDocument.message("No DNS",
-                    "There is no name lookup yet: use the IP address of the server, like http://10.0.2.2:8000/ instead of " + host + ".");
-                return;
-            }
             if (port <= 0 || port > 65535) {
                 page.document = HtmlDocument.message("Bad address", "The port in " + current + " is not valid.");
                 return;
             }
-            window.status(generation, "Connecting to " + host + ":" + port + " ...");
-            final byte[] answer = request(host, port, Url.path(current));
+            final NetInit net = (NetInit) naming.lookup("NET");
+            if (net == null) {
+                page.document = HtmlDocument.message("No network", "There is no network to reach " + host + ".");
+                return;
+            }
+            IPAddress address;
+            if (isIPv4(host)) {
+                address = new IPv4Address(host);
+            } else {
+                window.status(generation, "Looking up " + host + " ...");
+                address = net.resolve(host);
+                if (address == null) {
+                    page.document = HtmlDocument.message("Server not found",
+                        "The name servers know no address for " + host + ".");
+                    return;
+                }
+            }
+            window.status(generation, "Connecting to " + host + " (" + address + "):" + port + " ...");
+            final byte[] answer = request(address, host, port, Url.path(current));
             final int headerEnd = headerEnd(answer, answer.length);
             if (headerEnd < 0) {
                 page.document = HtmlDocument.message("No answer",
@@ -202,8 +217,9 @@ final class PageLoader implements Runnable {
     }
 
     /** Sends the request and returns the whole answer, header and body */
-    private byte[] request(String host, int port, String path) throws Exception {
-        final Socket socket = new Socket(host, port);
+    private byte[] request(IPAddress address, String host, int port, String path) throws Exception {
+        // The dotted address: the system's Socket(IPAddress, int) is not in the JDK
+        final Socket socket = new Socket(address.toString(), port);
         final String request = "GET " + path + " HTTP/1.0\r\n"
             + "Host: " + host + (port != 80 ? ":" + port : "") + "\r\n"
             + "User-Agent: JavaOS-Browser\r\n"

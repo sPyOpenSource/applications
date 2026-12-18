@@ -33,11 +33,64 @@ final class Url {
         if (s.regionMatches(true, 0, HTTP, 0, HTTP.length())) {
             return normalize(HTTP + s.substring(HTTP.length()));
         }
-        // "10.0.2.2:8000/x" is a web server
-        if (s.charAt(0) >= '0' && s.charAt(0) <= '9' && s.indexOf('.') > 0) {
+        // "10.0.2.2:8000/x" and "example.com/x" are web servers, "page.html" is a file
+        if (looksLikeHost(s)) {
             return normalize(HTTP + s);
         }
         return resolve(current, s);
+    }
+
+    private static final String[] FILE_TYPES = {
+        "html", "htm", "txt", "css", "js", "xml", "json", "png", "jpg", "jpeg", "gif", "md"
+    };
+
+    /** Is the text before the first '/' a host name or address, like "www.example.com:8080"? */
+    private static boolean looksLikeHost(String s) {
+        int end = s.indexOf('/');
+        if (end < 0) {
+            end = s.length();
+        }
+        String host = s.substring(0, end);
+        final int colon = host.indexOf(':');
+        if (colon >= 0) {
+            final String port = host.substring(colon + 1);
+            host = host.substring(0, colon);
+            boolean digits = port.length() > 0 && host.length() > 0;
+            for (int i = 0; i < port.length(); i++) {
+                if (port.charAt(i) < '0' || port.charAt(i) > '9') {
+                    digits = false;
+                }
+            }
+            if (digits) {
+                return true; // "localhost:8000"
+            }
+        }
+        if (host.equalsIgnoreCase("localhost")) {
+            return true;
+        }
+        final int dot = host.lastIndexOf('.');
+        if (host.length() == 0 || host.charAt(0) == '.' || dot < 0 || dot == host.length() - 1) {
+            return false;
+        }
+        if (host.charAt(0) >= '0' && host.charAt(0) <= '9') {
+            return true;
+        }
+        if (colon >= 0 || host.startsWith("www.")) {
+            return true;
+        }
+        final String last = host.substring(dot + 1).toLowerCase();
+        for (int i = 0; i < FILE_TYPES.length; i++) {
+            if (FILE_TYPES[i].equals(last)) {
+                return false;
+            }
+        }
+        for (int i = 0; i < last.length(); i++) {
+            final char c = last.charAt(i);
+            if (c < 'a' || c > 'z') {
+                return false;
+            }
+        }
+        return last.length() >= 2;
     }
 
     /** A link of the page at base, as an address */

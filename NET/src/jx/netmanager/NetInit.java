@@ -52,6 +52,9 @@ public class NetInit implements jx.net.NetInit, Service {
     /** For addresses outside of the own network, null if there is none */
     private volatile IPv4Address gateway;
     private volatile byte[] subnetMask;
+    /** The name servers of the network, from DHCP; the gateway if there are none */
+    private volatile byte[][] nameServers;
+    private final DNSResolver resolver = new DNSResolver(this);
     private static final IPAddress FALLBACK_ADDRESS =
         new IPv4Address(new byte[]{(byte)192,(byte)168,(byte)1,(byte)90});
     private static final int FIRST_ATTEMPTS = 5;
@@ -123,6 +126,8 @@ public class NetInit implements jx.net.NetInit, Service {
         final int id = 2000;
         IPAddress address = null;
         gateway = null;
+        nameServers = null;
+        resolver.clear();
         for (int i = 1; i <= attempts && address == null; i++) {
             // With the hardware address of this moment: the device can be exchanged meanwhile
             DHCPClient dhcp = new DHCPClient(this, ether.getMacAddress());
@@ -145,7 +150,10 @@ public class NetInit implements jx.net.NetInit, Service {
                 Memory buf = getUDPBuffer(380);
                 buf.copyFromByteArray(receivePacket.getData(), 0, 34 + 8, buf.size() - 34 - 8);
                 address = dhcp.processResponse(id, buf, clientSocket);
-                if (address != null) setGateway(dhcp.getSubnetMask(), dhcp.getRouter());
+                if (address != null) {
+                    setGateway(dhcp.getSubnetMask(), dhcp.getRouter());
+                    setNameServers(dhcp.getDNS());
+                }
                 Debug.out.println("DHCP: processResponse returned " + (address == null ? "null" : address.toString()));
             } catch (SocketTimeoutException e) {
                 Debug.out.println("DHCP: timeout waiting for offer (attempt " + i + "/" + attempts + ")");
@@ -173,6 +181,54 @@ public class NetInit implements jx.net.NetInit, Service {
             gateway = new IPv4Address(new byte[] {router[0], router[1], router[2], router[3]});
             Debug.out.println("Gateway: " + gateway);
         }
+    }
+
+    private void setNameServers(byte[] dns) {
+        final int count = dns == null ? 0 : dns.length / 4;
+        final byte[][] servers = new byte[count][];
+        for (int i = 0; i < count; i++) {
+            servers[i] = new byte[] {dns[4 * i], dns[4 * i + 1], dns[4 * i + 2], dns[4 * i + 3]};
+            Debug.out.println("Name server: " + new IPv4Address(servers[i]));
+        }
+        nameServers = servers;
+    }
+
+    /**
+     * The IPv4 address of a host name, from the name servers of the network.
+     * @return the address, or null if the name has none or no server answers
+     */
+    @Override
+    public IPAddress resolve(String name) {
+        // This host itself: its own address, which its sockets and server sockets use
+        final IPAddress own = localAddress;
+        final String n = name == null ? "" : name.trim().toLowerCase();
+        if (own != null && (n.equals("localhost") || n.startsWith("127."))) {
+            return own;
+        }
+        // The servers from DHCP, then the gateway, which often is one too
+        final byte[][] dhcp = nameServers;
+        final IPv4Address router = gateway;
+        final int count = dhcp == null ? 0 : dhcp.length;
+        boolean addRouter = router != null;
+        for (int i = 0; i < count && addRouter; i++) {
+            if (new IPv4Address(dhcp[i]).getAddress() == router.getAddress()) {
+                addRouter = false;
+            }
+        }
+        final byte[][] servers = new byte[count + (addRouter ? 1 : 0)][];
+        for (int i = 0; i < count; i++) {
+            servers[i] = dhcp[i];
+        }
+        if (addRouter) {
+            servers[count] = router.getBytes();
+        }
+        return resolver.resolve(name, servers);
+    }
+
+    /** Is the address this host's own one? Packets for it take the loopback. */
+    boolean isOwnAddress(IPAddress address) {
+        final IPAddress own = localAddress;
+        return own != null && address != null && own.getAddress() == address.getAddress();
     }
 
     /** @return the address in the own network that gets the packets for an address */

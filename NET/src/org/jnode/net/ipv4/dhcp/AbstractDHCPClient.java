@@ -42,6 +42,7 @@ public class AbstractDHCPClient extends BOOTP {
 
     private byte[] subnetMask;
     private byte[] router;
+    private byte[] dns;
 
     public AbstractDHCPClient(NetInit net, byte[] hwaddr) {
         super(net, hwaddr);
@@ -107,6 +108,7 @@ public class AbstractDHCPClient extends BOOTP {
                 byte[] serverID = msg.getOption(DHCPMessage.SERVER_IDENTIFIER_OPTION);
                 subnetMask = msg.getOption(DHCPMessage.SUBNET_MASK_OPTION);
                 router = msg.getOption(DHCPMessage.ROUTER_OPTION);
+                dns = msg.getOption(DHCPMessage.DNS_OPTION);
                 byte[] requestedIP = hdr.getYiaddr().getBytes();
                 IPAddress address = hdr.getYiaddr();
                 hdr = new BOOTPFormat(
@@ -139,6 +141,11 @@ public class AbstractDHCPClient extends BOOTP {
     /** @return the addresses of the routers from the offer, 4 bytes for each, or null */
     public byte[] getRouter() {
         return router;
+    }
+
+    /** @return the addresses of the name servers from the offer, 4 bytes for each, or null */
+    public byte[] getDNS() {
+        return dns;
     }
 
     protected void doConfigure(DHCPMessage msg) throws IOException {
