@@ -23,8 +23,12 @@ import javafx.scene.shape.MoveTo;
  */
 public class AStarPathFinder {
 
-    private static final int[] DX = { 0, 0, 1, -1 };
-    private static final int[] DY = { 1, -1, 0, 0 };
+    // Eight directions: straight steps cost 10, diagonal ones 14 (about 10 x
+    // sqrt 2). With only the four straight ones, a unit heading north-west
+    // zig-zagged N, W, N, W and flipped its facing every cell.
+    private static final int[] DX = { 0, 0, 1, -1, 1, 1, -1, -1 };
+    private static final int[] DY = { 1, -1, 0, 0, 1, -1, 1, -1 };
+    private static final int[] STEP_COST = { 10, 10, 10, 10, 14, 14, 14, 14 };
 
     private final World world;
     private final int maxSearchDistance;
@@ -110,7 +114,7 @@ public class AStarPathFinder {
         this.stamp[start] = gen;
         this.gCost[start] = 0;
         this.parent[start] = -1;
-        this.open.add(pack(manhattan(startX, startY, goalX, goalY), start));
+        this.open.add(pack(octile(startX, startY, goalX, goalY), start));
         visited++;
 
         while (!this.open.isEmpty()) {
@@ -119,7 +123,7 @@ public class AStarPathFinder {
             int cx = cur / mapH;
             int cy = cur % mapH;
             int g = this.gCost[cur];
-            if ((int) (top >>> 32) != g + manhattan(cx, cy, goalX, goalY)) {
+            if ((int) (top >>> 32) != g + octile(cx, cy, goalX, goalY)) {
                 continue; // stale entry: this cell was reached more cheaply later
             }
 
@@ -131,7 +135,7 @@ public class AStarPathFinder {
                 return reconstructPath(end, mapH);
             }
 
-            for (int d = 0; d < 4; d++) {
+            for (int d = 0; d < DX.length; d++) {
                 int nx = cx + DX[d];
                 int ny = cy + DY[d];
                 if (nx < 0 || nx >= mapW || ny < 0 || ny >= mapH) {
@@ -151,8 +155,13 @@ public class AStarPathFinder {
                         continue;
                     }
                 }
+                // No cutting corners: a diagonal step needs both cells beside it free.
+                if (DX[d] != 0 && DY[d] != 0
+                        && (blockedCell(blockingMap, cx + DX[d], cy, mapH) || blockedCell(blockingMap, cx, cy + DY[d], mapH))) {
+                    continue;
+                }
 
-                int ng = g + 1;
+                int ng = g + STEP_COST[d];
                 if (this.stamp[n] != gen) {
                     this.stamp[n] = gen;
                     visited++;
@@ -161,7 +170,7 @@ public class AStarPathFinder {
                 }
                 this.gCost[n] = ng;
                 this.parent[n] = cur;
-                this.open.add(pack(ng + manhattan(nx, ny, goalX, goalY), n));
+                this.open.add(pack(ng + octile(nx, ny, goalX, goalY), n));
             }
 
             if (visited > maxVisited) {
@@ -172,8 +181,15 @@ public class AStarPathFinder {
         return null; // no route found
     }
 
-    private static int manhattan(int x, int y, int gx, int gy) {
-        return Math.abs(x - gx) + Math.abs(y - gy);
+    /** Cheapest cost with straight (10) and diagonal (14) steps and nothing in the way. */
+    private static int octile(int x, int y, int gx, int gy) {
+        int dx = Math.abs(x - gx);
+        int dy = Math.abs(y - gy);
+        return 10 * Math.max(dx, dy) + 4 * Math.min(dx, dy);
+    }
+
+    private boolean blockedCell(int[][] blockingMap, int x, int y, int mapH) {
+        return blockingMap[x][y] == -1 || this.terrainBlocked[x * mapH + y] != 0;
     }
 
     private static long pack(int f, int cell) {
