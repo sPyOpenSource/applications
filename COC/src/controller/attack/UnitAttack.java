@@ -37,6 +37,7 @@ public abstract class UnitAttack extends Thread {
             runOnFx(() -> {
                 root.getChildren().add(new MediaView(deploy));
                 root.getChildren().add(unit.getImageView());
+                AttackEffects.spawn(root, unit.getImageView());
                 myNotify();
             });
             await();
@@ -57,7 +58,7 @@ public abstract class UnitAttack extends Thread {
             MediaPlayer die = audio(dieAudio(), 0.5);
             die.setAutoPlay(true);
             runOnFx(() -> {
-                root.getChildren().remove(unit.getImageView());
+                AttackEffects.unitDeath(root, unit.getImageView());
                 root.getChildren().add(new MediaView(die));
                 myNotify();
             });
@@ -116,7 +117,7 @@ public abstract class UnitAttack extends Thread {
     protected final void removeDestroyedBuilding(EntityBuilding building) {
         map.getBuildingsMap().remove(building);
         runOnFx(() -> {
-            root.getChildren().remove(building.getImageView());
+            AttackEffects.destroyBuilding(root, building.getImageView());
             myNotify();
         });
         await();

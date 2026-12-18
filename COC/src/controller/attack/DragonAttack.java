@@ -1,8 +1,7 @@
 package controller.attack;
 
-import javafx.animation.PathTransition;
+import javafx.animation.Transition;
 import javafx.application.Platform;
-import javafx.util.Duration;
 
 import javafx.scene.image.ImageView;
 import javafx.scene.paint.Color;
@@ -60,6 +59,7 @@ public class DragonAttack extends Thread {
             MediaView mediaViewAttack = new MediaView(mediaPlayerAttack);
             Platform.runLater(() -> {
                 root.getChildren().addAll(mediaViewFly, mediaViewAttack, dragon.getImageView());
+                AttackEffects.spawn(root, dragon.getImageView());
                 myNotify();
             });
             try {
@@ -75,7 +75,7 @@ public class DragonAttack extends Thread {
                 attack(building);
             }
             Platform.runLater(() -> {
-                root.getChildren().remove(dragon.getImageView());
+                AttackEffects.unitDeath(root, dragon.getImageView());
                 root.getChildren().remove(mediaViewFly);
                 root.getChildren().remove(mediaViewAttack);
                 mediaPlayer.stop();
@@ -131,12 +131,7 @@ public class DragonAttack extends Thread {
             }
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            PathTransition transition = new PathTransition();
-            transition.setDuration(Duration.millis((widthLowe / dragon.getMoveSpeed()) * 400));
-            transition.setCycleCount(1);
-            transition.setNode(dragon.getImageView());
-            transition.setAutoReverse(false);
-            transition.setPath(path);
+            Transition transition = UnitMotion.walk(dragon, path, (widthLowe / dragon.getMoveSpeed()) * 400);
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
@@ -196,23 +191,7 @@ public class DragonAttack extends Thread {
             map.getBuildingsMap().remove(building);
             Log.trace("combat", dragon + " destroyed " + building);
             Platform.runLater(() -> {
-                root.getChildren().remove(building.getImageView());
-                myNotify();
-            });
-            try {
-                wait();
-            } catch (InterruptedException e) {
-                Log.error("combat", "Interrupted in DragonAttack", e);
-            }
-
-            Platform.runLater(() -> {
-                if (dragon.getImageView().getImage().equals(viewDragonAttackR.getImage())) {
-                    dragon.getImageView().setX(building.getImageView().getX() + building.getImageView().getFitWidth());
-                    dragon.getImageView().setY(building.getImageView().getY());
-                } else {
-                    dragon.getImageView().setX(building.getImageView().getX());
-                    dragon.getImageView().setY(building.getImageView().getY());
-                }
+                AttackEffects.destroyBuilding(root, building.getImageView());
                 myNotify();
             });
             try {

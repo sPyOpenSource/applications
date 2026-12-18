@@ -1,8 +1,7 @@
 package controller.attack;
 
-import javafx.animation.PathTransition;
+import javafx.animation.Transition;
 import javafx.application.Platform;
-import javafx.util.Duration;
 import assets.Assets;
 
 import javafx.scene.image.ImageView;
@@ -11,7 +10,6 @@ import javafx.scene.media.Media;
 import javafx.scene.media.MediaPlayer;
 import javafx.scene.media.MediaView;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
 import javafx.scene.shape.LineTo;
 import javafx.scene.shape.MoveTo;
 import javafx.scene.shape.Path;
@@ -54,6 +52,7 @@ public class ArcherBalloonAttack extends Thread {
             Platform.runLater(() -> {
                 root.getChildren().add(new MediaView(mediaPlayer));
                 root.getChildren().add(viewBalloon);
+                AttackEffects.spawn(root, viewBalloon);
                 myNotify();
             });
             try {
@@ -72,7 +71,7 @@ public class ArcherBalloonAttack extends Thread {
             mediaPlayerDie.setAutoPlay(true);
             mediaPlayerDie.setVolume(0.5);
             Platform.runLater(() -> {
-                root.getChildren().remove(viewBalloon);
+                AttackEffects.unitDeath(root, viewBalloon);
                 root.getChildren().add(new MediaView(mediaPlayerDie));
                 myNotify();
             });
@@ -122,12 +121,7 @@ public class ArcherBalloonAttack extends Thread {
             LineTo lineTo = new LineTo(nearestPointLineTo[0], nearestPointLineTo[1]);
             Path path = new Path();
             path.getElements().addAll(moveTo, lineTo);
-            PathTransition transition = new PathTransition();
-            transition.setDuration(Duration.millis((widthLowe / archerBalloon.getMoveSpeed()) * 400));
-            transition.setCycleCount(1);
-            transition.setNode(viewBalloon);
-            transition.setAutoReverse(false);
-            transition.setPath(path);
+            Transition transition = UnitMotion.walk(archerBalloon, path, (widthLowe / archerBalloon.getMoveSpeed()) * 400);
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
@@ -150,57 +144,30 @@ public class ArcherBalloonAttack extends Thread {
         return building;
     }
     
-    private synchronized void attack(EntityBuilding building){
-        if (!insideRadius){
-            Platform.runLater(() -> {
-                viewBalloon.setX(nearestPointLineTo[0]);
-                viewBalloon.setY(nearestPointLineTo[1]);
-                myNotify();
-            });
-            try {
-                wait();
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
-        }
-        Path path = new Path();
-        MoveTo moveTo = new MoveTo(viewBalloon.getX(), viewBalloon.getY() + 20);
-        LineTo lineTo = new LineTo(building.getImageView().getX() + (building.getImageView().getFitWidth() / 2),
-                building.getImageView().getY() + 20);
-        path.getElements().addAll(moveTo, lineTo);
+    /** Fires a homing shot from the shooter at the building; the hit lands when it arrives. */
+    private void shoot(cr0s.javara.entity.MobileEntity shooter, EntityBuilding building, Color color) {
+        Platform.runLater(() -> {
+            javafx.geometry.Point2D target = AttackEffects.center(building.getImageView());
+            UnitMotion.face(shooter, target.getX(), target.getY());
+            javafx.geometry.Point2D hand = UnitMotion.hand(shooter);
+            AttackEffects.projectile(root, hand.getX(), hand.getY(),
+                () -> AttackEffects.center(building.getImageView()), color, 600,
+                () -> {
+                    javafx.geometry.Point2D hit = AttackEffects.center(building.getImageView());
+                    AttackEffects.flashImpact(root, hit.getX(), hit.getY(), color);
+                    AttackEffects.pulse(building.getImageView());
+                });
+        });
+    }
 
+    private synchronized void attack(EntityBuilding building){
         while (building.getHp() >= 0){
             if (archerBalloon.getHp() <= 0){
                 archerBalloon.setDead();
                 break;
             }
-            Circle circle = new Circle(viewBalloon.getX() + 28.8, viewBalloon.getY() + 60, 3);
-            circle.setFill(Color.web("#B442F7"));
-            Platform.runLater(() -> {
-                root.getChildren().add(circle);
-                myNotify();
-            });
-            try {
-                wait();
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
-
-            PathTransition pathTransition = new PathTransition();
-            pathTransition.setDuration(Duration.millis(1000));
-            pathTransition.setPath(path);
-            pathTransition.setCycleCount(1);
-            pathTransition.setNode(circle);
-            pathTransition.setOnFinished(e -> {
-                root.getChildren().remove(circle);
-                AttackEffects.flashImpact(root,
-                        building.getImageView().getX() + building.getImageView().getFitWidth() / 2,
-                        building.getImageView().getY() + building.getImageView().getFitHeight() / 2,
-                        Color.web("#B442F7"));
-            });
-            Platform.runLater(pathTransition::play);
+            shoot(archerBalloon, building, Color.web("#B442F7"));
             building.setHp(building.getHp() - archerBalloon.getDamagePerSecond());
-            Platform.runLater(() -> AttackEffects.pulse(building.getImageView()));
             try {
                 wait(1000);
             } catch (InterruptedException e) {
@@ -210,7 +177,7 @@ public class ArcherBalloonAttack extends Thread {
         if (!archerBalloon.isDead()){
             map.getBuildingsMap().remove(building);
             Platform.runLater(() -> {
-                root.getChildren().remove(building.getImageView());
+                AttackEffects.destroyBuilding(root, building.getImageView());
                 myNotify();
             });
             try {

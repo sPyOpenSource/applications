@@ -1,8 +1,7 @@
 package controller.attack;
 
-import javafx.animation.PathTransition;
+import javafx.animation.Transition;
 import javafx.application.Platform;
-import javafx.util.Duration;
 
 import javafx.scene.image.ImageView;
 import javafx.scene.paint.Color;
@@ -64,6 +63,7 @@ public class PandaAttack extends Thread {
             Platform.runLater(() -> {
                 root.getChildren().add(new MediaView(mediaPlayer));
                 root.getChildren().add(panda.getImageView());
+                AttackEffects.spawn(root, panda.getImageView());
                 myNotify();
             });
             try {
@@ -78,7 +78,7 @@ public class PandaAttack extends Thread {
                 attack(building);
             }
             Platform.runLater(() -> {
-                root.getChildren().remove(panda.getImageView());
+                AttackEffects.unitDeath(root, panda.getImageView());
                 root.getChildren().remove(mediaViewMove);
                 mediaPlayer.stop();
                 mediaPlayerMove.stop();
@@ -135,12 +135,7 @@ public class PandaAttack extends Thread {
                 Platform.runLater(mediaPlayerMove::play);
             }
             path.getElements().addAll(moveTo, lineTo);
-            PathTransition transition = new PathTransition();
-            transition.setDuration(Duration.millis((widthLowe / panda.getMoveSpeed()) * 400));
-            transition.setCycleCount(1);
-            transition.setNode(panda.getImageView());
-            transition.setAutoReverse(false);
-            transition.setPath(path);
+            Transition transition = UnitMotion.walk(panda, path, (widthLowe / panda.getMoveSpeed()) * 400);
             Platform.runLater(transition::play);
             long startTime = System.currentTimeMillis();
             long elapsedTime = 0;
@@ -198,23 +193,7 @@ public class PandaAttack extends Thread {
         if (!panda.isDead()){
             map.getBuildingsMap().remove(building);
             Platform.runLater(() -> {
-                root.getChildren().remove(building.getImageView());
-                myNotify();
-            });
-            try {
-                wait();
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
-
-            Platform.runLater(() -> {
-                if (panda.getImageView().getImage().equals(viewPandaAttackR.getImage())) {
-                    panda.getImageView().setX(building.getImageView().getX() + building.getImageView().getFitWidth());
-                    panda.getImageView().setY(building.getImageView().getY());
-                } else {
-                    panda.getImageView().setX(building.getImageView().getX());
-                    panda.getImageView().setY(building.getImageView().getY());
-                }
+                AttackEffects.destroyBuilding(root, building.getImageView());
                 myNotify();
             });
             try {
