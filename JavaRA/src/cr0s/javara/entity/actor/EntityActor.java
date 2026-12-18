@@ -126,7 +126,7 @@ public abstract class EntityActor extends Entity implements IOrderIssuer, IOrder
     }
 
     public Pos getPosition() {
-	return new Pos(this.boundingBox.getX() + this.boundingBox.getWidth() / 2, this.boundingBox.getY() + this.boundingBox.getArcHeight() / 2);
+	return new Pos(this.boundingBox.getX() + this.boundingBox.getWidth() / 2, this.boundingBox.getY() + this.boundingBox.getHeight() / 2);
     }
     
     public Pos getCellPosition() {

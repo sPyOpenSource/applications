@@ -248,7 +248,8 @@ public class Base {
 	for (int bX = 0; bX < targetBuilding.getWidthInTiles(); bX++) {
 	    for (int bY = 0; bY < targetBuilding.getHeightInTiles(); bY++) {
 		if (targetBuilding.getBlockingCells()[bX][bY] != TileSet.SURFACE_CLEAR_ID) {
-		    if (!owner.world.isCellBuildable(new Pos(cell.getCellX() + bX , cell.getCellY() + bY))) {
+		    // isCellBuildable() takes a pixel position, not a cell index.
+		    if (!owner.world.isCellBuildable(new Pos((cell.getCellX() + bX) * 24, (cell.getCellY() + bY) * 24))) {
 			return false;
 		    }
 		}
@@ -275,7 +276,8 @@ public class Base {
 
 	if (checkBuildingDistance(cell, targetBuilding instanceof EntityWall)) {
 	    EntityBuilding b = (EntityBuilding) targetBuilding.newInstance();
-	    b.changeCellPos(cell);
+	    // Snap to the cell grid so the building sits on the cells just checked.
+	    b.changeCellPos(new Pos(cell.getCellX() * 24, cell.getCellY() * 24));
 
 	    EntityBuilding ebp = owner.world.addBuildingTo(b);
             ebp.owner = owner;
@@ -508,7 +510,7 @@ public class Base {
 
 	    if (checkBuildingDistance(cell, true)) {
 		EntityBuilding b = (EntityBuilding) targetBuilding.newInstance();
-		b.changeCellPos(cell);
+		b.changeCellPos(new Pos(cell.getCellX() * 24, cell.getCellY() * 24));
 
 		GUI.getInstance().getWorld().addBuildingTo(b);
 

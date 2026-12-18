@@ -119,9 +119,7 @@ public class World extends AnimationTimer {
 			list.add(e);
 		    } else {
 			// Remove render children from scene graph
-			if (e.owner != null && e.owner.world != null) {
-			    e.owner.world.root.getChildren().remove(e.getImageView());
-			}
+			e.detachFromScene(root);
 		    }
 		}
 		player.entities = list;
@@ -188,10 +186,7 @@ public class World extends AnimationTimer {
 	while (effectIt.hasNext()) {
 	    Entity e = effectIt.next();
 	    if (e.isDead()) {
-		StackPane node = (StackPane)e.getRenderNode();
-		if (node != null && root != null) {
-		    root.getChildren().removeAll(node.getChildren());
-		}
+		e.detachFromScene(root);
 		effectIt.remove();
 	    } else {
 		e.updateEntity(delta);
@@ -349,8 +344,7 @@ public class World extends AnimationTimer {
         try {
             StackPane node = e.renderEntity();
             if (node != null && root != null) {
-                e.setRenderNode(node);
-                root.getChildren().addAll(node.getChildren());
+                e.attachToScene(root, node);
             }
         } catch (Exception ex) {}
     }
@@ -646,12 +640,15 @@ public class World extends AnimationTimer {
 	
 	for (int i = minRange; i <= maxRange; i++) {
 	    for (Pos p : this.pointsInRange[i]) {
-		int cellPosX = centerPos.getCellX() + p.getCellX();
-		int cellPosY = centerPos.getCellY() + p.getCellY();
+		// pointsInRange holds offsets in cells, not pixels: getCellX() on
+		// them divided by 24 again and collapsed every offset to 0.
+		int cellPosX = centerPos.getCellX() + (int) p.getX();
+		int cellPosY = centerPos.getCellY() + (int) p.getY();
 
-		Pos cellPoint = new Pos(cellPosX, cellPosY);
+		// Return pixel positions, like every other Pos in the game.
+		Pos cellPoint = new Pos(cellPosX * 24, cellPosY * 24);
 
-		if (map.isInMap(cellPosX * 24, cellPosY * 24) && chooser.isCellChoosable(cellPoint)) {
+		if (map.isInMap(cellPoint.getX(), cellPoint.getY()) && chooser.isCellChoosable(cellPoint)) {
 		    res.add(cellPoint);
 		}
 	    }
@@ -665,12 +662,14 @@ public class World extends AnimationTimer {
 
 	for (int i = 0; i <= range; i++) {
 	    for (Pos p : this.pointsInRange[i]) {
-		double cellPosX = centerPos.getX() + p.getX();
-		double cellPosY = centerPos.getY() + p.getY();
+		// pointsInRange holds offsets in cells; adding them to a pixel
+		// position moved only one pixel per cell.
+		int cellPosX = centerPos.getCellX() + (int) p.getX();
+		int cellPosY = centerPos.getCellY() + (int) p.getY();
 
-		Pos cellPoint = new Pos(cellPosX, cellPosY);
+		Pos cellPoint = new Pos(cellPosX * 24, cellPosY * 24);
 
-		if (map.isInMap(cellPosX, cellPosY) && chooser.isCellChoosable(cellPoint)) {
+		if (map.isInMap(cellPoint.getX(), cellPoint.getY()) && chooser.isCellChoosable(cellPoint)) {
 		    res.add(cellPoint);
 		}
 	    }

@@ -11,7 +11,9 @@ import cr0s.javara.render.EntityBlockingMap.FillsSpace;
 import cr0s.javara.util.Pos;
 
 import java.util.ArrayList;
+import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.layout.Pane;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
@@ -50,6 +52,16 @@ public abstract class Entity {
      */
     private Parent renderNode;
 
+    /**
+     * The exact nodes this entity put into the world's root. Adding a
+     * StackPane's children to another parent moves them out of the StackPane,
+     * so {@link #renderNode} is empty afterwards and cannot be used to find
+     * them again. Removing by {@link #getImageView()} is wrong too: an
+     * EntityBuildingProgress returns its target building's view, so removing
+     * it would wipe the finished building off the screen.
+     */
+    private final ArrayList<Node> sceneNodes = new ArrayList<>();
+
     public ImageView getImageView() {
         return view;
     }
@@ -68,6 +80,23 @@ public abstract class Entity {
 
     public void setRenderNode(Parent renderNode) {
         this.renderNode = renderNode;
+    }
+
+    /** Moves this entity's rendered nodes into {@code root} and remembers them. */
+    public void attachToScene(Pane root, StackPane node) {
+        this.renderNode = node;
+        ArrayList<Node> nodes = new ArrayList<>(node.getChildren());
+        root.getChildren().addAll(nodes);
+        this.sceneNodes.addAll(nodes);
+    }
+
+    /** Removes exactly the nodes {@link #attachToScene} added. */
+    public void detachFromScene(Pane root) {
+        if (root != null && !this.sceneNodes.isEmpty()) {
+            root.getChildren().removeAll(this.sceneNodes);
+        }
+        this.sceneNodes.clear();
+        this.renderNode = null;
     }
     
     public ArrayList<Image> getImages() {
@@ -260,13 +289,7 @@ public abstract class Entity {
 	// more and more memory and gets slower the longer it runs.
 	if (this.owner != null && this.owner.world != null
 		&& this.owner.world.root != null) {
-	    StackPane node = (StackPane)this.renderNode;
-	    if (node != null) {
-		// Remove the children this entity added to the scene graph, not
-		// the container itself, to preserve the original positioning.
-		this.owner.world.root.getChildren().removeAll(node.getChildren());
-		this.renderNode = null;
-	    }
+	    this.detachFromScene(this.owner.world.root);
 	}
     }
 
