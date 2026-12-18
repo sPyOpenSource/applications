@@ -276,8 +276,11 @@ public class TileMap {
 	    LOG.trace("Map entity texture: " + t.getTextureName());
 	    Pos sheetPoint = this.theater.getShpTexturePoint(t.getTextureName());
 
-	    int sX = (int) sheetPoint.getX();
-	    int sY = (int) sheetPoint.getY();
+	    // Sheet points are stored with new Pos(int, int), which multiplies
+	    // by 24: getCellX/Y gives back the pixel offset, as for tiles and
+	    // ore. getX/Y looked 24x too far into the sheet, so trees came out blank.
+	    int sX = sheetPoint.getCellX();
+	    int sY = sheetPoint.getCellY();
 
 	    ImageView view = this.theater.getSpriteSheet()
 	    .getSubImage(sX, sY, t.width, t.height);

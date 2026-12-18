@@ -5,6 +5,7 @@ import cr0s.javara.combat.attack.AttackBase;
 import cr0s.javara.combat.attack.AttackFrontal;
 import cr0s.javara.combat.attack.AutoTarget;
 import cr0s.javara.combat.attack.ICanAttack;
+import cr0s.javara.combat.weapon.WeaponC4;
 import cr0s.javara.combat.weapon.WeaponGrenade;
 
 import cr0s.javara.entity.IHaveCost;
@@ -54,6 +55,12 @@ public class EntityTanya extends EntityInfantry implements ISelectable, IHaveCos
 	this.deathSequences.add(new Sequence(electro, 0, 14, 0, 1, null));
 
 	this.attack = new AttackFrontal(this);
+	// C4 first: the attack picks the first weapon that works on the target,
+	// so buildings get a bomb and everything else gets grenades.
+	Armament c4 = new Armament(this, new WeaponC4());
+	c4.name = "c4";
+	c4.addBarrel(new Pos(0.0, 0.0, 0.0), 0);
+	this.attack.addArmament(c4);
 	Armament arma = new Armament(this, new WeaponGrenade());
 	arma.addBarrel(new Pos(0, 0), 0);
 	this.attack.addArmament(arma);
@@ -68,6 +75,12 @@ public class EntityTanya extends EntityInfantry implements ISelectable, IHaveCos
     @Override
     public void updateEntity(long delta) {
 	super.updateEntity(delta);
+    }
+
+    /** Tanya is a hero: one per player. */
+    @Override
+    public int getMaxPerPlayer() {
+	return 1;
     }
 
     @Override

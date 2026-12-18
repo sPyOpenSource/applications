@@ -235,6 +235,9 @@ public class ProductionQueue {
 
     public void startBuildingActor(String name, SideBarItemsButton texture) {
 	EntityActor target = this.buildables.get(name);
+	if (this.isAtUnitLimit(target)) {
+	    return;
+	}
 	
 	if (target instanceof EntityBuilding) {
 	    getProductionForBuilding(target).startBuildingActor(target, texture);
@@ -246,6 +249,9 @@ public class ProductionQueue {
     }
     
     public void startBuildingActor(EntityActor target, SideBarItemsButton texture) {
+	if (this.isAtUnitLimit(target)) {
+	    return;
+	}
 	if (target instanceof EntityBuilding) {
 	    getProductionForBuilding(target).startBuildingActor(target, texture);
 	} else if (target instanceof EntityVehicle) {
@@ -320,7 +326,7 @@ public class ProductionQueue {
 	for (String key : map.keySet()) {
 	    EntityActor value = map.get(key);
 	
-	    if (this.isPrerequisitesSatisfiedFor(value)) {
+	    if (this.isPrerequisitesSatisfiedFor(value) && !this.isAtUnitLimit(value)) {
 		this.buildables.put(key, value);
 	    }
 	}	
@@ -344,6 +350,29 @@ public class ProductionQueue {
 
     public Production getCurrentNeutralBuildingProduction() {
 	return this.currentNeutralBuilding;
+    }
+
+    /**
+     * True when the player already has as many of this unit type as allowed
+     * (alive, or in training), e.g. one Tanya per player.
+     */
+    public boolean isAtUnitLimit(EntityActor e) {
+	if (e == null || e.getMaxPerPlayer() <= 0) {
+	    return false;
+	}
+	int count = 0;
+	for (cr0s.javara.entity.Entity owned : this.player.entities) {
+	    if (!owned.isDead() && owned.getClass() == e.getClass()) {
+		count++;
+	    }
+	}
+	for (Production p : new Production[] { this.currentInfantry, this.currentVehicle, this.currentAir }) {
+	    if (p != null && (p.isBuilding() || p.isReady()) && p.getTargetActor() != null
+		    && p.getTargetActor().getClass() == e.getClass()) {
+		count++;
+	    }
+	}
+	return count >= e.getMaxPerPlayer();
     }
 
     public boolean isPrerequisitesSatisfiedFor(EntityActor e) {

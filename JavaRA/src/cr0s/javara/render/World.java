@@ -76,7 +76,7 @@ public class World extends AnimationTimer {
 	//this.blockingMap = new int[map.getWidth()][map.getHeight()];
 	this.blockingEntityMap = new EntityBlockingMap(this);
 
-	map.fillBlockingMap(blockingEntityMap.blockingMap);
+	map.fillBlockingMap(EntityBlockingMap.blockingMap);
 
 	this.vp = new VehiclePathfinder(this);
 	this.ip = new InfantryPathfinder(this);
@@ -210,15 +210,13 @@ public class World extends AnimationTimer {
 
     /**
      * Renders all world's graphics.
-     * @param g graphic output object
+     * @return 
      */
     public BorderPane render() {
         Profiler.getInstance().startForSection("r: Map");
         root = map.getPane();
         Profiler.getInstance().stopForSection("r: Map");
 	
-	//Color pColor = g.getColor();
-
 	Profiler.getInstance().startForSection("r: Entity");
 	// Render bibs
 	/*for (Entity e : this.entities) {		    
@@ -347,6 +345,7 @@ public class World extends AnimationTimer {
      * entity so that {@link Entity#setDead()} can remove those children again.
      * Entities that are never removed from the scene graph leak memory and make
      * the game slower the longer it runs.
+     * @param e
      */
     public void spawnEntityInWorld(Entity e) {
         LOG.debug("Spawned entity " + e.getClass().getSimpleName());
@@ -363,6 +362,7 @@ public class World extends AnimationTimer {
      * zap, ...) that is not owned by any player. The effect is ticked every
      * frame and removed - together with its scene-graph node - as soon as it
      * finishes, so it cannot leak for the rest of the session.
+     * @param e
      */
     public void registerEffect(Entity e) {
         spawnEntityInWorld(e);
@@ -516,9 +516,9 @@ public class World extends AnimationTimer {
 	int cy = x.getCellY();
 
 	// Check if cell is occupied by a building or unit (blockingMap == -1)
-	if (!isMcvDeploy && cx >= 0 && cx < blockingEntityMap.blockingMap.length
-	    && cy >= 0 && cy < blockingEntityMap.blockingMap[0].length
-	    && blockingEntityMap.blockingMap[cx][cy] == -1) {
+	if (!isMcvDeploy && cx >= 0 && cx < EntityBlockingMap.blockingMap.length
+	    && cy >= 0 && cy < EntityBlockingMap.blockingMap[0].length
+	    && EntityBlockingMap.blockingMap[cx][cy] == -1) {
 	    return false;
 	}
 
@@ -701,19 +701,19 @@ public class World extends AnimationTimer {
 	    return null;
 	}
 	
-	if (blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_BEACH_ID 
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_BUILDING 
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_BUILDING_CLEAR_ID 
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_CLEAR_ID
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ORE_GEM
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ORE_GOLD
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ROAD_ID
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ROCK_ID
-		|| blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_ROUGH_ID) {
+	if (EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_BEACH_ID 
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_BUILDING 
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_BUILDING_CLEAR_ID 
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_CLEAR_ID
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ORE_GEM
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ORE_GOLD
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ROAD_ID
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ROCK_ID
+		|| EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_ROUGH_ID) {
 	    return TargetType.GROUND;
 	} else {
-	    if (blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_RIVER_ID
-		    || blockingEntityMap.blockingMap[x][y] == TileSet.SURFACE_WATER_ID) {
+	    if (EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_RIVER_ID
+		    || EntityBlockingMap.blockingMap[x][y] == TileSet.SURFACE_WATER_ID) {
 		return TargetType.WATER;
 	    }
 	}

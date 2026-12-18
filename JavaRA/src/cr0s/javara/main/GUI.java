@@ -84,7 +84,8 @@ public class GUI extends Application {
     @Override
     public void start(Stage stage) throws InterruptedException {
         this.stage = stage;
-        startNewGame("haos-ridges");
+        //startNewGame("haos-ridges");
+        startNewGame("forest-path");
 	//this.addState(new StateMainMenu());		
 	//this.addState(new StateGameMap(arg0));
 	//this.addState(new StatePauseMenu());

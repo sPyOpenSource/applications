@@ -133,6 +133,11 @@ public abstract class EntityActor extends Entity implements IOrderIssuer, IOrder
 	return getPosition().Clone();
     }   
     
+    /** Most of this unit type one player may have at once; 0 means no limit. */
+    public int getMaxPerPlayer() {
+	return 0;
+    }
+
     public int getMaxFacings() {
 	return this.maxFacings;
     }
