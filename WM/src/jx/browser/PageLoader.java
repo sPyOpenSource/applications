@@ -239,11 +239,8 @@ final class PageLoader implements Runnable {
             }
             cpu.yield();
         }
-        try {
-            socket.close();
-        } catch (Throwable t) {
-            // closed already
-        }
+        // The system's TCP close can wait for a long time: close in another thread
+        new Thread(new Closer(socket), "Browser-Close").start();
         final int count = receiver.count;
         final byte[] answer = new byte[count];
         System.arraycopy(receiver.data, 0, answer, 0, count);
@@ -258,6 +255,24 @@ final class PageLoader implements Runnable {
         }
         final String length = headerValue(decode(data, 0, end), "content-length");
         return length != null && count - end >= toInt(length);
+    }
+
+    /** Closes a connection */
+    private static final class Closer implements Runnable {
+        private final Socket socket;
+
+        Closer(Socket socket) {
+            this.socket = socket;
+        }
+
+        @Override
+        public void run() {
+            try {
+                socket.close();
+            } catch (Throwable t) {
+                // closed already
+            }
+        }
     }
 
     /** Reads the answer into data */

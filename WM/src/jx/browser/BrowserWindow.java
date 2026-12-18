@@ -53,6 +53,8 @@ final class BrowserWindow extends WWindow {
     private String address = "";
     private int cursor;
     private boolean editing;
+    /** The whole address is selected: typing replaces it */
+    private boolean selectAll;
     private String status = "";
 
     /** Which load is the current one; older loads are ignored when they finish */
@@ -89,6 +91,7 @@ final class BrowserWindow extends WWindow {
         address = url;
         cursor = address.length();
         editing = false;
+        selectAll = false;
         generation++;
         status = "Loading " + url + " ...";
         redrawToolbar();
@@ -276,8 +279,13 @@ final class BrowserWindow extends WWindow {
         if (shown.length() > chars) {
             shown = shown.substring(0, chars);
         }
-        text(x + 4, 6, shown, 0, 0, 0, 255, 255, 255);
-        if (editing) {
+        if (selectAll && shown.length() > 0) {
+            fill(x + 3, 5, shown.length() * CHAR_W + 2, CHAR_H + 2, 0, 0, 160);
+            text(x + 4, 6, shown, 255, 255, 255, 0, 0, 160);
+        } else {
+            text(x + 4, 6, shown, 0, 0, 0, 255, 255, 255);
+        }
+        if (editing && !selectAll) {
             final int cx = x + 4 + (cursor - first) * CHAR_W;
             fill(cx, 5, 2, CHAR_H + 2, 0, 0, 160);
         }
@@ -492,9 +500,11 @@ final class BrowserWindow extends WWindow {
             }
             if (x >= addressX()) {
                 if (!editing) {
-                    editing = true;
-                    address = current;
+                    startEditing();
+                    redrawToolbar();
+                    return;
                 }
+                selectAll = false;
                 final int chars = Math.max(1, (width() - addressX() - 12) / CHAR_W);
                 final int first = cursor > chars - 1 ? cursor - chars + 1 : 0;
                 cursor = Math.max(0, Math.min(address.length(), first + (x - addressX() - 4 + CHAR_W / 2) / CHAR_W));
@@ -623,24 +633,40 @@ final class BrowserWindow extends WWindow {
                 break;
             case Keycode.VK_TAB:
             case Keycode.VK_ESCAPE:
-                editing = true;
-                address = current;
-                cursor = address.length();
+                startEditing();
                 redrawToolbar();
                 break;
             default:
                 // Typing starts a new address
                 if (k > ' ' && k != 0x7f && k < 256) {
-                    editing = true;
-                    address = String.valueOf((char) k);
-                    cursor = 1;
-                    redrawToolbar();
+                    startEditing();
+                    editKey(k);
                 }
                 break;
         }
     }
 
+    private void startEditing() {
+        editing = true;
+        selectAll = true;
+        address = current;
+        cursor = address.length();
+    }
+
     private void editKey(int k) {
+        if (selectAll) {
+            selectAll = false;
+            if (k == Keycode.VK_BACKSPACE || k == Keycode.VK_DELETE) {
+                address = "";
+                cursor = 0;
+                redrawToolbar();
+                return;
+            }
+            if (k >= ' ' && k != 0x7f && k < 256) {
+                address = "";
+                cursor = 0;
+            }
+        }
         switch (k) {
             case Keycode.VK_ENTER:
                 stopEditing(true);
@@ -690,6 +716,7 @@ final class BrowserWindow extends WWindow {
 
     private void stopEditing(boolean go) {
         editing = false;
+        selectAll = false;
         if (go) {
             open(Url.fromInput(address, current), true);
         } else {

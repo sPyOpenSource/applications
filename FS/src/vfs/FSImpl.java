@@ -352,11 +352,12 @@ public class FSImpl implements FS, Service {
 
     @Override
     public boolean isPath(String name) {
-        return false;//FS.super.isPath(name); //To change body of generated methods, choose Tools | Templates.
+        // "sub/page.html" is looked up directory by directory
+        return name.indexOf('/') >= 0;
     }
 
     @Override
     public boolean isAbsolute(String name) {
-        return false;//FS.super.isAbsolute(name); //To change body of generated methods, choose Tools | Templates.
+        return name.length() > 0 && name.charAt(0) == '/';
     }
 }

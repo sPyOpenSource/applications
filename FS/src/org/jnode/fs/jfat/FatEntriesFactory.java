@@ -81,6 +81,9 @@ public class FatEntriesFactory {
                     } else {
                         Debug.out.println("Volume label in non root directory");
                     }
+                    // Long entries before the label belong to the label (mtools writes one),
+                    // not to the next file
+                    v.clear();
                 } else {
                     break;
                 }
