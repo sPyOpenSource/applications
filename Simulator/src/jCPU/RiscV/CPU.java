@@ -124,7 +124,6 @@ public class CPU implements iCPU {
     public CPU() {
         //System.out.println("RISC-V!");
         code = newBoard(this, uart);
-        
         /*try {
             code.readBinary(FILEPATH, INITIAL_PC); // Read instructions into memory
         } catch (IOException ex) {
@@ -362,6 +361,18 @@ public class CPU implements iCPU {
     @Override
     public int getCodeSize() {
         return code.getSize();
+    }
+
+    /** Code can also be in RAM, ROM data or mapped flash, where loaded firmware runs. */
+    @Override
+    public boolean isCodeAt(int address) {
+        return (address >= 0 && address < getCodeSize()) || code.containsKey(address);
+    }
+
+    /** Firmware runs at 0x3C000000-0x4FFFFFFF, so the Code view needs the 32-bit range. */
+    @Override
+    public int getAddressTop() {
+        return firmware != null ? Integer.MAX_VALUE : getCodeSize();
     }
 
     /**
@@ -906,7 +917,7 @@ public class CPU implements iCPU {
 
         // RVC compressed instruction: lowest two bits are not "11"
         if ((cInstr & 0x3) != 0x3) {
-            return String.format("     %04x  %s", cInstr,
+            return String.format("     %04x  %s", cInstr & 0xFFFF,
                     decodeCompressed(cInstr, pc));
         }
 

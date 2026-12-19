@@ -87,6 +87,12 @@ public interface iCPU {
 
     default int getCodeSize() { return 0; }
 
+    /** True if the code panels can show code at {@code address}. */
+    default boolean isCodeAt(int address) { return address >= 0 && address < getCodeSize(); }
+
+    /** The end of the address range the Code view can scroll through. */
+    default int getAddressTop() { return getCodeSize(); }
+
     default void code(int i, int code) {}
 
     default void reset() {}

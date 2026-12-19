@@ -310,7 +310,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 						if (GUI.this.cpu != newCpu) {
 							return;
 						}
-						code.setWideAddresses(isX86);
+						code.setWideAddresses(isX86 || newCpu instanceof jCPU.RiscV.CPU);
 						x86Registers.setVisible(isX86);
 						if (x86Registers.getParent() != null) {
 							x86Registers.getParent().revalidate();
@@ -1190,6 +1190,24 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		}
 	}
 
+	/** Points the Code view at a newly loaded program: its address range, and where it starts. */
+	private void showLoadedCode()
+	{
+		code.setCpu(cpu);
+		// firmware starts at its app's entry, not at 0
+		code.setAddress(cpu.isCodeAt(cpu.pc()) ? cpu.pc() & ~0xf : 0);
+	}
+
+	/** The RISC-V CPU runs a program as soon as it is loaded, as if Go were pressed. */
+	private void startAfterLoad()
+	{
+		if (cpu instanceof jCPU.RiscV.CPU && actionDebugGo.isEnabled()) {
+			// after the panels have shown the loaded code
+			SwingUtilities.invokeLater(() -> actionDebugGo.actionPerformed(
+					new ActionEvent(GUI.this, ActionEvent.ACTION_PERFORMED, "Go")));
+		}
+	}
+
 	private void performFileOpen()
 	{
 		try{
@@ -1203,8 +1221,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 				String path = fc.getSelectedFile().getCanonicalPath();
 				tryLoadFile(path);
 				// Refresh code panel size and reset view to address 0 BEFORE updating display
-				code.setCpu(cpu);
-				code.setAddress(0);
+				showLoadedCode();
 				code.revalidate();
 				updatePanel(true);
 				code.repaint();
@@ -1213,6 +1230,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 				if (cpu instanceof jCPU.js.Interpreter || cpu.getClass().getName().contains("nasm")){
 					updateCodeText();
 				}
+				startAfterLoad();
 			}
 		} catch (FileNotFoundException ex) {
 			showError("File not found: " + ex.getMessage(), ex);
@@ -1353,7 +1371,9 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 							messages("ELF load failed: " + ex.getMessage() + ". Trying raw binary...");
 							loadRawBin(path);
 						}
+						showLoadedCode();
 						updatePanel(true);
+						startAfterLoad();
 					}
 				} catch (FileNotFoundException ex) {
 					showError("File not found", ex);
