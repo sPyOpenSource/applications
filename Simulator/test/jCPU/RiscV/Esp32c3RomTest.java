@@ -21,7 +21,7 @@ public class Esp32c3RomTest {
     public void setUp() throws Exception {
         testOut = new ByteArrayOutputStream();
         System.setOut(new PrintStream(testOut));
-        cpu = Esp32c3Loader.loadImage(new byte[4]);
+        cpu = ESP32C3.loadImage(new byte[4]);
     }
 
     @After

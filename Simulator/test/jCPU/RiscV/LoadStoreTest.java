@@ -24,7 +24,7 @@ public class LoadStoreTest {
         byte[] image = new byte[prog.length * 4];
         for (int i = 0; i < prog.length; i++)
             for (int k = 0; k < 4; k++) image[i * 4 + k] = (byte) (prog[i] >> (8 * k));
-        CPU sim = Esp32c3Loader.loadImage(image);
+        CPU sim = ESP32C3.loadImage(image);
         sim.pc = Esp32c3MemoryMap.SRAM_BASE;
         sim.reg[10] = 0x876543F0;
         for (int i = 0; i < prog.length - 1; i++) sim.step();

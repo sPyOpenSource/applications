@@ -288,7 +288,8 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 		int b3 = getMemorySpace().backingReadByte(pc + 3) & 0xFF;
 		// ARM code is little-endian, as the CPU fetches it
 		int word = (b3<<24)|(b2<<16)|(b1<<8)|b0;
-		return String.format("     %08x", word) + super.getDecodeAt(word);
+		// A read-only disassembler: the parent's decoders execute what they decode
+		return String.format("     %08x   ", word) + ArmDisassembler.disassemble(word, pc);
 	}
 	private final VirtualMemorySpace vm;
 	public VirtualMemorySpace getVirtualMemorySpace() { return vm; }
@@ -439,12 +440,27 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 		if(cycleBudget > 0 || !soft) cycleBudget = 0;
 	}
         
-        @Override
-        public void go(int limit) throws Exception{
-        while(true){
-            execute();
-        }
-    }
+	/* Set by stopSimulation() (the GUI's Pause); go() returns when it sees it. */
+	private volatile boolean stopRequested;
+
+	/** Asks a running {@link #go(int)} to return after the current instruction. */
+	@Override
+	public void stopSimulation() {
+		stopRequested = true;
+	}
+
+	/**
+	 * Runs until paused ({@link #stopSimulation()} or a thread interrupt), or for
+	 * {@code limit} instructions when {@code limit} is positive.
+	 */
+	@Override
+	public void go(int limit) throws Exception {
+		stopRequested = false;
+		for(long n = 0; limit <= 0 || n < limit; n++) {
+			if(stopRequested || ((n & 0xFFF) == 0 && Thread.currentThread().isInterrupted())) return;
+			execute();
+		}
+	}
     
 	/**
 	 * Fetch and execute enough instructions to meet a given cycle budget. Will go slightly over budget, and compensate exactly for this on the next call.

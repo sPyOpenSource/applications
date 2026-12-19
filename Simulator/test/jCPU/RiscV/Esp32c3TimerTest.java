@@ -142,7 +142,7 @@ public class Esp32c3TimerTest {
 
     @Test
     public void wordStoreReachesTimerAsOneWrite() throws Exception {
-        CPU sim = Esp32c3Loader.loadImage(new byte[4]);
+        CPU sim = ESP32C3.loadImage(new byte[4]);
         int base = Esp32c3MemoryMap.TIMG0_BASE;
         sim.memoryMap.write32(base + Esp32c3Timg.RTCCALICFG, Esp32c3Timg.RTC_CALI_START | (100 << 16));
         assertNotEquals(0, sim.memoryMap.read32(base + Esp32c3Timg.RTCCALICFG) & Esp32c3Timg.RTC_CALI_RDY);
@@ -152,7 +152,7 @@ public class Esp32c3TimerTest {
 
     @Test
     public void etsDelayAdvancesSimulatedTime() throws Exception {
-        CPU sim = Esp32c3Loader.loadImage(new byte[4]);
+        CPU sim = ESP32C3.loadImage(new byte[4]);
         int op = Esp32c3MemoryMap.SYSTIMER_BASE + Esp32c3Systimer.UNIT0_OP;
         sim.reg[10] = 1000; // 1 ms
         sim.reg[1] = Esp32c3MemoryMap.SRAM_BASE;

@@ -118,7 +118,7 @@ public class Esp32c3PeripheralTest {
     public void usbConsoleIsOnTheBoardAndSharesUartOutput() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         UartPeripheral uart = new UartPeripheral(new java.io.ByteArrayInputStream(new byte[0]), new PrintStream(out));
-        CPU cpu = Esp32c3Loader.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage(), uart);
+        CPU cpu = ESP32C3.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage(), uart);
         cpu.memoryMap.write32(Esp32c3MemoryMap.USB_SERIAL_JTAG_BASE + Esp32c3UsbSerialJtag.EP1, 'U');
         cpu.memoryMap.write32(Esp32c3MemoryMap.UART_BASE, 'A');
         assertEquals("UA", out.toString());
@@ -137,7 +137,7 @@ public class Esp32c3PeripheralTest {
 
     @Test
     public void mmuTableMapsFlashPagesIntoBothWindows() throws Exception {
-        CPU cpu = Esp32c3Loader.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
+        CPU cpu = ESP32C3.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
         Esp32c3MemoryMap mem = cpu.memoryMap;
         int entry = Esp32c3MemoryMap.MMU_TABLE_BASE + 4 * 100;
         assertEquals(Esp32c3MemoryMap.MMU_INVALID, mem.read32(entry));
@@ -155,7 +155,7 @@ public class Esp32c3PeripheralTest {
 
     @Test
     public void wifiRomVersionGettersReturnAString() throws Exception {
-        CPU cpu = Esp32c3Loader.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
+        CPU cpu = ESP32C3.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
         cpu.reg[1] = Esp32c3MemoryMap.SRAM_BASE;
         cpu.pc = Esp32c3Rom.address("esp_pp_rom_version_get");
         cpu.step();
@@ -201,7 +201,7 @@ public class Esp32c3PeripheralTest {
 
     @Test
     public void boardMapsGpioAndIoMux() throws Exception {
-        CPU cpu = Esp32c3Loader.loadImage(new byte[4]);
+        CPU cpu = ESP32C3.loadImage(new byte[4]);
         cpu.memoryMap.write32(Esp32c3MemoryMap.IO_MUX_BASE + Esp32c3Gpio.IO_MUX_GPIO0 + 4 * 9, Esp32c3Gpio.FUN_WPU);
         assertEquals(1 << 9, cpu.memoryMap.read32(Esp32c3MemoryMap.GPIO_BASE + Esp32c3Gpio.IN) & (1 << 9));
     }
@@ -209,7 +209,7 @@ public class Esp32c3PeripheralTest {
     @Test
     public void keyboardInputReachesTheUsbConsoleWithEnterAsCr() throws Exception {
         java.io.ByteArrayInputStream keys = new java.io.ByteArrayInputStream("ok\n".getBytes());
-        CPU cpu = Esp32c3Loader.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage(),
+        CPU cpu = ESP32C3.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage(),
                 new UartPeripheral(keys, new PrintStream(new ByteArrayOutputStream())));
         int usb = Esp32c3MemoryMap.USB_SERIAL_JTAG_BASE;
         StringBuilder got = new StringBuilder();

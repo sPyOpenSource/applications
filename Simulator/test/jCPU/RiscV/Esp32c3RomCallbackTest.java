@@ -32,7 +32,7 @@ public class Esp32c3RomCallbackTest {
         byte[] image = new byte[CODE.length * 4];
         for (int i = 0; i < CODE.length; i++)
             for (int k = 0; k < 4; k++) image[i * 4 + k] = (byte) (CODE[i] >> (8 * k));
-        cpu = Esp32c3Loader.loadImage(image);
+        cpu = ESP32C3.loadImage(image);
     }
 
     private int call(String name, int... args) throws Exception {

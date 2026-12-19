@@ -1079,8 +1079,8 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			fis.close();
 			// An ESP32-C3 flash image is not a program to place at 0: load it as the ROM
 			// bootloader would (flash mapped, segments in RAM) and start at the app's entry.
-			if (cpu instanceof jCPU.RiscV.CPU rv && jCPU.RiscV.Esp32c3Loader.isFirmwareImage(code)) {
-				jCPU.RiscV.Esp32c3Loader.loadFirmware(rv, code);
+			if (cpu instanceof jCPU.RiscV.CPU rv && jCPU.RiscV.ESP32C3.isFirmwareImage(code)) {
+				jCPU.RiscV.ESP32C3.loadFirmware(rv, code);
 				messages("ESP32-C3 firmware loaded: " + path + ", entry " + Hex.bin2dword(rv.pc()));
 				return;
 			}
@@ -1957,7 +1957,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					} catch (InterruptedException ex) {
 						// Normal stop, not an error
 					} catch (Exception ex) {
-						GUI.this.showError("Simulation failed: " + ex.getMessage(), ex);
+						GUI.this.showError("Simulation failed at pc " + Hex.bin2dword(cpu.pc()) + ": " + ex, ex);
 					}
 
 

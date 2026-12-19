@@ -91,24 +91,24 @@ public class Esp32c3FirmwareLoaderTest {
 
     @Test
     public void findsAppThroughPartitionTable() {
-        assertEquals(APP_OFFSET, Esp32c3Loader.findAppOffset(mergedImage()));
+        assertEquals(APP_OFFSET, ESP32C3.findAppOffset(mergedImage()));
     }
 
     @Test
     public void standaloneAppImageIsAtOffsetZero() {
         byte[] app = new byte[0x200];
         writeApp(app, 0, ENTRY, SEG_ADDRS, SEG_DATA);
-        assertEquals(0, Esp32c3Loader.findAppOffset(app));
+        assertEquals(0, ESP32C3.findAppOffset(app));
     }
 
     @Test(expected = IllegalArgumentException.class)
     public void rejectsNonEspFile() {
-        Esp32c3Loader.findAppOffset(new byte[] {0x13, 0, 0, 0});
+        ESP32C3.findAppOffset(new byte[] {0x13, 0, 0, 0});
     }
 
     @Test
     public void parsesHeaderAndSegments() {
-        Esp32c3Loader.AppImage app = Esp32c3Loader.parseImage(mergedImage(), APP_OFFSET);
+        ESP32C3.AppImage app = ESP32C3.parseImage(mergedImage(), APP_OFFSET);
         assertEquals(ENTRY, app.entry);
         assertEquals(5, app.chipId);
         assertEquals(4, app.segments.size());
@@ -119,9 +119,9 @@ public class Esp32c3FirmwareLoaderTest {
 
     @Test
     public void loadsSegmentsAndSetsEntry() throws Exception {
-        CPU sim = Esp32c3Loader.loadFirmware(mergedImage());
+        CPU sim = ESP32C3.loadFirmware(mergedImage());
         assertEquals(ENTRY, sim.pc());
-        assertEquals(Esp32c3Loader.ROM_STACK_TOP, sim.reg[2]);
+        assertEquals(ESP32C3.ROM_STACK_TOP, sim.reg[2]);
         // rom_spiflash_legacy_data points at chip info; header byte 3 = 0x20 means 4 MB
         int legacy = sim.memoryMap.read32(Esp32c3Rom.address("rom_spiflash_legacy_data"));
         assertEquals(Esp32c3Rom.LEGACY_FLASH_DATA, legacy);
@@ -135,7 +135,7 @@ public class Esp32c3FirmwareLoaderTest {
 
     @Test
     public void iramAndDramAreTheSameBytes() throws Exception {
-        CPU sim = Esp32c3Loader.loadFirmware(mergedImage());
+        CPU sim = ESP32C3.loadFirmware(mergedImage());
         // DRAM 0x3FC80000 is IRAM 0x40380000
         assertEquals(sim.readByte(0x3FC80000 + 0x100), sim.readByte(0x40380000 + 0x100));
         sim.memoryMap.writeByte(0x3FC80000, (byte) 0x5A);
@@ -144,7 +144,7 @@ public class Esp32c3FirmwareLoaderTest {
 
     @Test
     public void romLayoutDescribesRomOwnedDram() throws Exception {
-        CPU sim = Esp32c3Loader.loadFirmware(mergedImage());
+        CPU sim = ESP32C3.loadFirmware(mergedImage());
         int layout = sim.memoryMap.read32(Esp32c3Rom.address("ets_rom_layout_p"));
         assertEquals(Esp32c3Rom.ROM_LAYOUT, layout);
         assertEquals(Esp32c3Rom.ROM_DRAM_BASE, sim.memoryMap.read32(layout + 4)); // dram0_rtos_reserved_start
@@ -152,22 +152,22 @@ public class Esp32c3FirmwareLoaderTest {
 
     @Test(expected = BusErrorException.class)
     public void romDataIsReadOnly() throws Exception {
-        Esp32c3Loader.loadFirmware(mergedImage()).memoryMap.writeByte(Esp32c3MemoryMap.ROM_DATA_BASE, (byte) 1);
+        ESP32C3.loadFirmware(mergedImage()).memoryMap.writeByte(Esp32c3MemoryMap.ROM_DATA_BASE, (byte) 1);
     }
 
     @Test(expected = BusErrorException.class)
     public void unmappedFlashPageFaults() throws Exception {
-        Esp32c3Loader.loadFirmware(mergedImage()).readByte(0x42010000);
+        ESP32C3.loadFirmware(mergedImage()).readByte(0x42010000);
     }
 
     @Test(expected = BusErrorException.class)
     public void flashIsReadOnly() throws Exception {
-        Esp32c3Loader.loadFirmware(mergedImage()).memoryMap.writeByte(0x3C000000, (byte) 1);
+        ESP32C3.loadFirmware(mergedImage()).memoryMap.writeByte(0x3C000000, (byte) 1);
     }
 
     @Test
     public void unknownPeripheralRegistersReadBack() throws Exception {
-        CPU sim = Esp32c3Loader.loadFirmware(mergedImage());
+        CPU sim = ESP32C3.loadFirmware(mergedImage());
         sim.memoryMap.write32(0x600C0000, 0x12345678); // SYSTEM registers
         assertEquals(0x12345678, sim.memoryMap.read32(0x600C0000));
     }
@@ -176,7 +176,7 @@ public class Esp32c3FirmwareLoaderTest {
     public void runsFromIramIntoIromAndPrintsOverUart() throws Exception {
         ByteArrayOutputStream uartOut = new ByteArrayOutputStream();
         UartPeripheral uart = new UartPeripheral(new java.io.ByteArrayInputStream(new byte[0]), new PrintStream(uartOut));
-        CPU sim = Esp32c3Loader.loadFirmware(mergedImage(), uart);
+        CPU sim = ESP32C3.loadFirmware(mergedImage(), uart);
         for (int i = 0; i < IRAM_CODE.length + 3; i++) {
             sim.step();
         }

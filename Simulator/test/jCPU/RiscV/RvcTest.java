@@ -65,7 +65,7 @@ public class RvcTest {
             image[i * 2] = (byte) halfwords[i];
             image[i * 2 + 1] = (byte) (halfwords[i] >> 8);
         }
-        CPU sim = Esp32c3Loader.loadImage(image);
+        CPU sim = ESP32C3.loadImage(image);
         sim.pc = Esp32c3MemoryMap.SRAM_BASE;
         return sim;
     }

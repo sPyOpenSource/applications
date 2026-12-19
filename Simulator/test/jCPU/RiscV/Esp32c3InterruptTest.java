@@ -33,7 +33,7 @@ public class Esp32c3InterruptTest {
         byte[] image = new byte[words.length * 4];
         for (int i = 0; i < words.length; i++)
             for (int k = 0; k < 4; k++) image[4 * i + k] = (byte) (words[i] >> (8 * k));
-        CPU cpu = Esp32c3Loader.loadImage(image);
+        CPU cpu = ESP32C3.loadImage(image);
         cpu.pc = BASE;
         return cpu;
     }

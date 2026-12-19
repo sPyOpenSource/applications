@@ -11,7 +11,7 @@ public class Esp32c3FirmwareHookTest {
         byte[] image = new byte[words.length * 4];
         for (int i = 0; i < words.length; i++)
             for (int k = 0; k < 4; k++) image[4 * i + k] = (byte) (words[i] >> (8 * k));
-        CPU cpu = Esp32c3Loader.loadImage(image);
+        CPU cpu = ESP32C3.loadImage(image);
         cpu.pc = BASE;
         return cpu;
     }
@@ -42,8 +42,8 @@ public class Esp32c3FirmwareHookTest {
         f[12] = 5;                          // ESP32-C3
         put32(f, 24, 0x3C000020);           // segment load address
         put32(f, 28, 0x100);                // segment length
-        put32(f, 32, Esp32c3Loader.APP_DESC_MAGIC);
-        for (int i = 0; i < 32; i++) f[32 + Esp32c3Loader.APP_DESC_ELF_SHA256 + i] = (byte) (firstShaByte + i);
+        put32(f, 32, ESP32C3.APP_DESC_MAGIC);
+        for (int i = 0; i < 32; i++) f[32 + ESP32C3.APP_DESC_ELF_SHA256 + i] = (byte) (firstShaByte + i);
         return f;
     }
 
@@ -54,7 +54,7 @@ public class Esp32c3FirmwareHookTest {
     @Test
     public void readsTheElfShaFromTheAppDescription() {
         byte[] f = appWithElfSha((byte) 0x10);
-        String sha = Esp32c3Loader.appElfSha256(f, Esp32c3Loader.parseImage(f, 0));
+        String sha = ESP32C3.appElfSha256(f, ESP32C3.parseImage(f, 0));
         assertEquals(64, sha.length());
         assertTrue(sha, sha.startsWith("101112"));
     }
@@ -63,16 +63,16 @@ public class Esp32c3FirmwareHookTest {
     public void imageWithoutAppDescriptionHasNoSha() {
         byte[] f = appWithElfSha((byte) 0);
         put32(f, 32, 0);                    // no magic
-        assertEquals("", Esp32c3Loader.appElfSha256(f, Esp32c3Loader.parseImage(f, 0)));
+        assertEquals("", ESP32C3.appElfSha256(f, ESP32C3.parseImage(f, 0)));
     }
 
     @Test
     public void wifiHooksOnlyForTheKnownFlintJvmBuild() throws Exception {
         CPU other = load(0);
-        Esp32c3Loader.applyFirmwareHooks(other, "00".repeat(32));
-        assertFalse(other.rom.handles(Esp32c3Loader.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT));
-        assertFalse(other.rom.handles(Esp32c3Loader.FLINTJVM_0_8_1_C3_WIFI_IS_INIT));
-        assertFalse(other.rom.handles(Esp32c3Loader.FLINTJVM_0_8_1_C3_WIFI_API_REQUEST));
+        ESP32C3.applyFirmwareHooks(other, "00".repeat(32));
+        assertFalse(other.rom.handles(ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT));
+        assertFalse(other.rom.handles(ESP32C3.FLINTJVM_0_8_1_C3_WIFI_IS_INIT));
+        assertFalse(other.rom.handles(ESP32C3.FLINTJVM_0_8_1_C3_WIFI_API_REQUEST));
     }
 
     private static final int OSI_TABLE = BASE + 0x200, CONFIG = BASE + 0x400, FREED = 0x3fc82000;
@@ -84,9 +84,9 @@ public class Esp32c3FirmwareHookTest {
         words[0x44 / 4] = 0x00a2a023;     // sw a0, 0(t0)
         words[0x48 / 4] = 0x00008067;     // ret
         CPU cpu = load(words);
-        cpu.memoryMap.write32(OSI_TABLE + Esp32c3Loader.OSI_FREE, BASE + 0x40);
+        cpu.memoryMap.write32(OSI_TABLE + ESP32C3.OSI_FREE, BASE + 0x40);
         cpu.memoryMap.write32(CONFIG, OSI_TABLE);   // wifi_init_config_t.osi_funcs
-        Esp32c3Loader.applyFirmwareHooks(cpu, Esp32c3Loader.FLINTJVM_0_8_1_C3);
+        ESP32C3.applyFirmwareHooks(cpu, ESP32C3.FLINTJVM_0_8_1_C3);
         return cpu;
     }
 
@@ -104,31 +104,31 @@ public class Esp32c3FirmwareHookTest {
     public void fakeEspWifiInitInstallsTheOsAdapterTable() throws Exception {
         CPU cpu = flintJvm();
         int gOsi = Esp32c3Rom.address("g_osi_funcs_p");
-        assertEquals(Esp32c3Loader.ESP_ERR_INVALID_ARG, call(cpu, Esp32c3Loader.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, 0));
+        assertEquals(ESP32C3.ESP_ERR_INVALID_ARG, call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, 0));
         assertEquals(0, cpu.memoryMap.read32(gOsi));
-        assertEquals(Esp32c3Loader.ESP_OK, call(cpu, Esp32c3Loader.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, CONFIG));
+        assertEquals(ESP32C3.ESP_OK, call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, CONFIG));
         assertEquals(OSI_TABLE, cpu.memoryMap.read32(gOsi));
-        assertEquals(1, call(cpu, Esp32c3Loader.FLINTJVM_0_8_1_C3_WIFI_IS_INIT, 0));
+        assertEquals(1, call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_WIFI_IS_INIT, 0));
     }
 
     @Test
     public void wifiRequestsSucceedAndAreFreedThroughTheAdapter() throws Exception {
         CPU cpu = flintJvm();
-        call(cpu, Esp32c3Loader.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, CONFIG);
+        call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, CONFIG);
         int msg = BASE + 0x600;
-        assertEquals(Esp32c3Loader.ESP_OK, call(cpu, Esp32c3Loader.FLINTJVM_0_8_1_C3_WIFI_API_REQUEST, msg));
+        assertEquals(ESP32C3.ESP_OK, call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_WIFI_API_REQUEST, msg));
         assertEquals("message freed with the firmware's _free", msg, cpu.memoryMap.read32(FREED));
     }
 
     @Test
     public void circuitPythonBluetoothStartReturnsAtOnce() throws Exception {
         CPU cpu = load(0);
-        Esp32c3Loader.applyFirmwareHooks(cpu, Esp32c3Loader.CIRCUITPYTHON_10_3_2_XIAO_C3);
-        assertEquals(0x55, call(cpu, Esp32c3Loader.CIRCUITPYTHON_10_3_2_XIAO_C3_START_BLUETOOTH, 0x55));
-        assertFalse(cpu.rom.handles(Esp32c3Loader.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT));
+        ESP32C3.applyFirmwareHooks(cpu, ESP32C3.CIRCUITPYTHON_10_3_2_XIAO_C3);
+        assertEquals(0x55, call(cpu, ESP32C3.CIRCUITPYTHON_10_3_2_XIAO_C3_START_BLUETOOTH, 0x55));
+        assertFalse(cpu.rom.handles(ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT));
         CPU other = load(0);
-        Esp32c3Loader.applyFirmwareHooks(other, Esp32c3Loader.FLINTJVM_0_8_1_C3);
-        assertFalse(other.rom.handles(Esp32c3Loader.CIRCUITPYTHON_10_3_2_XIAO_C3_START_BLUETOOTH));
+        ESP32C3.applyFirmwareHooks(other, ESP32C3.FLINTJVM_0_8_1_C3);
+        assertFalse(other.rom.handles(ESP32C3.CIRCUITPYTHON_10_3_2_XIAO_C3_START_BLUETOOTH));
     }
 
     @Test
@@ -136,11 +136,11 @@ public class Esp32c3FirmwareHookTest {
         CPU flint = load(0);
         System.setProperty("esp32c3.hooks", "false");
         try {
-            Esp32c3Loader.applyFirmwareHooks(flint, Esp32c3Loader.FLINTJVM_0_8_1_C3);
+            ESP32C3.applyFirmwareHooks(flint, ESP32C3.FLINTJVM_0_8_1_C3);
         } finally {
             System.clearProperty("esp32c3.hooks");
         }
-        assertFalse(flint.rom.handles(Esp32c3Loader.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT));
+        assertFalse(flint.rom.handles(ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT));
     }
 
     @Test

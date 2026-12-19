@@ -8,7 +8,7 @@ package jCPU.RiscV;
  * @author Hans Jakob Damsgaard (hansjakobdamsgaard@gmail.com)
  */
 
-import static jCPU.RiscV.Esp32c3Loader.newBoard;
+import static jCPU.RiscV.ESP32C3.newBoard;
 import static jCPU.RiscV.RVConstants.AUIPC_MASK;
 import static jCPU.RiscV.RVConstants.BRANCH_MASK;
 import static jCPU.RiscV.RVConstants.CSR_MASK;
@@ -39,9 +39,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public class CPU implements iCPU {
-    // Insert path to binary file containing RISC-V instructions
-    public final static String FILEPATH = "tests/task3/loop.bin";
-
     // Initial value of the program counter (default is zero)
     public final static int INITIAL_PC = 0;
     /** Initial sp of a plain (non-firmware) program after reset: the top of internal SRAM. */
@@ -267,7 +264,7 @@ public class CPU implements iCPU {
     }
 
     /**
-     * Reset the simulator. With firmware loaded ({@link Esp32c3Loader#loadFirmware(CPU, byte[])})
+     * Reset the simulator. With firmware loaded ({@link ESP32C3#loadFirmware(CPU, byte[])})
      * it reboots: the image is loaded again and the app entered. Otherwise PC = RESET_VECTOR in
      * firmware mode, else INITIAL_PC with sp = PLAIN_STACK_TOP; all other registers cleared, clock = 0.
      *
@@ -281,7 +278,7 @@ public class CPU implements iCPU {
         if (firmware != null) {
             // a reset reboots the firmware: the ROM bootloader would load the app again
             try {
-                Esp32c3Loader.loadFirmware(this, firmware);
+                ESP32C3.loadFirmware(this, firmware);
             } catch (BusErrorException e) {
                 throw new IllegalStateException("cannot reload the firmware: " + e.getMessage(), e);
             }
@@ -503,7 +500,7 @@ public class CPU implements iCPU {
         stopRequested = true;
     }
 
-    /** True once firmware has been loaded with {@link Esp32c3Loader#loadFirmware(CPU, byte[])}. */
+    /** *  True once firmware has been loaded with {@link ESP32C3#loadFirmware(CPU, byte[])}. */
     public boolean hasFirmware() {
         return firmware != null;
     }

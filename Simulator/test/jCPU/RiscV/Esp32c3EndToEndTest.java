@@ -42,7 +42,7 @@ public class Esp32c3EndToEndTest {
         image[6] = (byte) ((ADDI_X1_X0_66 >> 16) & 0xFF);
         image[7] = (byte) ((ADDI_X1_X0_66 >> 24) & 0xFF);
 
-        CPU sim = Esp32c3Loader.loadImage(image);
+        CPU sim = ESP32C3.loadImage(image);
         sim.pc = Esp32c3MemoryMap.SRAM_BASE; // point PC at loaded image
 
         sim.step();
@@ -66,7 +66,7 @@ public class Esp32c3EndToEndTest {
             0x23, (byte) 0x80, 0x20, 0x00
         };
 
-        CPU sim = Esp32c3Loader.loadImage(image);
+        CPU sim = ESP32C3.loadImage(image);
         sim.pc = Esp32c3MemoryMap.SRAM_BASE; // point PC at loaded image
 
         sim.step(); // addi  -> reg[2] = 65, pc = SRAM_BASE + 4, cc = 1

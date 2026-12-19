@@ -102,11 +102,11 @@ public class Esp32c3TcpConsoleTest {
 
     @Test
     public void loaderOptionStartsTheConsoleOnTheBoardsUsbPort() throws Exception {
-        CPU cpu = Esp32c3Loader.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
+        CPU cpu = ESP32C3.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
         System.setProperty("esp32c3.usb.port", "0");
         Esp32c3TcpConsole c;
         try {
-            c = Esp32c3Loader.startTcpConsole(cpu.memoryMap);
+            c = ESP32C3.startTcpConsole(cpu.memoryMap);
         } finally {
             System.clearProperty("esp32c3.usb.port");
         }
@@ -125,7 +125,7 @@ public class Esp32c3TcpConsoleTest {
 
     @Test
     public void noConsoleWithoutTheOption() throws Exception {
-        CPU cpu = Esp32c3Loader.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
-        assertNull(Esp32c3Loader.startTcpConsole(cpu.memoryMap));
+        CPU cpu = ESP32C3.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
+        assertNull(ESP32C3.startTcpConsole(cpu.memoryMap));
     }
 }

@@ -27,8 +27,8 @@ import java.util.List;
  * <p>{@link #loadImage(byte[])} keeps the old behaviour for hand-made test
  * programs: raw bytes copied to {@link Esp32c3MemoryMap#SRAM_BASE}.
  */
-public final class Esp32c3Loader {
-    private Esp32c3Loader() {}
+public final class ESP32C3 {
+    private ESP32C3() {}
 
     public static final int IMAGE_MAGIC = 0xE9;
     public static final int IMAGE_HEADER_SIZE = 24;
