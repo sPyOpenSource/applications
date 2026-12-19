@@ -45,6 +45,31 @@ public class Esp32c3RomTest {
         return cpu.reg[10];
     }
 
+    @Test
+    public void longjmpReturnsFromSetjmpAgainWithSavedRegisters() throws Exception {
+        int[] saved = {8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27};
+        for (int r : saved) cpu.reg[r] = 0x1000 + r;
+        assertEquals(0, call("setjmp", DATA));
+        for (int r : saved) cpu.reg[r] = 0;
+        cpu.reg[2] = STACK - 0x400;
+        int other = RET + 0x40;
+        cpu.reg[1] = other;
+        cpu.reg[10] = DATA;
+        cpu.reg[11] = 7;
+        cpu.pc = Esp32c3Rom.address("longjmp");
+        cpu.step();
+        assertEquals("back at setjmp's return address", RET, cpu.pc());
+        assertEquals("setjmp returns longjmp's value", 7, cpu.reg[10]);
+        assertEquals(STACK, cpu.reg[2]);
+        for (int r : saved) assertEquals("x" + r, 0x1000 + r, cpu.reg[r]);
+    }
+
+    @Test
+    public void longjmpWithZeroMakesSetjmpReturnOne() throws Exception {
+        call("setjmp", DATA);
+        assertEquals(1, call("longjmp", DATA, 0));
+    }
+
     private long result64() {
         return (cpu.reg[10] & 0xFFFFFFFFL) | ((long) cpu.reg[11] << 32);
     }

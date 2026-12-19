@@ -65,10 +65,9 @@ public class CPU implements iCPU {
     boolean offsetPC = false, breakProgram = false; // For determining next pc value
     long cc = 0; // Clock cycle counter
     private boolean running = false;
-    private Decoder decoder = new Decoder();
+    private final Decoder decoder = new Decoder();
     protected int pc;
-    protected Memory code;
-    Esp32c3MemoryMap memoryMap;
+    Esp32c3MemoryMap code;
     TimerPeripheral timer;
     // When true, go()/step() fetch instructions only through memoryMap and do
     // not treat "not in code Memory" as the end of the program (firmware mode).
@@ -87,6 +86,7 @@ public class CPU implements iCPU {
     public static final int MSTATUS = 0x300, MTVEC = 0x305, MEPC = 0x341, MCAUSE = 0x342, MTVAL = 0x343;
     public static final int MSTATUS_MIE = 1 << 3, MSTATUS_MPIE = 1 << 7, MSTATUS_MPP = 3 << 11;
     public static final int CAUSE_ILLEGAL_INSTRUCTION = 2, CAUSE_BREAKPOINT = 3, CAUSE_ECALL_M = 11, CAUSE_INTERRUPT = 0x80000000;
+    
     /** ESP32-C3 machine performance counter (cycle count), CSR 0x7E2. */
     public static final int MPCCR = 0x7E2;
     private int mstatus;
@@ -96,17 +96,26 @@ public class CPU implements iCPU {
     private InterruptController interrupts;
     // > 0 while a ROM stub runs firmware code (Esp32c3Rom.callFirmware): no interrupts then
     int interruptsBlocked;
+    /**
+     * Interrupt lines are polled at most every INTERRUPT_POLL_CYCLES (0.2 us
+     * at 160 MHz) for time-driven sources, and at once after any peripheral
+     * access, ROM call or mstatus change, which is when they can change.
+     */
+    static final int INTERRUPT_POLL_CYCLES = 32;
+    private long interruptPollAt;
+    private long polledPeripheralAccesses = -1;
+    private int polledMstatus;
 
     /** Source of external interrupts, polled after every instruction while mstatus.MIE is set. */
     public interface InterruptController {
-        /** The interrupt number (1-31) the CPU should take now, or 0. */
+        /** The interrupt number (1-31) the CPU should take now, or 0.
+         * @return  */
         int nextInterrupt();
     }
 
     public CPU() {
         //System.out.println("RISC-V!");
-        code = new Memory();
-        //code = new Memory();
+        code = new Esp32c3MemoryMap();
         /*try {
             code.readBinary(FILEPATH, INITIAL_PC); // Read instructions into memory
         } catch (IOException ex) {
@@ -127,15 +136,15 @@ public class CPU implements iCPU {
         if (memoryMap == null) {
             throw new IllegalArgumentException("memoryMap must not be null");
         }
-        this.memoryMap = memoryMap;
+        this.code = memoryMap;
     }
 
     /**
      * Set the timer peripheral. {@link #step()} advances it once per cycle.
-     * @param timer
+     * @param fetchFromMemoryMap
      */
     public void setFetchFromMemoryMap(boolean fetchFromMemoryMap) {
-        if (fetchFromMemoryMap && memoryMap == null) {
+        if (fetchFromMemoryMap && code == null) {
             throw new IllegalStateException("set a memory map first");
         }
         this.fetchFromMemoryMap = fetchFromMemoryMap;
@@ -149,35 +158,38 @@ public class CPU implements iCPU {
         this.interrupts = interrupts;
     }
 
-    /** When true, ecall and ebreak trap through mtvec as on hardware, instead of the legacy ecall services. */
+    /** When true, ecall and ebreak trap through mtvec as on hardware, instead of the legacy ecall services.
+     * @param trapHandling */
     public void setTrapHandling(boolean trapHandling) {
         this.trapHandling = trapHandling;
     }
 
-    /** Reads a CSR as the csrr* instructions do. */
+    /** Reads a CSR as the csrr* instructions do.
+     * @param csr
+     * @return  */
     public int csrRead(int csr) {
         switch (csr) {
-        case MSTATUS: return mstatus;
-        case MPCCR: case 0xB00: case 0xC00: return (int) cc + cycleCsrOffset;   // mcycle, cycle
-        case 0xB80: case 0xC80: return (int) (cc >>> 32);                     // mcycleh, cycleh
-        case 0xF14: return 0;                                                  // mhartid
-        default: return csrRegisters.getOrDefault(csr, 0);
+            case MSTATUS: return mstatus;
+            case MPCCR: case 0xB00: case 0xC00: return (int) cc + cycleCsrOffset; // mcycle, cycle
+            case 0xB80: case 0xC80: return (int) (cc >>> 32);                     // mcycleh, cycleh
+            case 0xF14: return 0;                                                 // mhartid
+            default: return csrRegisters.getOrDefault(csr, 0);
         }
     }
 
     /** Writes a CSR as the csrr* instructions do. */
     public void csrWrite(int csr, int value) {
         switch (csr) {
-        case MSTATUS:
-            mstatus = value;
-            break;
-        case MPCCR: case 0xB00:
-            cycleCsrOffset = value - (int) cc;
-            return;
-        case 0xF14: case 0xC00: case 0xC80:
-            return; // read-only
-        default:
-            break;
+            case MSTATUS:
+                mstatus = value;
+                break;
+            case MPCCR: case 0xB00:
+                cycleCsrOffset = value - (int) cc;
+                return;
+            case 0xF14: case 0xC00: case 0xC80:
+                return; // read-only
+            default:
+                break;
         }
         csrRegisters.put(csr, value);
     }
@@ -209,6 +221,13 @@ public class CPU implements iCPU {
     /** Takes a pending interrupt, if any, before the next instruction. */
     private void checkInterrupts() {
         if (interrupts != null && (mstatus & MSTATUS_MIE) != 0 && interruptsBlocked == 0) {
+            long accesses = code != null ? code.peripheralAccesses : 0;
+            if (cc < interruptPollAt && accesses == polledPeripheralAccesses && mstatus == polledMstatus) {
+                return;
+            }
+            interruptPollAt = cc + INTERRUPT_POLL_CYCLES;
+            polledPeripheralAccesses = accesses;
+            polledMstatus = mstatus;
             int n = interrupts.nextInterrupt();
             if (n != 0) {
                 trap(CAUSE_INTERRUPT | n, pc, 0);
@@ -292,7 +311,7 @@ public class CPU implements iCPU {
     public int code(int addr) {
         if (fetchFromMemoryMap) {
             try {
-                return memoryMap.readByte(addr) & 0xFF;
+                return code.readByte(addr) & 0xFF;
             } catch (BusErrorException e) {
                 return 0;
             }
@@ -343,7 +362,7 @@ public class CPU implements iCPU {
         java.util.Collections.sort(keys);
         if (index >= 0 && index < keys.size()) {
             int csrAddr = keys.get(index);
-            return "csr 0x" + Integer.toHexString(csrAddr) + " (" + csrName(csrAddr) + ")";
+            return DEBUGGING ? "csr 0x" + Integer.toHexString(csrAddr) + " (" + csrName(csrAddr) + ")" : null;
         }
         return "";
     }
@@ -447,8 +466,8 @@ public class CPU implements iCPU {
      * @throws jCPU.RiscV.BusErrorException
      */
     public int readByte(int addr) throws BusErrorException {
-        if (memoryMap != null) {
-            return memoryMap.readByte(addr);
+        if (code != null) {
+            return code.readByte(addr);
         }
         return code.read(addr);
     }
@@ -526,6 +545,7 @@ public class CPU implements iCPU {
             if (rom != null && rom.handles(pc)) {
                 rom.call(this); // runs the stub and returns to ra
                 cc++;
+                interruptPollAt = 0;
                 if (timer != null) {
                     timer.tick();
                 }
@@ -722,19 +742,24 @@ public class CPU implements iCPU {
      * otherwise it is set to 4.
      */
     private int fetchInstruction() throws BusErrorException {
-        int lo = memoryMap != null ? readMem16(pc) : code.read16(pc) & 0xFFFF;
+        if (code != null) {
+            long d = code.fetch(pc);   // cached, RVC already expanded
+            instrLength = (d & Esp32c3MemoryMap.DECODED_COMPRESSED) != 0 ? 2 : 4;
+            return (int) d;
+        }
+        int lo = code != null ? code.read16(pc) : code.read16(pc) & 0xFFFF;
         if (Rvc.isCompressed(lo)) {
             instrLength = 2;
             return Rvc.expand(lo);
         }
         instrLength = 4;
-        int hi = memoryMap != null ? readMem16(pc + 2) : code.read16(pc + 2) & 0xFFFF;
+        int hi = code != null ? code.read16(pc + 2) : code.read16(pc + 2) & 0xFFFF;
         return (hi << 16) | lo;
     }
 
     private int readMemByte(int addr) throws BusErrorException {
-        if (memoryMap != null) {
-            return memoryMap.readByte(addr);
+        if (code != null) {
+            return code.readByte(addr);
         }
         return code.read(addr);
     }
@@ -744,20 +769,23 @@ public class CPU implements iCPU {
      * Throws {@link BusErrorException} on unmapped addresses.
      */
     private void writeMemByte(int addr, int value) throws BusErrorException {
-        if (memoryMap != null) {
-            memoryMap.writeByte(addr, (byte) value);
+        if (code != null) {
+            code.writeByte(addr, (byte) value);
         } else {
             code.write(addr, value);
         }
     }
 
     private int readMem16(int addr) throws BusErrorException {
+        if (code != null) {
+            return code.read16(addr);
+        }
         return ((readMemByte(addr + 1) & 0xFF) << 8) | (readMemByte(addr) & 0xFF);
     }
 
     private int readMem32(int addr) throws BusErrorException {
-        if (memoryMap != null) {
-            return memoryMap.read32(addr);
+        if (code != null) {
+            return code.read32(addr);
         }
         return ((readMemByte(addr + 3) & 0xFF) << 24) |
                ((readMemByte(addr + 2) & 0xFF) << 16) |
@@ -771,8 +799,8 @@ public class CPU implements iCPU {
     }
 
     private void writeMem32(int addr, int value) throws BusErrorException {
-        if (memoryMap != null) {
-            memoryMap.write32(addr, value);
+        if (code != null) {
+            code.write32(addr, value);
             return;
         }
         writeMemByte(addr, value);
@@ -1234,7 +1262,7 @@ public class CPU implements iCPU {
 			System.out.println("rd = " + rd + ", imm = " + imm);
 		}
 		reg[rd] = imm; // LUI stores the immediate in the top 20 bits of register rd
-                return "rd = " + rd + ", imm = " + imm;
+                return DEBUGGING ? "rd = " + rd + ", imm = " + imm : null;
 	}
 
 	private String addUpperImmediatePC(int instr) {
@@ -1245,7 +1273,7 @@ public class CPU implements iCPU {
                     System.out.println("rd = " + rd + ", imm = " + imm);
 		}
 		reg[rd] = pc + imm;
-                return "rd = " + rd + ", imm = " + imm;
+                return DEBUGGING ? "rd = " + rd + ", imm = " + imm : null;
 	}
 
 	private String jumpAndLink(int instr) {
@@ -1264,7 +1292,7 @@ public class CPU implements iCPU {
 		if (pc % 2 != 0) {
 			System.out.println("Instruction fetch exception; pc not multiple of 2 bytes");
 		}
-                return "rd = " + rd + ", imm = " + imm;
+                return DEBUGGING ? "rd = " + rd + ", imm = " + imm : null;
 	}
 
 	private String jumpAndLinkRegister(int instr) {
@@ -1281,7 +1309,7 @@ public class CPU implements iCPU {
 		int target = (reg[rs1] + imm) & ~1; // read rs1 before writing rd (rd may equal rs1)
 		reg[rd] = pc + instrLength; // Store return address
 		pc = target;
-                return "rd = " + rd + ", rs1 = " + rs1 + ", imm = " + imm;
+                return DEBUGGING ? "rd = " + rd + ", rs1 = " + rs1 + ", imm = " + imm : null;
 	}
 
 	private boolean branchInstruction(int instr) {
@@ -1375,7 +1403,7 @@ public class CPU implements iCPU {
 			break;
 		}
 		reg[rd] = memValue;
-                return "rd = " + rd + ", rs1 = " + rs1 + ", imm = " + imm + ", memAddr = " + memAddr;
+                return DEBUGGING ? "rd = " + rd + ", rs1 = " + rs1 + ", imm = " + imm + ", memAddr = " + memAddr : null;
 	}
 	
 	private String storeInstruction(int instr) throws BusErrorException {
@@ -1409,7 +1437,7 @@ public class CPU implements iCPU {
                             writeMem32(memAddr, memValue);
 			break;
 		}
-                return "rs1 = " + rs1 + ", rs2 = " + rs2 + ", imm = " + imm + ", memAddr = " + memAddr;
+                return DEBUGGING ? "rs1 = " + rs1 + ", rs2 = " + rs2 + ", imm = " + imm + ", memAddr = " + memAddr : null;
 	}
 
 	private String immediateInstruction(int instr) {
@@ -1470,7 +1498,7 @@ public class CPU implements iCPU {
 				break;
 			}
 		}
-                return "rd = " + rd + ", rs1 = " + rs1 + ", imm = " + imm;
+                return DEBUGGING ? "rd = " + rd + ", rs1 = " + rs1 + ", imm = " + imm : null;
 	}
 
 	private String arithmeticInstruction(int instr) {
@@ -1589,7 +1617,7 @@ public class CPU implements iCPU {
 			}
 			break;
 		}
-                return "rd = " + rd + ", rs1 = " + rs1 + ", rs2 = " + rs2;
+                return DEBUGGING ? "rd = " + rd + ", rs1 = " + rs1 + ", rs2 = " + rs2 : null;
 	}
 
 	private boolean ecallInstruction() {

@@ -67,15 +67,26 @@ public final class Esp32c3Loader {
     }
 
     private static Esp32c3MemoryMap newBoard(CPU sim, UartPeripheral uart) {
-        Esp32c3MemoryMap mem = new Esp32c3MemoryMap();
+        Esp32c3MemoryMap mem = sim.code;
         mem.registerPeripheral(UART_BASE, 0x1000, uart);
         sim.setRom(new Esp32c3Rom(mem, uart));
-        mem.registerPeripheral(GPIO_BASE, 0x1000, new GpioPeripheral());
+        Esp32c3Gpio gpio = new Esp32c3Gpio();
+        mem.registerPeripheral(GPIO_BASE, 0x1000, gpio);
+        mem.registerPeripheral(Esp32c3MemoryMap.IO_MUX_BASE, 0x1000, gpio.ioMux());
+        
         Esp32c3Clock clock = new Esp32c3Clock(sim::getClock);
         Esp32c3Timg timg0 = new Esp32c3Timg(clock), timg1 = new Esp32c3Timg(clock);
         Esp32c3Systimer systimer = new Esp32c3Systimer(clock);
         Esp32c3SarAdc adc = new Esp32c3SarAdc();
         Esp32c3UsbSerialJtag usb = new Esp32c3UsbSerialJtag(uart.output(), clock);
+        // Keyboard input goes to the USB console too, unless a TCP client is its host;
+        // Enter is sent as CR, as a serial terminal does (MicroPython's REPL needs it).
+        uart.tapInput(b -> {
+            if (!usb.attached()) {
+                usb.receive(new byte[] {(byte) (b == '\n' ? '\r' : b)});
+            }
+        });
+        
         Esp32c3System system = new Esp32c3System();
         Esp32c3Intc intc = new Esp32c3Intc();
         mem.registerPeripheral(Esp32c3MemoryMap.TIMG0_BASE, 0x1000, timg0);
@@ -85,6 +96,7 @@ public final class Esp32c3Loader {
         mem.registerPeripheral(Esp32c3MemoryMap.USB_SERIAL_JTAG_BASE, 0x1000, usb);
         mem.registerPeripheral(Esp32c3MemoryMap.SYSTEM_BASE, 0x1000, system);
         mem.registerPeripheral(Esp32c3MemoryMap.INTERRUPT_BASE, 0x1000, intc);
+        
         // interrupt lines into the matrix
         intc.connect(Esp32c3Intc.SRC_TG0_T0, timg0::interruptPending);
         intc.connect(Esp32c3Intc.SRC_TG1_T0, timg1::interruptPending);
@@ -111,9 +123,9 @@ public final class Esp32c3Loader {
             mem.writeByte(SRAM_BASE + i, image[i]);
         }
         // Also copy into CPU's code Memory so step()/go() can fetch the instructions
-        for (int i = 0; i < Math.min(image.length, SRAM_SIZE); i++) {
+        /*for (int i = 0; i < Math.min(image.length, SRAM_SIZE); i++) {
             sim.code.write(SRAM_BASE + i, image[i]);
-        }
+        }*/
         sim.reset();
         return sim;
     }
@@ -138,6 +150,7 @@ public final class Esp32c3Loader {
         Esp32c3MemoryMap mem = newBoard(sim, uart);
         // The cache windows and the SPI1 controller see the same flash; the file is not modified.
         mem.setFlash(chip.data());
+        chip.setChangeListener(mem::flashChanged);
         mem.registerPeripheral(Esp32c3MemoryMap.SPI1_BASE, 0x1000, new Esp32c3SpiMem(chip));
         for (Segment s : app.segments) {
             if (s.length == 0) {
@@ -258,15 +271,15 @@ public final class Esp32c3Loader {
                     cpu.reg[10] = ESP_ERR_INVALID_ARG;
                     return;
                 }
-                cpu.memoryMap.write32(Esp32c3Rom.address("g_osi_funcs_p"), cpu.memoryMap.read32(config));
+                cpu.code.write32(Esp32c3Rom.address("g_osi_funcs_p"), cpu.code.read32(config));
                 cpu.reg[10] = ESP_OK;
             });
             rom.hookReturn(FLINTJVM_0_8_1_C3_WIFI_IS_INIT, "wifi_is_initialised", 1);
             rom.hook(FLINTJVM_0_8_1_C3_WIFI_API_REQUEST, "wifi_api_request", cpu -> {
                 int msg = cpu.reg[10];
                 if (msg != 0) {
-                    int osi = cpu.memoryMap.read32(Esp32c3Rom.address("g_osi_funcs_p"));
-                    rom.callFirmware(cpu, cpu.memoryMap.read32(osi + OSI_FREE), msg);
+                    int osi = cpu.code.read32(Esp32c3Rom.address("g_osi_funcs_p"));
+                    rom.callFirmware(cpu, cpu.code.read32(osi + OSI_FREE), msg);
                 }
                 cpu.reg[10] = ESP_OK;
             });
@@ -359,11 +372,11 @@ public final class Esp32c3Loader {
             //"/Users/xuyi/Downloads/OVMF-X64-r15214/firmware/circuitpython.bin";
         byte[] flash = Files.readAllBytes(Paths.get(path));
 
-        AppImage app = parseImage(flash, findAppOffset(flash));
+        /*AppImage app = parseImage(flash, findAppOffset(flash));
         System.err.printf("app image at 0x%x, entry 0x%08x, %d segments%n", app.offset, app.entry, app.segments.size());
         for (Segment s : app.segments) {
             System.err.println("  " + s);
-        }
+        }*/
 
         CPU sim = loadFirmware(flash);
         sim.rom.trace = Boolean.getBoolean("esp32c3.romtrace"); // -Desp32c3.romtrace=true

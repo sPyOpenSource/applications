@@ -21,11 +21,13 @@ public class UartPeripheral implements Peripheral {
     private final ConcurrentLinkedQueue<Byte> input = new ConcurrentLinkedQueue<>();
     private final byte[] registers = new byte[0x100];
     private Thread reader;
+    private java.util.function.IntConsumer inputTap;   // guarded by this
+    private final java.util.List<Integer> untapped = new java.util.ArrayList<>();
     public UartPeripheral() { this(System.in, System.out); }
     public UartPeripheral(InputStream in) { this(in, System.out); }
     public UartPeripheral(InputStream in, PrintStream out) {
         this.out = out;
-        this.reader = new Thread(() -> { try { int b; while ((b = in.read()) != -1) input.offer((byte) b); } catch (Exception e) { System.err.println("UART reader error: " + e.getMessage()); } }, "uart-input-reader");
+        this.reader = new Thread(() -> { try { int b; while ((b = in.read()) != -1) received(b); } catch (Exception e) { System.err.println("UART reader error: " + e.getMessage()); } }, "uart-input-reader");
         this.reader.setDaemon(true); this.reader.start();
     }
     @Override public byte read(int offset) {
@@ -41,6 +43,27 @@ public class UartPeripheral implements Peripheral {
         }
         return offset >= 0 && offset < registers.length ? registers[offset] : 0;
     }
+    private synchronized void received(int b) {
+        input.offer((byte) b);
+        if (inputTap != null) {
+            inputTap.accept(b);
+        } else {
+            untapped.add(b);
+        }
+    }
+
+    /**
+     * Also hands every byte read from this UART's input stream to {@code tap}
+     * (e.g. another console), starting with any that arrived before.
+     */
+    public synchronized void tapInput(java.util.function.IntConsumer tap) {
+        inputTap = tap;
+        for (int b : untapped) {
+            tap.accept(b);
+        }
+        untapped.clear();
+    }
+
     /** The console stream this UART transmits to. */
     public PrintStream output() {
         return out;

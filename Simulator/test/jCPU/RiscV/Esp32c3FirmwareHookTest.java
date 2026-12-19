@@ -121,6 +121,17 @@ public class Esp32c3FirmwareHookTest {
     }
 
     @Test
+    public void circuitPythonBluetoothStartReturnsAtOnce() throws Exception {
+        CPU cpu = load(0);
+        Esp32c3Loader.applyFirmwareHooks(cpu, Esp32c3Loader.CIRCUITPYTHON_10_3_2_XIAO_C3);
+        assertEquals(0x55, call(cpu, Esp32c3Loader.CIRCUITPYTHON_10_3_2_XIAO_C3_START_BLUETOOTH, 0x55));
+        assertFalse(cpu.rom.handles(Esp32c3Loader.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT));
+        CPU other = load(0);
+        Esp32c3Loader.applyFirmwareHooks(other, Esp32c3Loader.FLINTJVM_0_8_1_C3);
+        assertFalse(other.rom.handles(Esp32c3Loader.CIRCUITPYTHON_10_3_2_XIAO_C3_START_BLUETOOTH));
+    }
+
+    @Test
     public void hooksCanBeTurnedOff() throws Exception {
         CPU flint = load(0);
         System.setProperty("esp32c3.hooks", "false");

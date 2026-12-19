@@ -24,7 +24,10 @@ public final class Esp32c3TcpConsole implements Closeable {
     private final Thread acceptor;
     private volatile Socket client;
 
-    /** Starts listening on {@code port} (0 picks a free port; see {@link #port()}). */
+    /** Starts listening on {@code port} (0 picks a free port; see {@link #port()}).
+     * @param usb
+     * @param port
+     * @throws java.io.IOException */
     public Esp32c3TcpConsole(Esp32c3UsbSerialJtag usb, int port) throws IOException {
         this.usb = usb;
         this.server = new ServerSocket(port, 1, InetAddress.getLoopbackAddress());

@@ -256,6 +256,11 @@ public final class Esp32c3Rom {
 
     private static final Stub NOP = cpu -> { };
 
+    /** s0..s11 are x8, x9, x18..x27. */
+    private static int savedRegister(int i) {
+        return i < 2 ? 8 + i : 16 + i;
+    }
+
     private void registerSystem() {
         stub("rtc_get_reset_reason", cpu -> ret(cpu, 1)); // POWERON_RESET
         stub("ets_printf", cpu -> {
@@ -299,6 +304,26 @@ public final class Esp32c3Rom {
         stub("esprv_intc_int_set_priority", cpu -> mem.write32(intc + Esp32c3Intc.CPU_INT_PRI_0 + 4 * a(cpu, 0), a(cpu, 1)));
         stub("esprv_intc_int_set_threshold", cpu -> mem.write32(intc + Esp32c3Intc.CPU_INT_THRESH, a(cpu, 0)));
         stub("ets_isr_attach", NOP); // handlers in the ROM's own table are never called here
+
+        // newlib's RISC-V jmp_buf (ilp32, no FPU): ra, s0..s11, sp
+        stub("setjmp", cpu -> {
+            int buf = cpu.reg[10];
+            cpu.code.write32(buf, cpu.reg[1]);
+            for (int i = 0; i < 12; i++) {
+                cpu.code.write32(buf + 4 * (i + 1), cpu.reg[savedRegister(i)]);
+            }
+            cpu.code.write32(buf + 52, cpu.reg[2]);
+            cpu.reg[10] = 0;
+        });
+        stub("longjmp", cpu -> {
+            int buf = cpu.reg[10], value = cpu.reg[11];
+            cpu.reg[1] = cpu.code.read32(buf);   // the stub returns to ra: setjmp's caller
+            for (int i = 0; i < 12; i++) {
+                cpu.reg[savedRegister(i)] = cpu.code.read32(buf + 4 * (i + 1));
+            }
+            cpu.reg[2] = cpu.code.read32(buf + 52);
+            cpu.reg[10] = value == 0 ? 1 : value;
+        });
         stub("ets_intr_lock", cpu -> {   // disable interrupts, remembering MIE
             intrLockMie = cpu.csrRead(CPU.MSTATUS) & CPU.MSTATUS_MIE;
             cpu.csrWrite(CPU.MSTATUS, cpu.csrRead(CPU.MSTATUS) & ~CPU.MSTATUS_MIE);

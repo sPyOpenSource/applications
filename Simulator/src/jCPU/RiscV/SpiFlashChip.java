@@ -17,6 +17,12 @@ public final class SpiFlashChip {
     private final byte[] data;
     private final byte[] jedecId;
     private int status;
+    private ChangeListener listener = (offset, length) -> { };
+
+    /** Told which bytes changed after each program or erase, e.g. so decoded instructions can be dropped. */
+    public interface ChangeListener {
+        void changed(int offset, int length);
+    }
     private final byte[] uniqueId = {0x45, 0x53, 0x50, 0x2d, 0x53, 0x49, 0x4d, 0x31}; // "ESP-SIM1"
 
     /**
@@ -38,6 +44,7 @@ public final class SpiFlashChip {
     }
 
     public byte[] data() { return data; }
+    public void setChangeListener(ChangeListener l) { listener = l; }
     public int size() { return data.length; }
     public int status() { return status; }
     public void setStatus(int s) { status = s & ~WIP; }
@@ -60,6 +67,7 @@ public final class SpiFlashChip {
             data[a] &= in[i];
         }
         status &= ~WEL;
+        listener.changed(page, 0x100);
     }
 
     public void erase(long addr, int blockSize) {
@@ -67,12 +75,14 @@ public final class SpiFlashChip {
         int start = wrap(addr) & ~(blockSize - 1);
         Arrays.fill(data, start, Math.min(start + blockSize, data.length), (byte) 0xFF);
         status &= ~WEL;
+        listener.changed(start, blockSize);
     }
 
     public void eraseChip() {
         if ((status & WEL) == 0) return;
         Arrays.fill(data, (byte) 0xFF);
         status &= ~WEL;
+        listener.changed(0, data.length);
     }
 
     public void writeEnable() { status |= WEL; }
