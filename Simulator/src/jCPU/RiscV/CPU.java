@@ -48,7 +48,8 @@ public class CPU implements iCPU {
     public final static int INITIAL_SP = Integer.MAX_VALUE;
 
     // Activate/deactivate debugging prints (default is true)
-    public final static boolean DEBUGGING = true;
+    // Off by default; run with -Driscv.debug=true for a per-instruction trace.
+    public final static boolean DEBUGGING = Boolean.getBoolean("riscv.debug");
 
     // Safety valve: maximum steps when go() is called with no explicit limit
     // (<= 0). Prevents the simulator from running forever on code that lacks
@@ -62,15 +63,45 @@ public class CPU implements iCPU {
     // using different integer key values (pc and sp counting in bytes)
     //public static Memory ram = new Memory();
     boolean offsetPC = false, breakProgram = false; // For determining next pc value
-    int cc = 0; // Clock cycle counter
+    long cc = 0; // Clock cycle counter
     private boolean running = false;
     private Decoder decoder = new Decoder();
     protected int pc;
     protected Memory code;
     Esp32c3MemoryMap memoryMap;
     TimerPeripheral timer;
+    // When true, go()/step() fetch instructions only through memoryMap and do
+    // not treat "not in code Memory" as the end of the program (firmware mode).
+    private boolean fetchFromMemoryMap = false;
+    // Length in bytes of the instruction being executed: 2 for RVC, else 4.
+    int instrLength = 4;
+    // Java stand-ins for mask ROM functions; null when no ROM is emulated.
+    Esp32c3Rom rom;
+    // Set by halt() (e.g. a ROM software_reset); go() stops when it is set.
+    private String haltReason;
     // Control and Status Registers (CSR). Key = CSR address, value = register contents.
     private final Map<Integer, Integer> csrRegisters = new HashMap<>();
+
+    // Machine-mode trap state. mstatus is kept in a field (and mirrored in
+    // csrRegisters for display) because the interrupt check reads it every step.
+    public static final int MSTATUS = 0x300, MTVEC = 0x305, MEPC = 0x341, MCAUSE = 0x342, MTVAL = 0x343;
+    public static final int MSTATUS_MIE = 1 << 3, MSTATUS_MPIE = 1 << 7, MSTATUS_MPP = 3 << 11;
+    public static final int CAUSE_BREAKPOINT = 3, CAUSE_ECALL_M = 11, CAUSE_INTERRUPT = 0x80000000;
+    /** ESP32-C3 machine performance counter (cycle count), CSR 0x7E2. */
+    public static final int MPCCR = 0x7E2;
+    private int mstatus;
+    private int cycleCsrOffset;
+    // ecall/ebreak trap through mtvec (firmware) instead of the legacy ecall services
+    private boolean trapHandling = false;
+    private InterruptController interrupts;
+    // > 0 while a ROM stub runs firmware code (Esp32c3Rom.callFirmware): no interrupts then
+    int interruptsBlocked;
+
+    /** Source of external interrupts, polled after every instruction while mstatus.MIE is set. */
+    public interface InterruptController {
+        /** The interrupt number (1-31) the CPU should take now, or 0. */
+        int nextInterrupt();
+    }
 
     public CPU() {
         //System.out.println("RISC-V!");
@@ -103,6 +134,103 @@ public class CPU implements iCPU {
      * Set the timer peripheral. {@link #step()} advances it once per cycle.
      * @param timer
      */
+    public void setFetchFromMemoryMap(boolean fetchFromMemoryMap) {
+        if (fetchFromMemoryMap && memoryMap == null) {
+            throw new IllegalStateException("set a memory map first");
+        }
+        this.fetchFromMemoryMap = fetchFromMemoryMap;
+    }
+
+    public void setRom(Esp32c3Rom rom) {
+        this.rom = rom;
+    }
+
+    public void setInterruptController(InterruptController interrupts) {
+        this.interrupts = interrupts;
+    }
+
+    /** When true, ecall and ebreak trap through mtvec as on hardware, instead of the legacy ecall services. */
+    public void setTrapHandling(boolean trapHandling) {
+        this.trapHandling = trapHandling;
+    }
+
+    /** Reads a CSR as the csrr* instructions do. */
+    public int csrRead(int csr) {
+        switch (csr) {
+        case MSTATUS: return mstatus;
+        case MPCCR: case 0xB00: case 0xC00: return (int) cc + cycleCsrOffset;   // mcycle, cycle
+        case 0xB80: case 0xC80: return (int) (cc >>> 32);                     // mcycleh, cycleh
+        case 0xF14: return 0;                                                  // mhartid
+        default: return csrRegisters.getOrDefault(csr, 0);
+        }
+    }
+
+    /** Writes a CSR as the csrr* instructions do. */
+    public void csrWrite(int csr, int value) {
+        switch (csr) {
+        case MSTATUS:
+            mstatus = value;
+            break;
+        case MPCCR: case 0xB00:
+            cycleCsrOffset = value - (int) cc;
+            return;
+        case 0xF14: case 0xC00: case 0xC80:
+            return; // read-only
+        default:
+            break;
+        }
+        csrRegisters.put(csr, value);
+    }
+
+    /**
+     * Enters a machine-mode trap: mepc, mcause and mtval are set, MIE is saved
+     * in MPIE and cleared, and the PC goes to mtvec. Interrupts go to
+     * base + 4 * cause when mtvec is in vectored mode (as ESP-IDF sets it).
+     */
+    public void trap(int cause, int epc, int tval) {
+        csrWrite(MEPC, epc);
+        csrWrite(MCAUSE, cause);
+        csrWrite(MTVAL, tval);
+        int s = mstatus;
+        s = (s & ~MSTATUS_MPIE) | ((s & MSTATUS_MIE) != 0 ? MSTATUS_MPIE : 0);
+        csrWrite(MSTATUS, (s & ~MSTATUS_MIE) | MSTATUS_MPP);
+        int tvec = csrRead(MTVEC);
+        int base = tvec & ~3;
+        pc = (cause < 0 && (tvec & 3) == 1) ? base + 4 * (cause & 0x7FFFFFFF) : base;
+    }
+
+    private void mret() {
+        int s = mstatus;
+        s = (s & ~MSTATUS_MIE) | ((s & MSTATUS_MPIE) != 0 ? MSTATUS_MIE : 0);
+        csrWrite(MSTATUS, s | MSTATUS_MPIE);
+        pc = csrRead(MEPC);
+    }
+
+    /** Takes a pending interrupt, if any, before the next instruction. */
+    private void checkInterrupts() {
+        if (interrupts != null && (mstatus & MSTATUS_MIE) != 0 && interruptsBlocked == 0) {
+            int n = interrupts.nextInterrupt();
+            if (n != 0) {
+                trap(CAUSE_INTERRUPT | n, pc, 0);
+            }
+        }
+    }
+
+    /** Adds {@code cycles} to the cycle counter, e.g. for a ROM delay. */
+    public void advanceClock(long cycles) {
+        cc += cycles;
+    }
+
+    /** Stops go() before the next instruction. */
+    public void halt(String reason) {
+        haltReason = reason;
+    }
+
+    /** Why execution was halted, or null if it was not. */
+    public String haltReason() {
+        return haltReason;
+    }
+
     public void setTimer(TimerPeripheral timer) {
         this.timer = timer;
     }
@@ -122,6 +250,8 @@ public class CPU implements iCPU {
             reg[i] = 0;
         }
         cc = 0;
+        cycleCsrOffset = 0;
+        csrWrite(MSTATUS, 0);
         running = true;
     }
 
@@ -160,6 +290,13 @@ public class CPU implements iCPU {
      */
     @Override
     public int code(int addr) {
+        if (fetchFromMemoryMap) {
+            try {
+                return memoryMap.readByte(addr) & 0xFF;
+            } catch (BusErrorException e) {
+                return 0;
+            }
+        }
         try {
             return code.read(addr);
         } catch (NullPointerException e) {
@@ -320,25 +457,35 @@ public class CPU implements iCPU {
     public void go(int limit) throws Exception{
         int steps = 0;
         while(true){
-            // Stop cleanly at the end of the loaded program instead of throwing a
-            // NullPointerException when the PC runs past mapped code.
-            if (!code.containsKey(pc) || !code.containsKey(pc + 1) ||
-                !code.containsKey(pc + 2) || !code.containsKey(pc + 3)) {
-                dumpRegisters("end of program");
+            if (haltReason != null) {
+                dumpRegisters("halted: " + haltReason);
                 return;
-            }
-            // RV32I instructions are 4 bytes; a misaligned PC cannot be fetched.
-            if (pc % 4 != 0) {
-                throw new BusErrorException(pc, "instruction fetch");
             }
             int effectiveLimit = limit > 0 ? limit : MAX_STEPS;
             if (steps >= effectiveLimit) {
                 dumpRegisters("step limit reached");
                 return;
             }
-            RVInstruction ins = new RVInstruction(code.read16(pc));
+            // Calls into mask ROM run as Java stubs
+            if (rom != null && rom.handles(pc)) {
+                step();
+                steps++;
+                continue;
+            }
+            // Stop cleanly at the end of the loaded program instead of throwing a
+            // NullPointerException when the PC runs past mapped code.
+            if (!fetchFromMemoryMap && (!code.containsKey(pc) || !code.containsKey(pc + 1) ||
+                (!Rvc.isCompressed(code.read16(pc)) && (!code.containsKey(pc + 2) || !code.containsKey(pc + 3))))) {
+                dumpRegisters("end of program");
+                return;
+            }
+            // With RVC, instructions are 2-byte aligned; an odd PC cannot be fetched.
+            if (pc % 2 != 0) {
+                throw new BusErrorException(pc, "instruction fetch");
+            }
+            RVInstruction ins = new RVInstruction(fetchFromMemoryMap ? (short) readMem16(pc) : code.read16(pc));
             if (DEBUGGING) {
-                int instr = code.read32(pc);
+                int instr = fetchInstruction();
                 System.out.println(cc + " PC=0x" + Integer.toHexString(pc) +
                                    " ins=0x" + Integer.toHexString(instr) +
                                    " opcode=0x" + Integer.toHexString(instr & 0x7f));
@@ -365,12 +512,19 @@ public class CPU implements iCPU {
 
     @Override
     public int step() throws BusErrorException {
+            if (rom != null && rom.handles(pc)) {
+                rom.call(this); // runs the stub and returns to ra
+                cc++;
+                if (timer != null) {
+                    timer.tick();
+                }
+                checkInterrupts();
+                return 1;
+            }
             // Combine four bytes to produce a single instruction
-            int instr;
-            if (memoryMap != null) {
-                instr = memoryMap.read32(pc);
-            } else {
-                instr = code.read32(pc);
+            int instr = fetchInstruction();
+            if (instrLength == 2 && instr == Rvc.ILLEGAL && DEBUGGING) {
+                System.out.println("Illegal compressed instruction at 0x" + Integer.toHexString(pc));
             }
 
             // Retrieve the least significant seven bits of the instruction
@@ -454,46 +608,47 @@ public class CPU implements iCPU {
                         int rd = (instr >> 7) & 0x1F;
                         int rs1 = (instr >> 15) & 0x1F;
                         int zimm = (instr >> 15) & 0x1F; // CSR immediate (zero-extended)
-                        int csrVal = csrRegisters.getOrDefault(csr, 0);
+                        if (funct3 == 0x0) { // ECALL / EBREAK / MRET / WFI
+                            switch (csr) {
+                            case 0x000: // ECALL
+                                if (trapHandling) {
+                                    trap(CAUSE_ECALL_M, pc, 0);
+                                    offsetPC = true;
+                                } else {
+                                    breakProgram = ecallInstruction();
+                                }
+                                break;
+                            case 0x001: // EBREAK
+                                if (trapHandling) {
+                                    trap(CAUSE_BREAKPOINT, pc, pc);
+                                    offsetPC = true;
+                                }
+                                break;
+                            case 0x302: // MRET
+                                mret();
+                                offsetPC = true;
+                                break;
+                            case 0x105: // WFI: continue; a pending interrupt is taken after it
+                            default:
+                                break;
+                            }
+                            break;
+                        }
+                        // read the source before rd is written (rd may equal rs1)
+                        int src = funct3 >= 5 ? zimm : reg[rs1];
+                        boolean write = funct3 == 0x1 || funct3 == 0x5 || rs1 != 0;
+                        int csrVal = csrRead(csr);
+                        if (write) {
+                            switch (funct3 & 3) {
+                            case 1: csrWrite(csr, src); break;            // CSRRW(I)
+                            case 2: csrWrite(csr, csrVal | src); break;   // CSRRS(I)
+                            case 3: csrWrite(csr, csrVal & ~src); break;  // CSRRC(I)
+                            default: break;
+                            }
+                        }
                         switch (funct3) {
-                        case 0x0: // ECALL / EBREAK / CSRRW(read-only)
-                            if (csr == 0) {
-                                // ECALL or EBREAK (imm[11:0] distinguishes them)
-                                breakProgram = ecallInstruction();
-                            } else {
-                                // CSRRW with rs1=0: read-only CSR access
-                                reg[rd] = csrVal;
-                            }
-                            break;
-                        case 0x1: // CSRRW (Atomic Read/Write CSR)
+                        case 0x1: case 0x2: case 0x3: case 0x5: case 0x6: case 0x7:
                             reg[rd] = csrVal;
-                            if (rs1 != 0) {
-                                csrRegisters.put(csr, reg[rs1]);
-                            }
-                            break;
-                        case 0x2: // CSRRS (Atomic Read and Set bits in CSR)
-                            reg[rd] = csrVal;
-                            if (rs1 != 0) {
-                                csrRegisters.put(csr, csrVal | reg[rs1]);
-                            }
-                            break;
-                        case 0x3: // CSRRC (Atomic Read and Clear bits in CSR)
-                            reg[rd] = csrVal;
-                            if (rs1 != 0) {
-                                csrRegisters.put(csr, csrVal & ~reg[rs1]);
-                            }
-                            break;
-                        case 0x5: // CSRRWI (Atomic Read/Write CSR immediate)
-                            reg[rd] = csrVal;
-                            csrRegisters.put(csr, zimm);
-                            break;
-                        case 0x6: // CSRRSI (Atomic Read and Set bits in CSR immediate)
-                            reg[rd] = csrVal;
-                            csrRegisters.put(csr, csrVal | zimm);
-                            break;
-                        case 0x7: // CSRRCI (Atomic Read and Clear bits in CSR immediate)
-                            reg[rd] = csrVal;
-                            csrRegisters.put(csr, csrVal & ~zimm);
                             break;
                         default:
                             if (DEBUGGING) {
@@ -512,13 +667,13 @@ public class CPU implements iCPU {
             }
 
             if (!offsetPC) {
-                    pc += 4; // Update program counter
+                    pc += instrLength; // Update program counter
             }
             offsetPC = false; // Reset the pc offset flag
             reg[0] = 0; // Resetting the x0 register
 
             // Ecall or Ebreak has been encountered
-            if (breakProgram || !code.containsKey(pc)) {
+            if (breakProgram || (!fetchFromMemoryMap && !code.containsKey(pc))) {
                     if (DEBUGGING) {
                             System.out.println("Ecall or end of program encountered");
                     }
@@ -532,6 +687,7 @@ public class CPU implements iCPU {
             if (timer != null) {
                 timer.tick();
             }
+            checkInterrupts();
             return 1;
     }
 
@@ -539,6 +695,22 @@ public class CPU implements iCPU {
      * Read a byte through the memory map when set, else from raw code Memory.
      * Throws {@link BusErrorException} on unmapped addresses.
      */
+    /**
+     * Fetches the instruction at {@code pc}. A 16-bit RVC instruction is
+     * expanded to its 32-bit equivalent and {@link #instrLength} is set to 2;
+     * otherwise it is set to 4.
+     */
+    private int fetchInstruction() throws BusErrorException {
+        int lo = memoryMap != null ? readMem16(pc) : code.read16(pc) & 0xFFFF;
+        if (Rvc.isCompressed(lo)) {
+            instrLength = 2;
+            return Rvc.expand(lo);
+        }
+        instrLength = 4;
+        int hi = memoryMap != null ? readMem16(pc + 2) : code.read16(pc + 2) & 0xFFFF;
+        return (hi << 16) | lo;
+    }
+
     private int readMemByte(int addr) throws BusErrorException {
         if (memoryMap != null) {
             return memoryMap.readByte(addr);
@@ -563,6 +735,9 @@ public class CPU implements iCPU {
     }
 
     private int readMem32(int addr) throws BusErrorException {
+        if (memoryMap != null) {
+            return memoryMap.read32(addr);
+        }
         return ((readMemByte(addr + 3) & 0xFF) << 24) |
                ((readMemByte(addr + 2) & 0xFF) << 16) |
                ((readMemByte(addr + 1) & 0xFF) << 8) |
@@ -575,6 +750,10 @@ public class CPU implements iCPU {
     }
 
     private void writeMem32(int addr, int value) throws BusErrorException {
+        if (memoryMap != null) {
+            memoryMap.write32(addr, value);
+            return;
+        }
         writeMemByte(addr, value);
         writeMemByte(addr + 1, value >> 8);
         writeMemByte(addr + 2, value >> 16);
@@ -1059,10 +1238,10 @@ public class CPU implements iCPU {
 		if (DEBUGGING) {
 			System.out.println("rd = " + rd + ", imm = " + imm);
 		}
-		reg[rd] = pc + 4; // Store return address
+		reg[rd] = pc + instrLength; // Store return address
 		pc += imm; // Jump target address
-		if (pc % 4 != 0) {
-			System.out.println("Instruction fetch exception; pc not multiple of 4 bytes");
+		if (pc % 2 != 0) {
+			System.out.println("Instruction fetch exception; pc not multiple of 2 bytes");
 		}
                 return "rd = " + rd + ", imm = " + imm;
 	}
@@ -1078,11 +1257,9 @@ public class CPU implements iCPU {
 		if (DEBUGGING) {
 			System.out.println("rd = " + rd + ", rs1 = " + rs1 + ", imm = " + imm);
 		}
-		reg[rd] = pc + 4; // Store return address
-		pc = (reg[rs1] + imm) & 0xFFFFFFFC; // Jump target address is 4-byte aligned
-		if (pc % 4 != 0) {
-			System.out.println("Instruction fetch exception; pc not multiple of 4 bytes");
-		}
+		int target = (reg[rs1] + imm) & ~1; // read rs1 before writing rd (rd may equal rs1)
+		reg[rd] = pc + instrLength; // Store return address
+		pc = target;
                 return "rd = " + rd + ", rs1 = " + rs1 + ", imm = " + imm;
 	}
 
@@ -1091,10 +1268,7 @@ public class CPU implements iCPU {
 		int rs1 = (instr >> 15) & 0x1F;
 		int rs2 = (instr >> 20) & 0x1F;
 		int imm = (((instr >> 8) & 0xF) << 1) | (((instr >> 25) & 0x3F) << 5) | 
-				  (((instr >> 7) & 0x1) << 11) | ((instr >> 31) << 12);
-		if ((imm >> 11) == 1) {
-			imm |= 0xFFFFE000; // Sign-extension if necessary
-		}
+				  (((instr >> 7) & 0x1) << 11) | ((instr >> 31) << 12); // >> 31 sign-extends
 		if (DEBUGGING) {
 			System.out.println("rs1 = " + rs1 + ", rs2 = " + rs2 + ", imm = " + imm);
 		}
@@ -1138,9 +1312,6 @@ public class CPU implements iCPU {
 			}
 			break;
 		}
-		if (pc % 4 != 0) {
-			System.out.println("Instruction fetch exception; pc not multiple of 4 bytes");
-		}
 		return false;
 	}
 
@@ -1163,32 +1334,23 @@ public class CPU implements iCPU {
 		switch (funct3) {
 		case 0x0: // LB
                     if(running)
-			memValue = readMemByte(memAddr);
-			if ((memValue >> 7) == 1) {
-				memValue |= 0xFFFFFF00; // Sign-extension if necessary
-			}
+			memValue = (byte) readMemByte(memAddr);
 			break;
 		case 0x1: // LH
                     if(running)
-			memValue = readMem16(memAddr);
-			if ((memValue >> 15) == 1) {
-				memValue |= 0xFFFF0000; // Sign-extension if necessary
-			}
+			memValue = (short) readMem16(memAddr);
 			break;
 		case 0x2: // LW
                     if(running)
-			memValue = readMem16(memAddr);
+			memValue = readMem32(memAddr);
 			break;
 		case 0x4: // LBU
                     if(running)
-			memValue = readMemByte(memAddr);
+			memValue = readMemByte(memAddr) & 0xFF;
 			break;
 		case 0x5: // LHU
-			memValue = readMem16(memAddr);
-			break;
-		case 0x6: // LWU (load word unsigned, zero-extended)
                     if(running)
-			memValue = readMem32(memAddr);
+			memValue = readMem16(memAddr) & 0xFFFF;
 			break;
 		}
 		reg[rd] = memValue;
@@ -1223,7 +1385,7 @@ public class CPU implements iCPU {
 			break;
                     case 0x2: // SW
                         if(running)
-                            writeMem16(memAddr, memValue);
+                            writeMem32(memAddr, memValue);
 			break;
 		}
                 return "rs1 = " + rs1 + ", rs2 = " + rs2 + ", imm = " + imm + ", memAddr = " + memAddr;

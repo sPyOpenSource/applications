@@ -56,13 +56,13 @@ public class Esp32c3EndToEndTest {
     public void testEndToEndExecutesSbToUart() throws Exception {
         // 3-instruction program (12 bytes) at SRAM_BASE:
         //   addi x2, x0, 65   -> 0x04100113  (x2 = 'A' = 65)
-        //   lui x1, 0x3FF40   -> 0x3FF400B7  (x1 = UART_BASE = 0x3FF40000)
+        //   lui x1, 0x60000   -> 0x600000B7  (x1 = UART_BASE = 0x60000000)
         //   sb x2, 0(x1)      -> 0x00208023  (store x2 to address x1+0 = UART_BASE)
         // Little-endian bytes:
-        //   13 01 10 04  B7 00 F4 3F  23 80 20 00
+        //   13 01 10 04  B7 00 00 60  23 80 20 00
         byte[] image = {
             0x13, 0x01, 0x10, 0x04,
-            (byte) 0xB7, 0x00, (byte) 0xF4, 0x3F,
+            (byte) 0xB7, 0x00, 0x00, 0x60,
             0x23, (byte) 0x80, 0x20, 0x00
         };
 
@@ -74,7 +74,7 @@ public class Esp32c3EndToEndTest {
         sim.step(); // sb    -> mem[UART_BASE] = 65 prints 'A', pc = SRAM_BASE + 12, cc = 3
 
         assertEquals(65, sim.reg[2]);
-        assertEquals(0x3FF40000, sim.reg[1]);
+        assertEquals(0x60000000, sim.reg[1]);
         assertEquals(Esp32c3MemoryMap.SRAM_BASE + 12, sim.pc());
         assertEquals(3, sim.getClock());
         assertEquals("A", testOut.toString());

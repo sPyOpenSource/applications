@@ -1,60 +1,264 @@
 package jCPU.RiscV;
 
 import jCPU.Peripheral;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
- * ESP32-C3 board memory map.
- * SRAM at 0x3FC80000 (32 KiB); peripherals at 0x3FF40000.
- * UART at 0x3FF40000; GPIO at 0x3FF44000; timer at 0x3FF5F000.
- * Reset vector / ROM at 0x40000000.
+ * ESP32-C3 address space (see the ESP32-C3 Technical Reference Manual, "System and Memory").
+ *
+ * <ul>
+ *   <li>Internal SRAM: one 400 KiB block seen on two buses. The instruction bus
+ *       sees it at {@code 0x4037C000-0x403DFFFF} (the first 16 KiB, SRAM0, is
+ *       instruction-only); the data bus sees SRAM1 at {@code 0x3FC80000-0x3FCDFFFF}.
+ *       A DRAM address plus {@link #I_D_OFFSET} is the same byte on the IRAM side.</li>
+ *   <li>RTC fast memory: 8 KiB at {@code 0x50000000}.</li>
+ *   <li>External flash through the cache MMU: code at {@code 0x42000000} (IROM) and
+ *       read-only data at {@code 0x3C000000} (DROM), mapped in 64 KiB pages.</li>
+ *   <li>Mask ROM code at {@code 0x40000000} (calls run Java stubs, see {@link Esp32c3Rom});
+ *       ROM data at {@code 0x3FF00000-0x3FF1FFFF}, read-only, filled in by the ROM model.</li>
+ *   <li>Peripherals at {@code 0x60000000-0x600D0FFF}. Registered peripherals get
+ *       offsets relative to their own base; every other register in that range
+ *       reads back the last value written, so start-up code that configures
+ *       clocks and pins does not fault.</li>
+ * </ul>
  */
 public final class Esp32c3MemoryMap {
-    public static final int SRAM_BASE = 0x3FC80000;
-    public static final int SRAM_SIZE = 0x8000;
-    public static final int PERIPHERAL_BASE = 0x3FF40000;
-    public static final int PERIPHERAL_END = 0x3FF5FFFF;
-    public static final int UART_BASE = 0x3FF40000;
-    public static final int GPIO_BASE = 0x3FF44000;
-    public static final int TIMER_BASE = 0x3FF5F000;
-    public static final int RESET_VECTOR = 0x40000000;
-    public static final int ROM_BASE = 0x40000000;
+    // Internal SRAM
+    public static final int IRAM_BASE = 0x4037C000;
+    public static final int IRAM_END = 0x403E0000;
+    public static final int SRAM_BASE = 0x3FC80000;          // data-bus view of SRAM1
+    public static final int SRAM_SIZE = 0x60000;             // 384 KiB
+    public static final int I_D_OFFSET = 0x700000;           // IRAM address - DRAM address
+    private static final int SRAM1_IN_ARRAY = (SRAM_BASE + I_D_OFFSET) - IRAM_BASE; // 0x4000
 
-    private final byte[] sram = new byte[SRAM_SIZE];
-    private final Map<Integer, Peripheral> peripherals = new HashMap<>();
+    // RTC fast memory
+    public static final int RTC_FAST_BASE = 0x50000000;
+    public static final int RTC_FAST_SIZE = 0x2000;
+
+    // Flash windows (cache MMU)
+    public static final int IROM_BASE = 0x42000000;
+    public static final int DROM_BASE = 0x3C000000;
+    public static final int FLASH_WINDOW_SIZE = 0x800000;    // 8 MiB each
+    public static final int MMU_PAGE_SIZE = 0x10000;         // 64 KiB
+
+    // ROM
+    public static final int ROM_DATA_BASE = 0x3FF00000;      // data-bus view of ROM1 (read-only)
+    public static final int ROM_DATA_SIZE = 0x20000;
+    public static final int ROM_BASE = 0x40000000;
+    public static final int RESET_VECTOR = 0x40000000;
+
+    // Peripherals
+    public static final int PERIPHERAL_BASE = 0x60000000;
+    public static final int PERIPHERAL_END = 0x600D1000;     // exclusive
+    public static final int UART_BASE = 0x60000000;          // UART0
+    public static final int GPIO_BASE = 0x60004000;
+    public static final int SPI1_BASE = 0x60002000;          // flash controller used by software
+    public static final int TIMG0_BASE = 0x6001F000;
+    public static final int TIMG1_BASE = 0x60020000;
+    public static final int SYSTIMER_BASE = 0x60023000;
+    public static final int TIMER_BASE = SYSTIMER_BASE;
+    public static final int APB_SARADC_BASE = 0x60040000;
+    public static final int USB_SERIAL_JTAG_BASE = 0x60043000;
+    public static final int SYSTEM_BASE = 0x600C0000;
+    public static final int INTERRUPT_BASE = 0x600C2000;      // INTERRUPT_CORE0: matrix + CPU interrupt controller
+    /** Cache MMU table: entry n maps flash page (bits 7:0) at IROM and DROM page n; bit 8 marks it invalid. */
+    public static final int MMU_TABLE_BASE = 0x600C5000;
+    public static final int MMU_ENTRIES = FLASH_WINDOW_SIZE / MMU_PAGE_SIZE; // 128
+    public static final int MMU_INVALID = 1 << 8;
+
+    private final byte[] sram = new byte[IRAM_END - IRAM_BASE];
+    private final byte[] rtcFast = new byte[RTC_FAST_SIZE];
+    private final byte[] romData = new byte[ROM_DATA_SIZE];
+
+    private byte[] flash = new byte[0];
+    // For each 64 KiB page of a flash window: the flash offset of the page's
+    // first byte, or Integer.MIN_VALUE when the page is not mapped.
+    private final int[] iromPages = new int[FLASH_WINDOW_SIZE / MMU_PAGE_SIZE];
+    private final int[] dromPages = new int[FLASH_WINDOW_SIZE / MMU_PAGE_SIZE];
+
+    private static final class Mapping {
+        final int base, end;
+        final Peripheral peripheral;
+        Mapping(int base, int size, Peripheral p) { this.base = base; this.end = base + size; this.peripheral = p; }
+    }
+    private final List<Mapping> peripherals = new ArrayList<>();
+    private final Map<Integer, Byte> peripheralRegisters = new HashMap<>();
+
+    Esp32c3MemoryMap() {
+        Arrays.fill(iromPages, Integer.MIN_VALUE);
+        Arrays.fill(dromPages, Integer.MIN_VALUE);
+        registerPeripheral(MMU_TABLE_BASE, MMU_ENTRIES * 4, new RegisterPeripheral() {
+            @Override
+            public int readWord(int offset) {
+                int n = offset >> 2;
+                int page = iromPages[n] != Integer.MIN_VALUE ? iromPages[n] : dromPages[n];
+                return page == Integer.MIN_VALUE ? MMU_INVALID : (page / MMU_PAGE_SIZE) & 0xFF;
+            }
+
+            @Override
+            public void writeWord(int offset, int value) {
+                int n = offset >> 2;
+                int page = (value & MMU_INVALID) != 0 ? Integer.MIN_VALUE : (value & 0xFF) * MMU_PAGE_SIZE;
+                iromPages[n] = page;   // the C3's MMU is shared by both windows
+                dromPages[n] = page;
+            }
+        });
+    }
 
     public void registerPeripheral(int base, int size, Peripheral p) {
-        for (int a = base; a < base + size; a++) {
-            peripherals.put(a, p);
+        peripherals.add(new Mapping(base, size, p));
+    }
+
+    /** Sets the flash contents that the IROM/DROM windows read from. */
+    public void setFlash(byte[] flash) {
+        this.flash = flash;
+    }
+
+    /**
+     * Maps {@code length} bytes of flash starting at {@code flashOffset} so that
+     * they appear at {@code vaddr} in the IROM or DROM window. Whole 64 KiB pages
+     * are mapped, as the cache MMU does.
+     */
+    public void mapFlash(int vaddr, int flashOffset, int length) {
+        int[] pages;
+        int windowBase;
+        if (inRange(vaddr, IROM_BASE, IROM_BASE + FLASH_WINDOW_SIZE)) {
+            pages = iromPages; windowBase = IROM_BASE;
+        } else if (inRange(vaddr, DROM_BASE, DROM_BASE + FLASH_WINDOW_SIZE)) {
+            pages = dromPages; windowBase = DROM_BASE;
+        } else {
+            throw new IllegalArgumentException("not a flash window address: 0x" + Integer.toHexString(vaddr));
+        }
+        int first = (vaddr - windowBase) / MMU_PAGE_SIZE;
+        int last = (vaddr + Math.max(length, 1) - 1 - windowBase) / MMU_PAGE_SIZE;
+        if (last >= pages.length) {
+            throw new IllegalArgumentException("flash mapping runs past the window: 0x" + Integer.toHexString(vaddr));
+        }
+        int pageZeroOffset = flashOffset - ((vaddr - windowBase) % MMU_PAGE_SIZE);
+        for (int p = first; p <= last; p++) {
+            pages[p] = pageZeroOffset + (p - first) * MMU_PAGE_SIZE;
         }
     }
 
-    public byte readByte(int addr) throws BusErrorException {
-        Peripheral p = peripherals.get(addr);
-        if (p != null) {
-            return p.read(addr - PERIPHERAL_BASE);
+    /** True if {@code addr} is internal SRAM, RTC fast memory or a flash window. */
+    public static boolean isLoadable(int addr) {
+        return inRange(addr, IRAM_BASE, IRAM_END) || inRange(addr, SRAM_BASE, SRAM_BASE + SRAM_SIZE)
+                || inRange(addr, RTC_FAST_BASE, RTC_FAST_BASE + RTC_FAST_SIZE) || isFlashWindow(addr);
+    }
+
+    public static boolean isFlashWindow(int addr) {
+        return inRange(addr, IROM_BASE, IROM_BASE + FLASH_WINDOW_SIZE)
+                || inRange(addr, DROM_BASE, DROM_BASE + FLASH_WINDOW_SIZE);
+    }
+
+    private static boolean inRange(int addr, int base, int end) {
+        return addr >= base && addr < end;
+    }
+
+    private int flashIndex(int addr) {
+        int[] pages;
+        int rel;
+        if (inRange(addr, IROM_BASE, IROM_BASE + FLASH_WINDOW_SIZE)) {
+            pages = iromPages; rel = addr - IROM_BASE;
+        } else {
+            pages = dromPages; rel = addr - DROM_BASE;
         }
-        if (addr >= SRAM_BASE && addr < SRAM_BASE + SRAM_SIZE) {
-            return sram[addr - SRAM_BASE];
+        int page = pages[rel / MMU_PAGE_SIZE];
+        if (page == Integer.MIN_VALUE) {
+            return -1;
+        }
+        int idx = page + (rel % MMU_PAGE_SIZE);
+        return idx >= 0 && idx < flash.length ? idx : -1;
+    }
+
+    public byte readByte(int addr) throws BusErrorException {
+        if (inRange(addr, SRAM_BASE, SRAM_BASE + SRAM_SIZE)) {
+            return sram[addr - SRAM_BASE + SRAM1_IN_ARRAY];
+        }
+        if (inRange(addr, IRAM_BASE, IRAM_END)) {
+            return sram[addr - IRAM_BASE];
+        }
+        if (isFlashWindow(addr)) {
+            int idx = flashIndex(addr);
+            if (idx < 0) {
+                throw new BusErrorException(addr, "read (unmapped flash page)");
+            }
+            return flash[idx];
+        }
+        if (inRange(addr, PERIPHERAL_BASE, PERIPHERAL_END)) {
+            for (Mapping m : peripherals) {
+                if (addr >= m.base && addr < m.end) {
+                    return m.peripheral.read(addr - m.base);
+                }
+            }
+            return peripheralRegisters.getOrDefault(addr, (byte) 0);
+        }
+        if (inRange(addr, RTC_FAST_BASE, RTC_FAST_BASE + RTC_FAST_SIZE)) {
+            return rtcFast[addr - RTC_FAST_BASE];
+        }
+        if (inRange(addr, ROM_DATA_BASE, ROM_DATA_BASE + ROM_DATA_SIZE)) {
+            return romData[addr - ROM_DATA_BASE];
         }
         throw new BusErrorException(addr, "read");
     }
 
     public void writeByte(int addr, byte value) throws BusErrorException {
-        Peripheral p = peripherals.get(addr);
-        if (p != null) {
-            p.write(addr - PERIPHERAL_BASE, value);
+        if (inRange(addr, SRAM_BASE, SRAM_BASE + SRAM_SIZE)) {
+            sram[addr - SRAM_BASE + SRAM1_IN_ARRAY] = value;
             return;
         }
-        if (addr >= SRAM_BASE && addr < SRAM_BASE + SRAM_SIZE) {
-            sram[addr - SRAM_BASE] = value;
+        if (inRange(addr, IRAM_BASE, IRAM_END)) {
+            sram[addr - IRAM_BASE] = value;
             return;
         }
+        if (inRange(addr, PERIPHERAL_BASE, PERIPHERAL_END)) {
+            for (Mapping m : peripherals) {
+                if (addr >= m.base && addr < m.end) {
+                    m.peripheral.write(addr - m.base, value);
+                    return;
+                }
+            }
+            peripheralRegisters.put(addr, value);
+            return;
+        }
+        if (inRange(addr, RTC_FAST_BASE, RTC_FAST_BASE + RTC_FAST_SIZE)) {
+            rtcFast[addr - RTC_FAST_BASE] = value;
+            return;
+        }
+        // Flash windows are read-only; ROM and everything else is unmapped.
         throw new BusErrorException(addr, "write");
     }
 
+    private Mapping wordPeripheral(int addr) {
+        if ((addr & 3) != 0 || !inRange(addr, PERIPHERAL_BASE, PERIPHERAL_END)) {
+            return null;
+        }
+        for (Mapping m : peripherals) {
+            if (addr >= m.base && addr < m.end) {
+                return m.peripheral instanceof RegisterPeripheral ? m : null;
+            }
+        }
+        return null;
+    }
+
+    /** Sets a word of the read-only ROM data area (for the ROM model, not the bus). */
+    void setRomData32(int addr, int value) {
+        int i = addr - ROM_DATA_BASE;
+        if (i < 0 || i + 4 > ROM_DATA_SIZE) {
+            throw new IllegalArgumentException("not ROM data: 0x" + Integer.toHexString(addr));
+        }
+        for (int k = 0; k < 4; k++) romData[i + k] = (byte) (value >> (8 * k));
+    }
+
     public int read32(int addr) throws BusErrorException {
+        Mapping m = wordPeripheral(addr);
+        if (m != null) {
+            return ((RegisterPeripheral) m.peripheral).readWord(addr - m.base);
+        }
         return ((readByte(addr + 3) & 0xFF) << 24) |
                ((readByte(addr + 2) & 0xFF) << 16) |
                ((readByte(addr + 1) & 0xFF) << 8) |
@@ -62,11 +266,14 @@ public final class Esp32c3MemoryMap {
     }
 
     public void write32(int addr, int value) throws BusErrorException {
+        Mapping m = wordPeripheral(addr);
+        if (m != null) {
+            ((RegisterPeripheral) m.peripheral).writeWord(addr - m.base, value);
+            return;
+        }
         writeByte(addr, (byte) value);
         writeByte(addr + 1, (byte) (value >> 8));
         writeByte(addr + 2, (byte) (value >> 16));
         writeByte(addr + 3, (byte) (value >> 24));
     }
-
-    Esp32c3MemoryMap() {}
 }
