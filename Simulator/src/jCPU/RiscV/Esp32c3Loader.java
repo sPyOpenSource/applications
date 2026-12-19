@@ -230,13 +230,19 @@ public final class Esp32c3Loader {
      * Wi-Fi task and waits for the result; every API ends here.
      */
     public static final int FLINTJVM_0_8_1_C3_WIFI_API_REQUEST = 0x42082b64;
+    /** ELF SHA-256 of the FlintJVM development build V0.8.1-13-gebdf98e for ESP32-C3FH4 (ESP-IDF v5.5.4-dirty). */
+    public static final String FLINTJVM_0_8_1_13_C3 = "e54c454f038e92706709bb0ecb7fb3d73d0a21e44707160dd95c83ebefb1a90b";
+    /** The same three functions in that build; its Wi-Fi library is V0.8.1's, 0x3b4a bytes further on. */
+    public static final int FLINTJVM_0_8_1_13_C3_ESP_WIFI_INIT = 0x42087a5e;
+    public static final int FLINTJVM_0_8_1_13_C3_WIFI_IS_INIT = 0x42087216;
+    public static final int FLINTJVM_0_8_1_13_C3_WIFI_API_REQUEST = 0x420866ae;
     /** Offset of _free in that build's Wi-Fi OS adapter table (g_osi_funcs_p), as the firmware uses it. */
     static final int OSI_FREE = 0xb0;
 
     /**
      * Patches known builds where the simulator cannot follow the firmware.
      * Wi-Fi runs in ROM tasks (ppTask) that are not emulated, so for FlintJVM
-     * V0.8.1 Wi-Fi is faked: esp_wifi_init only installs the OS adapter table
+     * V0.8.1 and V0.8.1-13-gebdf98e Wi-Fi is faked: esp_wifi_init only installs the OS adapter table
      * from its config and succeeds, Wi-Fi reports itself
      * initialised, and every esp_wifi_* request succeeds at once without
      * doing anything (its message is freed as the Wi-Fi task would). Get
@@ -262,29 +268,38 @@ public final class Esp32c3Loader {
             System.err.println("simulator: Bluetooth is not emulated; the BLE workflow stays off");
         }
         if (FLINTJVM_0_8_1_C3.equals(elfSha256)) {
-            Esp32c3Rom rom = sim.rom;
-            // esp_wifi_init(const wifi_init_config_t *config): keeps only what the rest of the
-            // Wi-Fi library reads, the OS adapter table (config->osi_funcs, the first field)
-            rom.hook(FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, "esp_wifi_init", cpu -> {
-                int config = cpu.reg[10];
-                if (config == 0) {
-                    cpu.reg[10] = ESP_ERR_INVALID_ARG;
-                    return;
-                }
-                cpu.code.write32(Esp32c3Rom.address("g_osi_funcs_p"), cpu.code.read32(config));
-                cpu.reg[10] = ESP_OK;
-            });
-            rom.hookReturn(FLINTJVM_0_8_1_C3_WIFI_IS_INIT, "wifi_is_initialised", 1);
-            rom.hook(FLINTJVM_0_8_1_C3_WIFI_API_REQUEST, "wifi_api_request", cpu -> {
-                int msg = cpu.reg[10];
-                if (msg != 0) {
-                    int osi = cpu.code.read32(Esp32c3Rom.address("g_osi_funcs_p"));
-                    rom.callFirmware(cpu, cpu.code.read32(osi + OSI_FREE), msg);
-                }
-                cpu.reg[10] = ESP_OK;
-            });
-            System.err.println("simulator: Wi-Fi is not emulated; esp_wifi_* calls succeed without doing anything");
+            fakeWifi(sim, FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, FLINTJVM_0_8_1_C3_WIFI_IS_INIT, FLINTJVM_0_8_1_C3_WIFI_API_REQUEST);
         }
+        if (FLINTJVM_0_8_1_13_C3.equals(elfSha256)) {
+            fakeWifi(sim, FLINTJVM_0_8_1_13_C3_ESP_WIFI_INIT, FLINTJVM_0_8_1_13_C3_WIFI_IS_INIT,
+                    FLINTJVM_0_8_1_13_C3_WIFI_API_REQUEST);
+        }
+    }
+
+    /** Fakes Wi-Fi for a FlintJVM build, given where its esp_wifi_init, is-initialised check and API request are. */
+    private static void fakeWifi(CPU sim, int espWifiInit, int wifiIsInit, int wifiApiRequest) {
+        Esp32c3Rom rom = sim.rom;
+        // esp_wifi_init(const wifi_init_config_t *config): keeps only what the rest of the
+        // Wi-Fi library reads, the OS adapter table (config->osi_funcs, the first field)
+        rom.hook(espWifiInit, "esp_wifi_init", cpu -> {
+            int config = cpu.reg[10];
+            if (config == 0) {
+                cpu.reg[10] = ESP_ERR_INVALID_ARG;
+                return;
+            }
+            cpu.code.write32(Esp32c3Rom.address("g_osi_funcs_p"), cpu.code.read32(config));
+            cpu.reg[10] = ESP_OK;
+        });
+        rom.hookReturn(wifiIsInit, "wifi_is_initialised", 1);
+        rom.hook(wifiApiRequest, "wifi_api_request", cpu -> {
+            int msg = cpu.reg[10];
+            if (msg != 0) {
+                int osi = cpu.code.read32(Esp32c3Rom.address("g_osi_funcs_p"));
+                rom.callFirmware(cpu, cpu.code.read32(osi + OSI_FREE), msg);
+            }
+            cpu.reg[10] = ESP_OK;
+        });
+        System.err.println("simulator: Wi-Fi is not emulated; esp_wifi_* calls succeed without doing anything");
     }
 
     /**
