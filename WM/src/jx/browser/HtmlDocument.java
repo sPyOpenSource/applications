@@ -59,9 +59,15 @@ final class HtmlDocument {
                 b.append('#').append(id);
             }
             if (classes != null) {
-                for (String c : classes.split(" ")) {
-                    if (c.length() > 0) {
-                        b.append('.').append(c);
+                // Split by hand: String.split() uses the regex classes, whose
+                // loading is not implemented in JX (Error: NOT IMPLEMENTED).
+                int start = 0;
+                for (int i = 0; i <= classes.length(); i++) {
+                    if (i == classes.length() || isCssSpace(classes.charAt(i))) {
+                        if (i > start) {
+                            b.append('.').append(classes.substring(start, i));
+                        }
+                        start = i + 1;
                     }
                 }
             }
@@ -272,6 +278,11 @@ final class HtmlDocument {
 
     private static boolean isNameChar(char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    }
+
+    /** Whitespace between CSS class names (no regex, JX has no regex support). */
+    private static boolean isCssSpace(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
     }
 
     private void startTag(String name, String tag) {

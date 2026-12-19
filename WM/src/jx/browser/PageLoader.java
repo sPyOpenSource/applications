@@ -35,7 +35,7 @@ final class PageLoader implements Runnable {
     /** The USB stick's file system, as the web server names it */
     static final String FS_PORTAL = "USBFS";
 
-    private static final boolean debug = false;
+    private static final boolean debug = true;
 
     private static final int MAX_SIZE = 2 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 5;

@@ -59,10 +59,16 @@ final class CssParser {
     }
 
     private static int skipWs(String s, int i) {
-        while (i < s.length() && Character.isWhitespace(s.charAt(i))) {
+        while (i < s.length() && isWs(s.charAt(i))) {
             i++;
         }
         return i;
+    }
+
+    /** CSS whitespace (space, tab, CR, LF, form feed). Kept here so the
+     *  parser does not depend on Character.isWhitespace in the OS library. */
+    private static boolean isWs(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
     }
 
     /** Split a selector list on commas that are not inside () or []. */
