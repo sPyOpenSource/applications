@@ -363,9 +363,12 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	private void reset()
 	{
 		cpu.reset();
-		try{
-			cpu.pc(info.reset.getValue());
-		} catch (Exception ex) {
+		// Loaded ESP32-C3 firmware reboots into its app's entry; the reset field is for plain programs.
+		if (!(cpu instanceof jCPU.RiscV.CPU rv && rv.hasFirmware())) {
+			try{
+				cpu.pc(info.reset.getValue());
+			} catch (Exception ex) {
+			}
 		}
 
 		minCpuUsage = 100;
@@ -1074,6 +1077,13 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			FileInputStream fis = new FileInputStream(file);
 			byte[] code = fis.readAllBytes();
 			fis.close();
+			// An ESP32-C3 flash image is not a program to place at 0: load it as the ROM
+			// bootloader would (flash mapped, segments in RAM) and start at the app's entry.
+			if (cpu instanceof jCPU.RiscV.CPU rv && jCPU.RiscV.Esp32c3Loader.isFirmwareImage(code)) {
+				jCPU.RiscV.Esp32c3Loader.loadFirmware(rv, code);
+				messages("ESP32-C3 firmware loaded: " + path + ", entry " + Hex.bin2dword(rv.pc()));
+				return;
+			}
                         if (cpu instanceof jCPU.arm.CPU){
                             SparseRamRegion ram = method().getMemorySpace();
                             if (ram == null) {

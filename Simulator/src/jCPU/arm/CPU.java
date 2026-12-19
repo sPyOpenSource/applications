@@ -286,7 +286,9 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 		int b1 = getMemorySpace().backingReadByte(pc + 1) & 0xFF;
 		int b2 = getMemorySpace().backingReadByte(pc + 2) & 0xFF;
 		int b3 = getMemorySpace().backingReadByte(pc + 3) & 0xFF;
-		return String.format("     %02x%02x%02x%02x", b0, b1, b2, b3) + super.getDecodeAt((b0<<24)|(b1<<16)|(b2<<8)|(b3));
+		// ARM code is little-endian, as the CPU fetches it
+		int word = (b3<<24)|(b2<<16)|(b1<<8)|b0;
+		return String.format("     %08x", word) + super.getDecodeAt(word);
 	}
 	private final VirtualMemorySpace vm;
 	public VirtualMemorySpace getVirtualMemorySpace() { return vm; }

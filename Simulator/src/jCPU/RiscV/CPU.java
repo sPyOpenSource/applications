@@ -8,6 +8,7 @@ package jCPU.RiscV;
  * @author Hans Jakob Damsgaard (hansjakobdamsgaard@gmail.com)
  */
 
+import static jCPU.RiscV.Esp32c3Loader.newBoard;
 import static jCPU.RiscV.RVConstants.AUIPC_MASK;
 import static jCPU.RiscV.RVConstants.BRANCH_MASK;
 import static jCPU.RiscV.RVConstants.CSR_MASK;
@@ -43,6 +44,8 @@ public class CPU implements iCPU {
 
     // Initial value of the program counter (default is zero)
     public final static int INITIAL_PC = 0;
+    /** Initial sp of a plain (non-firmware) program after reset: the top of internal SRAM. */
+    public final static int PLAIN_STACK_TOP = Esp32c3MemoryMap.SRAM_BASE + Esp32c3MemoryMap.SRAM_SIZE;
 
     // Initial value of the stack pointer (default is 2^31 - 1)
     public final static int INITIAL_SP = Integer.MAX_VALUE;
@@ -69,6 +72,8 @@ public class CPU implements iCPU {
     protected int pc;
     Esp32c3MemoryMap code;
     TimerPeripheral timer;
+    UartPeripheral uart = new UartPeripheral();
+    
     // When true, go()/step() fetch instructions only through memoryMap and do
     // not treat "not in code Memory" as the end of the program (firmware mode).
     private boolean fetchFromMemoryMap = false;
@@ -78,6 +83,12 @@ public class CPU implements iCPU {
     Esp32c3Rom rom;
     // Set by halt() (e.g. a ROM software_reset); go() stops when it is set.
     private String haltReason;
+    // The flash image loadFirmware(this, ...) loaded, so reset() can reboot it; null for plain programs.
+    byte[] firmware;
+    // The firmware's USB Serial/JTAG TCP console, closed when the firmware is loaded again.
+    Esp32c3TcpConsole usbConsole;
+    // Set by stopSimulation() (the GUI's Pause); go() returns when it sees it.
+    private volatile boolean stopRequested;
     // Control and Status Registers (CSR). Key = CSR address, value = register contents.
     private final Map<Integer, Integer> csrRegisters = new HashMap<>();
 
@@ -115,7 +126,8 @@ public class CPU implements iCPU {
 
     public CPU() {
         //System.out.println("RISC-V!");
-        code = new Esp32c3MemoryMap();
+        code = newBoard(this, uart);
+        
         /*try {
             code.readBinary(FILEPATH, INITIAL_PC); // Read instructions into memory
         } catch (IOException ex) {
@@ -255,7 +267,9 @@ public class CPU implements iCPU {
     }
 
     /**
-     * Reset the simulator: PC = RESET_VECTOR, all registers cleared, clock = 0.
+     * Reset the simulator. With firmware loaded ({@link Esp32c3Loader#loadFirmware(CPU, byte[])})
+     * it reboots: the image is loaded again and the app entered. Otherwise PC = RESET_VECTOR in
+     * firmware mode, else INITIAL_PC with sp = PLAIN_STACK_TOP; all other registers cleared, clock = 0.
      *
      * <p><b>Implementation note:</b> the register file {@code reg[]} is
      * {@code static} and therefore shared across all {@link CPU}
@@ -264,9 +278,31 @@ public class CPU implements iCPU {
      */
     @Override
     public void reset() {
-        pc = Esp32c3MemoryMap.RESET_VECTOR;
+        if (firmware != null) {
+            // a reset reboots the firmware: the ROM bootloader would load the app again
+            try {
+                Esp32c3Loader.loadFirmware(this, firmware);
+            } catch (BusErrorException e) {
+                throw new IllegalStateException("cannot reload the firmware: " + e.getMessage(), e);
+            }
+            return;
+        }
+        resetState();
+    }
+
+    /** Clears the CPU state as {@link #reset()} describes, without reloading firmware. */
+    void resetState() {
+        haltReason = null;
+        stopRequested = false;
+        // Firmware resets to the chip's reset vector (loadFirmware then enters the app);
+        // a plain program, such as one the GUI loads, starts at INITIAL_PC, since the
+        // mask ROM's boot code at the reset vector is not emulated.
+        pc = fetchFromMemoryMap ? Esp32c3MemoryMap.RESET_VECTOR : INITIAL_PC;
         for (int i = 0; i < reg.length; i++) {
             reg[i] = 0;
+        }
+        if (!fetchFromMemoryMap) {
+            reg[2] = PLAIN_STACK_TOP;   // a plain program gets its stack at the top of SRAM
         }
         cc = 0;
         cycleCsrOffset = 0;
@@ -303,24 +339,13 @@ public class CPU implements iCPU {
 
     /**
      * Read a code byte at {@code addr} for the GUI code/memory panel.
-     * Returns 0 for unmapped addresses.
+     * Returns 0 for unmapped addresses and peripheral registers.
      * @param addr code memory address
      * @return the byte at {@code addr}, or 0 if unmapped
      */
     @Override
     public int code(int addr) {
-        if (fetchFromMemoryMap) {
-            try {
-                return code.readByte(addr) & 0xFF;
-            } catch (BusErrorException e) {
-                return 0;
-            }
-        }
-        try {
-            return code.read(addr);
-        } catch (NullPointerException e) {
-            return 0;
-        }
+        return code.readDirect(addr);   // memory only: viewing never touches a peripheral
     }
 
     /**
@@ -362,7 +387,7 @@ public class CPU implements iCPU {
         java.util.Collections.sort(keys);
         if (index >= 0 && index < keys.size()) {
             int csrAddr = keys.get(index);
-            return DEBUGGING ? "csr 0x" + Integer.toHexString(csrAddr) + " (" + csrName(csrAddr) + ")" : null;
+            return "csr 0x" + Integer.toHexString(csrAddr) + " (" + csrName(csrAddr) + ")";
         }
         return "";
     }
@@ -472,6 +497,17 @@ public class CPU implements iCPU {
         return code.read(addr);
     }
 
+    /** Asks a running {@link #go(int)} to return (the GUI's Pause). */
+    @Override
+    public void stopSimulation() {
+        stopRequested = true;
+    }
+
+    /** True once firmware has been loaded with {@link Esp32c3Loader#loadFirmware(CPU, byte[])}. */
+    public boolean hasFirmware() {
+        return firmware != null;
+    }
+
     /**
      * Runs firmware until it halts (e.g. a ROM software reset) or faults, with
      * no step limit: an RTOS idles forever while it waits for input.
@@ -485,8 +521,25 @@ public class CPU implements iCPU {
 
     @Override
     public void go(int limit) throws Exception{
+        stopRequested = false;
+        if (fetchFromMemoryMap && limit <= 0) {
+            // firmware never ends: run until it halts or the GUI pauses it
+            while (haltReason == null) {
+                for (int i = 0; i < 4096 && haltReason == null; i++) {
+                    step();
+                }
+                if (stopRequested || Thread.currentThread().isInterrupted()) {
+                    return;
+                }
+            }
+            dumpRegisters("halted: " + haltReason);
+            return;
+        }
         int steps = 0;
         while(true){
+            if (stopRequested || ((steps & 0xFFF) == 0 && Thread.currentThread().isInterrupted())) {
+                return;
+            }
             if (haltReason != null) {
                 dumpRegisters("halted: " + haltReason);
                 return;

@@ -66,8 +66,8 @@ public final class Esp32c3Loader {
         }
     }
 
-    private static Esp32c3MemoryMap newBoard(CPU sim, UartPeripheral uart) {
-        Esp32c3MemoryMap mem = sim.code;
+    public static Esp32c3MemoryMap newBoard(CPU sim, UartPeripheral uart) {
+        Esp32c3MemoryMap mem = new Esp32c3MemoryMap();
         mem.registerPeripheral(UART_BASE, 0x1000, uart);
         sim.setRom(new Esp32c3Rom(mem, uart));
         Esp32c3Gpio gpio = new Esp32c3Gpio();
@@ -118,7 +118,7 @@ public final class Esp32c3Loader {
     /** Raw load for test programs: copies {@code image} to SRAM_BASE. PC is left at the reset vector. */
     public static CPU loadImage(byte[] image) throws BusErrorException {
         CPU sim = new CPU();
-        Esp32c3MemoryMap mem = newBoard(sim, new UartPeripheral());
+        Esp32c3MemoryMap mem = sim.code;
         for (int i = 0; i < Math.min(image.length, SRAM_SIZE); i++) {
             mem.writeByte(SRAM_BASE + i, image[i]);
         }
@@ -135,19 +135,41 @@ public final class Esp32c3Loader {
      * app's entry point.
      */
     public static CPU loadFirmware(byte[] flash) throws BusErrorException {
-        return loadFirmware(flash, new UartPeripheral());
+        CPU sim = new CPU();
+        loadFirmware(sim, flash);
+        return sim;
     }
 
-    /** As {@link #loadFirmware(byte[])}, with the given UART0 (e.g. one writing to a test stream). */
-    public static CPU loadFirmware(byte[] flash, UartPeripheral uart) throws BusErrorException {
+    /** True if {@code flash} holds an ESP32-C3 app image (alone, or after a bootloader and partition table). */
+    public static boolean isFirmwareImage(byte[] flash) {
+        try {
+            return parseImage(flash, findAppOffset(flash)).chipId == CHIP_ID_ESP32C3;
+        } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Loads {@code flash} into {@code sim} on a fresh board, as the ROM bootloader
+     * would, and leaves it at the app's entry. {@code sim}'s reset() then reboots
+     * this firmware. Used for an existing CPU, such as the GUI's.
+     */
+    public static void loadFirmware(CPU sim, byte[] flash) throws BusErrorException {
         AppImage app = parseImage(flash, findAppOffset(flash));
         if (app.chipId != CHIP_ID_ESP32C3) {
             System.err.println("warning: image chip id is " + app.chipId + ", not ESP32-C3 (5)");
         }
         int sizeCode = (flash[app.offset + 3] >> 4) & 0xF; // 0 = 1 MB, 1 = 2 MB, 2 = 4 MB, ...
         SpiFlashChip chip = SpiFlashChip.withImage(flash, sizeCode <= 4 ? (1 << 20) << sizeCode : 4 << 20);
-        CPU sim = new CPU();
-        Esp32c3MemoryMap mem = newBoard(sim, uart);
+        if (sim.usbConsole != null) {   // loaded before: free the old board's TCP port
+            try {
+                sim.usbConsole.close();
+            } catch (java.io.IOException e) {
+                // already closed
+            }
+            sim.usbConsole = null;
+        }
+        Esp32c3MemoryMap mem = newBoard(sim, sim.uart);
         // The cache windows and the SPI1 controller see the same flash; the file is not modified.
         mem.setFlash(chip.data());
         chip.setChangeListener(mem::flashChanged);
@@ -169,15 +191,15 @@ public final class Esp32c3Loader {
         }
         sim.rom.initData(chip.size());
         applyFirmwareHooks(sim, appElfSha256(flash, app));
-        startTcpConsole(mem);
-        sim.reset();
+        sim.usbConsole = startTcpConsole(mem);
+        sim.resetState();
         sim.setFetchFromMemoryMap(true);
         sim.setTrapHandling(true);
         sim.pc = app.entry;
         // The bootloader enters the app on the ROM stack; ESP-IDF keeps that
         // region out of its heap until the scheduler starts.
         sim.reg[2] = ROM_STACK_TOP;
-        return sim;
+        sim.firmware = chip.data();   // a reboot keeps what the firmware wrote to flash
     }
 
     /**
@@ -383,8 +405,8 @@ public final class Esp32c3Loader {
 
     public static void main(String[] args) throws Exception {
         String path = //args.length > 0 ? args[0]
-            "/Users/xuyi/Downloads/OVMF-X64-r15214/firmware/ESP32-C3FH4_FlintJVM_Release.bin";
-            //"/Users/xuyi/Downloads/OVMF-X64-r15214/firmware/circuitpython.bin";
+            //"/Users/xuyi/Downloads/OVMF-X64-r15214/firmware/ESP32-C3FH4_FlintJVM_Release.bin";
+            "/Users/xuyi/Downloads/OVMF-X64-r15214/firmware/circuitpython.bin";
         byte[] flash = Files.readAllBytes(Paths.get(path));
 
         /*AppImage app = parseImage(flash, findAppOffset(flash));

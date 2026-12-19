@@ -26,9 +26,18 @@ public class IsaSimEsp32c3HooksTest {
     @Test
     public void testResetSetsPcToResetVector() {
         CPU sim = new CPU();
+        sim.setFetchFromMemoryMap(true);   // firmware mode
         sim.pc = 0x12345678; // perturb
         sim.reset();
         assertEquals(Esp32c3MemoryMap.RESET_VECTOR, sim.pc());
+    }
+
+    @Test
+    public void testResetStartsAPlainProgramAtInitialPc() {
+        CPU sim = new CPU();   // no firmware: a program such as one the GUI loads at 0
+        sim.pc = 0x12345678;
+        sim.reset();
+        assertEquals(CPU.INITIAL_PC, sim.pc());
     }
 
     @Test
@@ -39,8 +48,28 @@ public class IsaSimEsp32c3HooksTest {
         sim.reg[31] = Integer.MAX_VALUE;
         sim.reset();
         for (int i = 0; i < 32; i++) {
-            assertEquals(0, sim.reg[i]);
+            assertEquals("x" + i, i == 2 ? CPU.PLAIN_STACK_TOP : 0, sim.reg[i]);   // sp: the plain program's stack
         }
+    }
+
+    @Test
+    public void plainProgramUsesItsStackAndChangesItsOwnData() throws Exception {
+        CPU sim = new CPU();
+        int[] prog = { // encodings from llvm-mc
+            0xff010113, // addi sp, sp, -16
+            0x00500293, // li   t0, 5
+            0x00512623, // sw   t0, 12(sp)
+            0x00c12503, // lw   a0, 12(sp)
+            0x02a02023, // sw   a0, 32(x0)   data word loaded with the program
+            0x02002583, // lw   a1, 32(x0)
+        };
+        for (int i = 0; i < prog.length; i++) writeCode(sim, 4 * i, prog[i]);
+        writeCode(sim, 32, 0);   // the program's data word
+        sim.reset();
+        for (int i = 0; i < prog.length; i++) sim.step();
+        assertEquals(5, sim.reg[10]);
+        assertEquals(5, sim.reg[11]);
+        assertEquals(CPU.PLAIN_STACK_TOP - 16, sim.reg[2]);
     }
 
     @Test
@@ -62,7 +91,9 @@ public class IsaSimEsp32c3HooksTest {
     public void testClockIncrementsPerStep() throws Exception {
         CPU sim = new CPU();
         sim.reset();
-        int base = Esp32c3MemoryMap.RESET_VECTOR;
+        // the reset vector is mask ROM, whose functions run as Java stubs: run from SRAM
+        int base = Esp32c3MemoryMap.SRAM_BASE;
+        sim.pc = base;
         writeCode(sim, base, ADDI_X1_X0_1);
         writeCode(sim, base + 4, ADDI_X1_X0_1);
 

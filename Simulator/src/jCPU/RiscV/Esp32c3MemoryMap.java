@@ -4,6 +4,7 @@ import jCPU.Code;
 import jCPU.MemoryReadListener;
 import jCPU.MemoryWriteListener;
 import jCPU.Peripheral;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -96,104 +97,179 @@ public final class Esp32c3MemoryMap implements Code {
     private final int[] iromPages = new int[FLASH_WINDOW_SIZE / MMU_PAGE_SIZE];
     private final int[] dromPages = new int[FLASH_WINDOW_SIZE / MMU_PAGE_SIZE];
 
+    /*
+     * jCPU.Code / iMemory, used by the CPU's code view and the GUI. They work
+     * on the board's memory without side effects where they can, and keep the
+     * old sparse code Memory for addresses the ESP32-C3 has no memory at (such
+     * as a program the GUI loads at address 0): codeSpace holds those bytes,
+     * readByte and writeByte fall back to it before raising a bus error (a
+     * write only to a byte already loaded there), and getSize() is
+     * its extent, the range the GUI's code panels show. Firmware never writes
+     * there, so with it empty the bus behaves as before.
+     */
+    private final Map<Integer, Byte> codeSpace = new HashMap<>();
+    private int codeSpaceEnd;
+
+    /** True if {@code addr} is RAM the bus can write. */
+    private static boolean isRam(int addr) {
+        return inRange(addr, SRAM_BASE, SRAM_BASE + SRAM_SIZE) || inRange(addr, IRAM_BASE, IRAM_END)
+                || inRange(addr, RTC_FAST_BASE, RTC_FAST_BASE + RTC_FAST_SIZE);
+    }
+
+    /** True if {@code addr} is board memory that can be read without side effects (not a peripheral). */
+    private boolean isMemory(int addr) {
+        return isRam(addr) || inRange(addr, ROM_DATA_BASE, ROM_DATA_BASE + ROM_DATA_SIZE)
+                || (isFlashWindow(addr) && flashIndex(addr) >= 0);
+    }
+
     @Override
     public void setCodeSize(int size) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        // the board's layout is fixed
     }
 
     @Override
     public int getCodeSize() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        return getSize();
     }
 
     @Override
     public void setCode(int addr, int value) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        writeDirect(addr, value);
     }
 
     @Override
     public int getCode(int addr, boolean move) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        return readDirect(addr);
     }
 
     @Override
     public int getCode16(int addr, boolean move) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        return (readDirect(addr + 1) << 8) | readDirect(addr);
     }
 
     @Override
     public boolean getWriteListener() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        return false;
     }
 
     @Override
     public void setWriteListener(boolean mode) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        // no memory listeners on this board
     }
 
     @Override
     public boolean isPresent(int address) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        return containsKey(address);
     }
 
     @Override
     public void setPresent(int from, int to) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        // what is present follows the board and the flash mapping
     }
 
+    /** The extent of the code space outside the board's memory: 0 up to the highest address the GUI or a test wrote there.
+     * @return  */
     @Override
     public int getSize() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        return codeSpaceEnd;
     }
 
     @Override
     public String getName() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        return "ESP32-C3";
     }
 
     @Override
     public void setSize(int size) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        // the board's layout is fixed
     }
 
+    /** A byte as the bus reads it (peripherals included); 0 where nothing answers.
+     * @param addr
+     * @return  */
     @Override
     public int read(int addr) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        try {
+            return readByte(addr) & 0xFF;
+        } catch (BusErrorException e) {
+            return 0;
+        }
     }
 
+    /** A byte of memory or code space, without touching peripherals; 0 elsewhere.
+     * @param addr
+     * @return  */
     @Override
     public int readDirect(int addr) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        if (isMemory(addr)) {
+            try {
+                return readByte(addr) & 0xFF;
+            } catch (BusErrorException e) {
+                return 0;
+            }
+        }
+        Byte b = codeSpace.get(addr);
+        return b == null ? 0 : b & 0xFF;
     }
 
+    /** Writes a byte as the bus does, or into the code space where the board has nothing. Flash and ROM stay read-only.
+     * @param addr
+     * @param value */
     @Override
     public void write(int addr, int value) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        if (inRange(addr, PERIPHERAL_BASE, PERIPHERAL_END)) {
+            try {
+                writeByte(addr, (byte) value);
+            } catch (BusErrorException e) {
+                throw new IllegalStateException(e);
+            }
+            return;
+        }
+        writeDirect(addr, value);
     }
 
+    /** Like {@link #write} but never touches peripherals.
+     * @param addr
+     * @param value */
     @Override
     public void writeDirect(int addr, int value) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        if (isRam(addr)) {
+            try {
+                writeByte(addr, (byte) value);
+            } catch (BusErrorException e) {
+                throw new IllegalStateException(e);   // RAM always accepts writes
+            }
+        } else if (!isMemory(addr) && !inRange(addr, PERIPHERAL_BASE, PERIPHERAL_END)
+                && !isFlashWindow(addr)) {
+            codeSpace.put(addr, (byte) value);
+            if (addr >= 0 && addr >= codeSpaceEnd) {
+                codeSpaceEnd = addr + 1;
+            }
+        }
     }
 
     @Override
     public void addMemoryReadListener(int address, MemoryReadListener l) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        throw new UnsupportedOperationException("the ESP32-C3 memory map has no memory listeners");
     }
 
     @Override
     public void addMemoryWriteListener(int address, MemoryWriteListener l) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        throw new UnsupportedOperationException("the ESP32-C3 memory map has no memory listeners");
     }
 
     @Override
-    public void write16(int aAddr, short aValue) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+    public void write16(int addr, short value) {
+        write(addr, value & 0xFF);
+        write(addr + 1, (value >> 8) & 0xFF);
     }
 
+    /** True if there is memory or code-space data at {@code addr} (peripheral registers do not count).
+     * @param addr
+     * @return  */
     @Override
     public boolean containsKey(int addr) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+        return isMemory(addr) || codeSpace.containsKey(addr);
     }
 
     private static final class Mapping {
@@ -201,6 +277,7 @@ public final class Esp32c3MemoryMap implements Code {
         final Peripheral peripheral;
         Mapping(int base, int size, Peripheral p) { this.base = base; this.end = base + size; this.peripheral = p; }
     }
+    
     private final List<Mapping> peripherals = new ArrayList<>();
     private final Map<Integer, Byte> peripheralRegisters = new HashMap<>();
     /** Counts peripheral reads and writes, so the CPU knows when interrupt lines may have changed. */
@@ -274,6 +351,9 @@ public final class Esp32c3MemoryMap implements Code {
      * The instruction at {@code pc}, RVC expanded, in the low 32 bits, with
      * {@link #DECODED_COMPRESSED} set for a 2-byte one. Cached for SRAM and
      * flash; elsewhere, or for one that crosses a flash page, decoded each time.
+     * @param pc
+     * @return 
+     * @throws jCPU.RiscV.BusErrorException 
      */
     public long fetch(int pc) throws BusErrorException {
         if ((pc & 1) == 0) {
@@ -388,6 +468,10 @@ public final class Esp32c3MemoryMap implements Code {
         if (inRange(addr, ROM_DATA_BASE, ROM_DATA_BASE + ROM_DATA_SIZE)) {
             return romData[addr - ROM_DATA_BASE];
         }
+        Byte b = codeSpace.get(addr);
+        if (b != null) {
+            return b;
+        }
         throw new BusErrorException(addr, "read");
     }
 
@@ -415,6 +499,11 @@ public final class Esp32c3MemoryMap implements Code {
         }
         if (inRange(addr, RTC_FAST_BASE, RTC_FAST_BASE + RTC_FAST_SIZE)) {
             rtcFast[addr - RTC_FAST_BASE] = value;
+            return;
+        }
+        // A program loaded into the code space may change its own data there.
+        if (codeSpace.containsKey(addr)) {
+            codeSpace.put(addr, value);
             return;
         }
         // Flash windows are read-only; ROM and everything else is unmapped.
