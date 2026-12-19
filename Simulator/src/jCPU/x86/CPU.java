@@ -183,6 +183,11 @@ public class CPU extends jx.disass.x86
 		return core;
 	}
 
+	/** The display adapter, whose screen is the "VGA - x86" window. */
+	public X86VgaPeripheral getVga() {
+		return vga;
+	}
+
     @Override
     public int code(int address)
     {

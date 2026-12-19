@@ -158,7 +158,10 @@ public class X86Uefi64Test
                 0xC3));                                     // exit status = buffer address
         r.run();
 
-        assertEquals(r.core.getMemSize() - 4096, r.uefi.getExitStatus());
+        // Pools come from the top of free memory, which ends where the
+        // GraphicsOutput framebuffer begins.
+        long frameBuffer = ((r.core.getMemSize() & -4096L) - 4L * X86Uefi64.GOP_WIDTH * X86Uefi64.GOP_HEIGHT) & -0x100000L;
+        assertEquals(frameBuffer - 4096, r.uefi.getExitStatus());
     }
 
     @Test

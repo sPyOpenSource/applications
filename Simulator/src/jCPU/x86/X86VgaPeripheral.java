@@ -21,7 +21,14 @@ public class X86VgaPeripheral extends VgaPeripheral {
     private final int[] pixels = new int[GFX_W * GFX_H];
     private final int[] palette = new int[256];
 
+    /** The text screen, 640x400; its pixels are written directly. Only the AWT thread uses it. */
     private BufferedImage backImage;
+    private int[] backPixels;
+    /** Cells written since they were last drawn: set by the guest, cleared by paint(). */
+    private final boolean[] dirty = new boolean[WIDTH * HEIGHT];
+    /** Repaints the text screen when the guest has changed it; started by the first paint. */
+    private Timer textTimer;
+    private static final int TEXT_REFRESH_MS = 16;
     /** Incremented by the guest's write thread; read by the AWT thread when painting. */
     private volatile int textVersion;
     /** Last textVersion rendered into backImage; accessed only on the AWT thread. */
@@ -37,6 +44,18 @@ public class X86VgaPeripheral extends VgaPeripheral {
     private int attRegIdx = 0;
 
     private final JVGAConsole display;
+
+    /* A linear framebuffer in emulated RAM, 32-bit pixels with blue in the
+     * lowest byte (UEFI GraphicsOutput's BGRX), which as a little-endian int
+     * is exactly TYPE_INT_RGB.  Set and read only on the AWT thread; the
+     * guest draws into RAM directly, so a timer repaints it. */
+    private byte[] fbMemory;
+    private int fbBase, fbWidth, fbHeight, fbStride;
+    private BufferedImage fbImage;
+    private Timer fbTimer;
+    private Timer fbWatch;
+    private static final int FB_REFRESH_MS = 40;
+    private static final int FB_WATCH_MS = 200;
 
     public X86VgaPeripheral() {
         colTable[0] = new Color(0x000000);
@@ -78,6 +97,114 @@ public class X86VgaPeripheral extends VgaPeripheral {
         return display;
     }
 
+    /**
+     * Show a framebuffer of {@code width} x {@code height} 32-bit pixels at
+     * {@code base} in {@code memory}, instead of the text screen, until
+     * {@link #showText()}.
+     */
+    public void showFramebuffer(byte[] memory, int base, int width, int height, int pixelsPerScanLine) {
+        SwingUtilities.invokeLater(() -> {
+            fbMemory = memory;
+            fbBase = base;
+            fbWidth = width;
+            fbHeight = height;
+            fbStride = pixelsPerScanLine;
+            stopWatch();
+            fbImage = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            resizeWindow(new Dimension(width, height));
+            if (fbTimer == null) {
+                fbTimer = new Timer(FB_REFRESH_MS, e -> display.repaint());
+            }
+            fbTimer.start();
+            display.repaint();
+        });
+    }
+
+    /**
+     * Keep showing the text screen until something is drawn into the
+     * framebuffer, then show the framebuffer.  Applications usually draw
+     * into the mode that is already set without calling SetMode, as on a
+     * real machine whose screen shows whatever is in video memory.
+     */
+    public void watchFramebuffer(byte[] memory, int base, int width, int height, int pixelsPerScanLine) {
+        SwingUtilities.invokeLater(() -> {
+            stopWatch();
+            fbWatch = new Timer(FB_WATCH_MS, e -> {
+                int end = base + pixelsPerScanLine * 4 * height;
+                for (int i = base; i < end; i++) {
+                    if (memory[i] != 0) {
+                        stopWatch();
+                        showFramebuffer(memory, base, width, height, pixelsPerScanLine);
+                        return;
+                    }
+                }
+            });
+            fbWatch.start();
+        });
+    }
+
+    private void stopWatch() {
+        if (fbWatch != null) {
+            fbWatch.stop();
+            fbWatch = null;
+        }
+    }
+
+    /** Go back to the 80x25 text screen. */
+    public void showText() {
+        SwingUtilities.invokeLater(() -> {
+            stopWatch();
+            if (fbImage == null) {
+                return;
+            }
+            fbMemory = null;
+            fbImage = null;
+            if (fbTimer != null) {
+                fbTimer.stop();
+            }
+            resizeWindow(null);
+            backImage = null;               // redraw every cell
+            display.repaint();
+        });
+    }
+
+    private void resizeWindow(Dimension size) {
+        display.setPreferredSize(size);
+        Window w = SwingUtilities.getWindowAncestor(display);
+        if (w != null) {
+            w.pack();
+            w.setVisible(true);
+            w.toFront();
+        }
+    }
+
+    /** Show the window the screen is in, in front of the others. */
+    public void bringToFront() {
+        SwingUtilities.invokeLater(() -> {
+            Window w = SwingUtilities.getWindowAncestor(display);
+            if (w != null) {
+                w.setVisible(true);
+                w.toFront();
+            }
+        });
+    }
+
+    private void paintFramebuffer(Graphics g) {
+        int[] dst = ((DataBufferInt) fbImage.getRaster().getDataBuffer()).getData();
+        if (fbStride == fbWidth) {                  // rows are contiguous: one copy
+            java.nio.ByteBuffer.wrap(fbMemory, fbBase, fbWidth * fbHeight * 4)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(dst);
+            g.drawImage(fbImage, 0, 0, display);
+            return;
+        }
+        for (int y = 0; y < fbHeight; y++) {
+            java.nio.ByteBuffer.wrap(fbMemory, fbBase + y * fbStride * 4, fbWidth * 4)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+                    .get(dst, y * fbWidth, fbWidth);
+        }
+        g.drawImage(fbImage, 0, 0, display);
+    }
+
     public void writeMemory(int addr, int value) {
         if (addr < VGA_MEM_BASE || addr >= VGA_MEM_BASE + WIDTH * HEIGHT * 2) return;
         int offset = addr - VGA_MEM_BASE;
@@ -89,11 +216,12 @@ public class X86VgaPeripheral extends VgaPeripheral {
             colFG[y][x] = value & 0x0F;
             colBG[y][x] = (value >> 4) & 0x0F;
         }
+        dirty[y * WIDTH + x] = true;
         // Signal a new text-buffer version instead of clearing backImage
         // directly: paint() runs on the AWT thread and must remain the sole
         // owner of the image cache (clearing it here races with getGraphics()).
+        // textTimer repaints: a repaint() per byte costs the guest more than the write.
         textVersion++;
-        display.repaint();
     }
 
     /**
@@ -102,6 +230,10 @@ public class X86VgaPeripheral extends VgaPeripheral {
      * available (e.g. headless environments).
      */
     public void dumpText() {
+        // With a screen this would print the whole screen for every character.
+        if (!GraphicsEnvironment.isHeadless()) {
+            return;
+        }
         StringBuilder sb = new StringBuilder();
         for (int y = 0; y < HEIGHT; y++) {
             StringBuilder line = new StringBuilder();
@@ -158,22 +290,35 @@ public class X86VgaPeripheral extends VgaPeripheral {
 
     @Override
     public void paint(Graphics g) {
-        if (mode == 0) {
-            Dimension size = display.getSize();
-            int version = textVersion;
-            BufferedImage image = backImage;
-            if (image == null || image.getWidth() != size.width || image.getHeight() != size.height
-                || paintedVersion != version) {
-                int w = Math.max(size.width, 1);
-                int h = Math.max(size.height, 1);
-                image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-                Graphics bg = image.getGraphics();
-                redrawAll(bg);
-                bg.dispose();
-                backImage = image;
-                paintedVersion = version;
+        if (fbImage != null) {
+            paintFramebuffer(g);
+        } else if (mode == 0) {
+            if (textTimer == null) {
+                textTimer = new Timer(TEXT_REFRESH_MS, e -> {
+                    if (paintedVersion != textVersion && fbImage == null) {
+                        display.repaint();
+                    }
+                });
+                textTimer.start();
             }
-            g.drawImage(image, 0, 0, display);
+            int version = textVersion;
+            if (backImage == null) {
+                backImage = new BufferedImage(WIDTH * CHAR_W, HEIGHT * CHAR_H, BufferedImage.TYPE_INT_RGB);
+                backPixels = ((DataBufferInt) backImage.getRaster().getDataBuffer()).getData();
+                java.util.Arrays.fill(dirty, true);
+                paintedVersion = version - 1;
+            }
+            if (paintedVersion != version) {
+                // Read the version first: a cell written after this is dirty again next time.
+                paintedVersion = version;
+                for (int c = 0; c < dirty.length; c++) {
+                    if (dirty[c]) {
+                        dirty[c] = false;
+                        drawChar(c % WIDTH, c / WIDTH);
+                    }
+                }
+            }
+            g.drawImage(backImage, 0, 0, display);
         } else {
             if (gfxImg == null)
                 gfxImg = new BufferedImage(GFX_W, GFX_H, BufferedImage.TYPE_INT_RGB);
@@ -191,22 +336,18 @@ public class X86VgaPeripheral extends VgaPeripheral {
         g.drawImage(gfxImg, 0, 0, display);
     }
 
-    private void redrawAll(Graphics g) {
-        for (int y = 0; y < HEIGHT; y++)
-            for (int x = 0; x < WIDTH; x++)
-                drawChar(g, x, y);
-    }
-
-    private void drawChar(Graphics g, int x, int y) {
-        int sx = x * CHAR_W, sy = y * CHAR_H, base;
-        Color fg = colTable[colFG[y][x]], bg = colTable[colBG[y][x]];
-        base = ((int) txt[y][x] & 0xFF) * CHAR_H;
-        for (int j = 0; j < CHAR_H; j++) {
+    /** Draw one cell straight into the text screen's pixels. */
+    private void drawChar(int x, int y) {
+        int fg = colTable[colFG[y][x]].getRGB();
+        int bg = colTable[colBG[y][x]].getRGB();
+        int glyph = ((int) txt[y][x] & 0xFF) * CHAR_H;
+        int stride = WIDTH * CHAR_W;
+        int p = y * CHAR_H * stride + x * CHAR_W;
+        for (int j = 0; j < CHAR_H; j++, p += stride) {
+            int bits = F8x16[glyph + j];
             for (int i = 0; i < CHAR_W; i++) {
-                g.setColor((F8x16[base] & (1 << (7 - i))) != 0 ? fg : bg);
-                g.drawLine(sx + i, sy + j, sx + i, sy + j);
+                backPixels[p + i] = (bits & (0x80 >> i)) != 0 ? fg : bg;
             }
-            base++;
         }
     }
 }

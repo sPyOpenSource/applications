@@ -237,6 +237,7 @@ public class X86UefiFirmware
         if (pe.pe32Plus)
         {
             x64 = new X86Uefi64(core, this::print, uart::pollInput);
+            x64.attachDisplay(vga);
             x64.attachBootDisk(bootDisk.apply(foundPath));
             entryPoint = x64.load(pe, peImage);
         }

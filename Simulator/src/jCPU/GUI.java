@@ -111,16 +111,16 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	private final JSplitPane bottomSplit;
 
 	/** Optional command-line path to a floppy image to auto-load after CPU selection. */
-	private String autoFloppyPath;
+	private static volatile String autoFloppyPath;
 
 	/** Optional command-line path to an OVMF firmware image to auto-load after CPU selection. */
-	private String autoOvmfPath;
+	private static volatile String autoOvmfPath;
 
 	/** Optional command-line path to a floppy image to auto-attach AND boot after CPU selection. */
-	private String autoFloppyBootPath;
+	private static volatile String autoFloppyBootPath;
 
 	/** Optional command-line path to a hard disk image to auto-attach AND UEFI-boot after CPU selection. */
-	private String autoHddUefiBootPath;
+	private static volatile String autoHddUefiBootPath;
 
 	private static final int MAX_GUI_CODE_SCAN = 1 << 20;
 
@@ -325,6 +325,10 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 						assembly.update(false);
 						if (isX86) {
 							showX86BootAddress((jCPU.x86.CPU) newCpu);
+							autoLoad();
+							// The VGA window opens while this one is being built,
+							// which then covers it.
+							((jCPU.x86.CPU) newCpu).getVga().bringToFront();
 						}
 					});
 					setProgress("Garbage collection");
@@ -501,8 +505,22 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		messages(cpu.toString());
 		updateTabs();
 
-		// Auto-load floppy and/or UEFI firmware from command-line arguments.
+		autoLoad();
+	}
+
+	/**
+	 * Attach and boot what the command line named (--floppy, --ovmf,
+	 * --floppy-boot, --hdd-uefi-boot) once an x86 CPU is loaded.  Each path
+	 * is used once, so choosing a CPU again does not reboot it.
+	 */
+	private void autoLoad()
+	{
 		if (GUI.this.cpu instanceof jCPU.x86.CPU x86Cpu) {
+			String autoFloppyPath = GUI.autoFloppyPath;
+			String autoOvmfPath = GUI.autoOvmfPath;
+			String autoFloppyBootPath = GUI.autoFloppyBootPath;
+			String autoHddUefiBootPath = GUI.autoHddUefiBootPath;
+			GUI.autoFloppyPath = GUI.autoOvmfPath = GUI.autoFloppyBootPath = GUI.autoHddUefiBootPath = null;
 			if (autoFloppyPath != null) {
 				try {
 					x86Cpu.attachFloppyImage(autoFloppyPath);
@@ -2079,11 +2097,12 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 				}
 			}
 
+			// Set before the GUI exists: its constructor loads the CPU, which uses them.
+			autoFloppyPath = floppyPath;
+			autoOvmfPath = ovmfPath;
+			autoFloppyBootPath = floppyBootPath;
+			autoHddUefiBootPath = hddUefiBootPath;
 			GUI j51 = new GUI();
-			j51.autoFloppyPath = floppyPath;
-			j51.autoOvmfPath = ovmfPath;
-			j51.autoFloppyBootPath = floppyBootPath;
-			j51.autoHddUefiBootPath = hddUefiBootPath;
 			j51.updatePanel(true);
 			j51.pack();
 			j51.setVisible(true);

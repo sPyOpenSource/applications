@@ -31,15 +31,45 @@ public class X86UartPeripheral implements Peripheral {
         readerThread.start();
     }
 
+    /* 16550 registers that software writes and reads back.  Operating
+     * systems look for a UART by writing the scratch register and reading
+     * it again, and set the baud rate with DLAB (LCR bit 7) set, when
+     * offsets 0 and 1 are the divisor latch instead of data and IER. */
+    private int ier;            // interrupt enable (offset 1)
+    private int lcr;            // line control (offset 3)
+    private int mcr;            // modem control (offset 4)
+    private int scratch;        // scratch (offset 7)
+    private int divisor = 12;   // 9600 baud
+    private boolean fifo;       // FCR bit 0
+
+    private boolean dlab() {
+        return (lcr & 0x80) != 0;
+    }
+
     @Override
-    public byte read(int port) {
+    public synchronized byte read(int port) {
         int offset = port - basePort;
         switch (offset) {
-            case 0: // Receive buffer
+            case 0:
+                if (dlab()) {
+                    return (byte) divisor;
+                }
                 Byte b = inputBuffer.poll();
                 return b == null ? 0 : b;
-            case 5: // Line status register
-                return (byte) ((inputBuffer.isEmpty() ? 0 : 1) | 0x60); // THRE + TEMT
+            case 1:
+                return (byte) (dlab() ? divisor >> 8 : ier);
+            case 2: // interrupt identification: none pending, FIFO state
+                return (byte) (0x01 | (fifo ? 0xC0 : 0));
+            case 3:
+                return (byte) lcr;
+            case 4:
+                return (byte) mcr;
+            case 5: // line status: data ready, transmitter always empty
+                return (byte) ((inputBuffer.isEmpty() ? 0 : 1) | 0x60);
+            case 6: // modem status: CTS, DSR and DCD asserted
+                return (byte) 0xB0;
+            case 7:
+                return (byte) scratch;
             default:
                 return 0;
         }
@@ -71,11 +101,39 @@ public class X86UartPeripheral implements Peripheral {
     }
 
     @Override
-    public void write(int port, byte value) {
+    public synchronized void write(int port, byte value) {
         int offset = port - basePort;
-        if (offset == 0) { // Transmit buffer
-            System.out.print((char) value);
-            System.out.flush();
+        int v = value & 0xFF;
+        switch (offset) {
+            case 0:
+                if (dlab()) {
+                    divisor = (divisor & 0xFF00) | v;
+                } else {                    // transmit
+                    System.out.print((char) v);
+                    System.out.flush();
+                }
+                break;
+            case 1:
+                if (dlab()) {
+                    divisor = (divisor & 0xFF) | (v << 8);
+                } else {
+                    ier = v & 0x0F;
+                }
+                break;
+            case 2:                         // FIFO control
+                fifo = (v & 1) != 0;
+                break;
+            case 3:
+                lcr = v;
+                break;
+            case 4:
+                mcr = v & 0x1F;
+                break;
+            case 7:
+                scratch = v;
+                break;
+            default:
+                break;
         }
     }
 }

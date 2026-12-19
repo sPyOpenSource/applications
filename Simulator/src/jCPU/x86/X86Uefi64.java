@@ -27,6 +27,7 @@ import java.util.zip.CRC32;
  *   0x00101000  trap range, 8 bytes per service
  *   0x00400000  stack (grows down from 0x00800000)
  *   0x01000000  the application, unless its own ImageBase is free
+ *   top of RAM  the GraphicsOutput framebuffer, 800x600 32-bit BGRX
  * </pre>
  *
  * <p>All other memory is free for AllocatePages/AllocatePool, which take it
@@ -58,6 +59,7 @@ public class X86Uefi64
     static final long CON_OUT_HANDLE = FIRMWARE + 0x720;
     static final long DISK_HANDLE = FIRMWARE + 0x730;
     static final long PARTITION_HANDLE = FIRMWARE + 0x740;
+    static final long GOP_HANDLE = FIRMWARE + 0x750;
     static final long LOADED_IMAGE = FIRMWARE + 0x800;
     /** Device paths and BlockIo structures are placed from here up to TRAPS. */
     static final long FIRMWARE_DATA = FIRMWARE + 0x900;
@@ -97,6 +99,14 @@ public class X86Uefi64
 
     private static final String[] CON_IN_NAMES = { "Reset", "ReadKeyStroke" };
 
+    private static final String[] GOP_NAMES = { "QueryMode", "SetMode", "Blt" };
+
+    /** The one GraphicsOutput mode: 800x600, 32-bit BGRX pixels, no padding. */
+    static final int GOP_WIDTH = 800;
+    static final int GOP_HEIGHT = 600;
+    static final int GOP_INFO_SIZE = 36;
+    static final int PIXEL_BLUE_GREEN_RED_RESERVED_8BIT = 1;
+
     /** A firmware service; returns the EFI_STATUS for RAX. */
     interface Service {
         long call(X86Core core, long[] args) throws Exception;
@@ -125,6 +135,11 @@ public class X86Uefi64
     private final Map<Long, long[]> blockDevices = new HashMap<>();
     private BootDisk bootDisk;
     private long firmwareDataNext;
+    /** Shows the GraphicsOutput framebuffer once the application sets a mode; may be null. */
+    private X86VgaPeripheral display;
+    private long gop;
+    private long gopInfo;
+    private long frameBuffer;
 
     /** The disk and partition the application is loaded from. */
     public static final class BootDisk
@@ -167,6 +182,12 @@ public class X86Uefi64
             }
             return new BootDisk(reader, sectors, number, start, size, sig, 1, filePath);
         }
+    }
+
+    /** Where the GraphicsOutput framebuffer is shown; null when there is no screen. */
+    public void attachDisplay(X86VgaPeripheral display)
+    {
+        this.display = display;
     }
 
     /** Offer this disk to the application (BlockIo, DevicePath) and boot from its partition. */
@@ -214,6 +235,12 @@ public class X86Uefi64
         memoryMap.set(FIRMWARE, TRAPS, X86UefiMemoryMap.BOOT_SERVICES_DATA);
         memoryMap.set(TRAPS, TRAPS + MAX_SERVICES * 8, X86UefiMemoryMap.RUNTIME_SERVICES_CODE);
         memoryMap.set(STACK_TOP - 0x400000, STACK_TOP, X86UefiMemoryMap.BOOT_SERVICES_DATA);
+        long fbSize = 4L * GOP_WIDTH * GOP_HEIGHT;
+        frameBuffer = (memoryEnd() - fbSize) & -0x100000L;      // 1 MB aligned, at the top of RAM
+        memoryMap.set(frameBuffer, memoryEnd(), X86UefiMemoryMap.RESERVED);
+        if (display != null) {
+            display.showText();
+        }
 
         long pages = (pe.sizeOfImage + X86UefiMemoryMap.PAGE - 1) / X86UefiMemoryMap.PAGE;
         long base = IMAGE_LOAD;
@@ -405,6 +432,157 @@ public class X86Uefi64
         if (bootDisk != null) {
             installDisk(bootDisk);
         }
+        installGraphicsOutput();
+    }
+
+    static final String GRAPHICS_OUTPUT_PROTOCOL = "9042a9de-23dc-4a38-96fb-7aded080516a";
+
+    /**
+     * EFI_GRAPHICS_OUTPUT_PROTOCOL with one mode, on a handle of its own with
+     * the device path of a PCI display adapter.  Its framebuffer is ordinary
+     * RAM at the top of memory, marked reserved in the memory map, so the
+     * operating system can keep drawing into it after ExitBootServices.
+     */
+    private void installGraphicsOutput()
+    {
+        gopInfo = firmwareData(GOP_INFO_SIZE);
+        core.writeMem32(gopInfo, 0);                                    // Version
+        core.writeMem32(gopInfo + 4, GOP_WIDTH);                        // HorizontalResolution
+        core.writeMem32(gopInfo + 8, GOP_HEIGHT);                       // VerticalResolution
+        core.writeMem32(gopInfo + 12, PIXEL_BLUE_GREEN_RED_RESERVED_8BIT);
+        for (int i = 0; i < 4; i++) {
+            core.writeMem32(gopInfo + 16 + 4 * i, 0);                   // PixelInformation (unused)
+        }
+        core.writeMem32(gopInfo + 32, GOP_WIDTH);                       // PixelsPerScanLine
+
+        long mode = firmwareData(40);
+        core.writeMem32(mode, 1);                                       // MaxMode
+        core.writeMem32(mode + 4, 0);                                   // Mode
+        core.writeMem64(mode + 8, gopInfo);
+        core.writeMem64(mode + 16, GOP_INFO_SIZE);
+        core.writeMem64(mode + 24, frameBuffer);
+        core.writeMem64(mode + 32, 4L * GOP_WIDTH * GOP_HEIGHT);
+
+        gop = firmwareData(32);
+        functions(gop, "Gop", GOP_NAMES);
+        core.writeMem64(gop + 24, mode);
+
+        byte[] acpi = node(2, 1, 0xD0, 0x41, 0x03, 0x0A, 0, 0, 0, 0);    // PciRoot: PNP0A03, UID 0
+        byte[] pci = node(1, 1, 0, 2);                                    // function 0, device 2: display
+        install(GOP_HANDLE, DEVICE_PATH_PROTOCOL, devicePath(acpi, pci));
+        install(GOP_HANDLE, GRAPHICS_OUTPUT_PROTOCOL, gop);
+
+        int base = (int) frameBuffer;
+        java.util.Arrays.fill(core.getMemory(), base, base + 4 * GOP_WIDTH * GOP_HEIGHT, (byte) 0);
+        if (display != null) {
+            display.watchFramebuffer(core.getMemory(), base, GOP_WIDTH, GOP_HEIGHT, GOP_WIDTH);
+        }
+    }
+
+    /** QueryMode(This, ModeNumber, *SizeOfInfo, **Info): the Info is a new pool buffer. */
+    private long gopQueryMode(X86Core c, long[] a)
+    {
+        if (a[0] != gop || a[1] != 0 || a[2] == 0 || a[3] == 0) {
+            return EFI_INVALID_PARAMETER;
+        }
+        long status = allocatePool(c, X86UefiMemoryMap.BOOT_SERVICES_DATA, GOP_INFO_SIZE, a[3]);
+        if (status != EFI_SUCCESS) {
+            return status;
+        }
+        long info = c.readMem64(a[3]);
+        for (int i = 0; i < GOP_INFO_SIZE; i += 4) {
+            c.writeMem32(info + i, c.readMem32(gopInfo + i));
+        }
+        c.writeMem64(a[2], GOP_INFO_SIZE);
+        return EFI_SUCCESS;
+    }
+
+    /** SetMode(This, ModeNumber): clears the screen to black and shows it. */
+    private long gopSetMode(X86Core c, long[] a)
+    {
+        if (a[0] != gop) {
+            return EFI_INVALID_PARAMETER;
+        }
+        if (a[1] != 0) {
+            return EFI_UNSUPPORTED;
+        }
+        int base = (int) frameBuffer;
+        java.util.Arrays.fill(c.getMemory(), base, base + 4 * GOP_WIDTH * GOP_HEIGHT, (byte) 0);
+        if (display != null) {
+            display.showFramebuffer(c.getMemory(), base, GOP_WIDTH, GOP_HEIGHT, GOP_WIDTH);
+        }
+        return EFI_SUCCESS;
+    }
+
+    /**
+     * Blt(This, BltBuffer, BltOperation, SourceX, SourceY, DestinationX,
+     * DestinationY, Width, Height, Delta): EfiBltVideoFill (0),
+     * EfiBltVideoToBltBuffer (1), EfiBltBufferToVideo (2) and
+     * EfiBltVideoToVideo (3).  Pixels are 4 bytes in both the buffer and the
+     * framebuffer, so every row is one array copy.
+     */
+    private long gopBlt(X86Core c, long[] a)
+    {
+        long buffer = a[1];
+        int op = (int) a[2];
+        long sx = a[3], sy = a[4], dx = a[5], dy = a[6], w = a[7], h = a[8];
+        long delta = a[9] != 0 ? a[9] : 4 * w;
+        if (a[0] != gop || op < 0 || op > 3 || w <= 0 || h <= 0 || w > GOP_WIDTH || h > GOP_HEIGHT) {
+            return EFI_INVALID_PARAMETER;
+        }
+        byte[] mem = c.getMemory();
+        int rowBytes = (int) (4 * w);
+        long fbStride = 4L * GOP_WIDTH;
+        // Which rectangles are on the screen, and which in the buffer.
+        boolean srcVideo = op == 1 || op == 3;
+        boolean dstVideo = op != 1;
+        if (srcVideo && (sx < 0 || sy < 0 || sx + w > GOP_WIDTH || sy + h > GOP_HEIGHT)) {
+            return EFI_INVALID_PARAMETER;
+        }
+        if (dstVideo && (dx < 0 || dy < 0 || dx + w > GOP_WIDTH || dy + h > GOP_HEIGHT)) {
+            return EFI_INVALID_PARAMETER;
+        }
+        long bufSrc = op == 0 ? 0 : sy * delta + sx * 4;    // fill reads one pixel
+        long bufDst = dy * delta + dx * 4;
+        long bufFirst = buffer + (op == 1 ? bufDst : bufSrc);
+        long bufLast = op == 0 ? buffer + 4 : bufFirst + (h - 1) * delta + rowBytes;
+        if (op != 3 && (buffer <= 0 || bufFirst < 0 || bufLast > mem.length || delta < 0)) {
+            return EFI_INVALID_PARAMETER;
+        }
+        switch (op) {
+            case 0: {                                           // EfiBltVideoFill
+                byte[] row = new byte[rowBytes];
+                for (int i = 0; i < rowBytes; i++) {
+                    row[i] = mem[(int) buffer + (i & 3)];
+                }
+                for (long y = 0; y < h; y++) {
+                    System.arraycopy(row, 0, mem, (int) (frameBuffer + (dy + y) * fbStride + dx * 4), rowBytes);
+                }
+                break;
+            }
+            case 1:                                             // EfiBltVideoToBltBuffer
+                for (long y = 0; y < h; y++) {
+                    System.arraycopy(mem, (int) (frameBuffer + (sy + y) * fbStride + sx * 4),
+                            mem, (int) (buffer + bufDst + y * delta), rowBytes);
+                }
+                break;
+            case 2:                                             // EfiBltBufferToVideo
+                for (long y = 0; y < h; y++) {
+                    System.arraycopy(mem, (int) (buffer + bufSrc + y * delta),
+                            mem, (int) (frameBuffer + (dy + y) * fbStride + dx * 4), rowBytes);
+                }
+                break;
+            default: {                                          // EfiBltVideoToVideo, may overlap
+                boolean up = dy > sy;
+                for (long i = 0; i < h; i++) {
+                    long y = up ? h - 1 - i : i;
+                    System.arraycopy(mem, (int) (frameBuffer + (sy + y) * fbStride + sx * 4),
+                            mem, (int) (frameBuffer + (dy + y) * fbStride + dx * 4), rowBytes);
+                }
+                break;
+            }
+        }
+        return EFI_SUCCESS;
     }
 
     static final String DEVICE_PATH_PROTOCOL = "09576e91-6d3f-11d2-8e39-00a0c969723b";
@@ -801,7 +979,8 @@ public class X86Uefi64
             c.getReg64(X86Core.REG_RCX), c.getReg64(X86Core.REG_RDX),
             c.getReg64(X86Core.REG_R8), c.getReg64(X86Core.REG_R9),
             c.readMem64(rsp + 40), c.readMem64(rsp + 48),
-            c.readMem64(rsp + 56), c.readMem64(rsp + 64)
+            c.readMem64(rsp + 56), c.readMem64(rsp + 64),
+            c.readMem64(rsp + 72), c.readMem64(rsp + 80)
         };
         Service s = e.service;
         long status;
@@ -909,6 +1088,12 @@ public class X86Uefi64
                 return (c, a) -> openProtocol(c, "HandleProtocol", a[0], a[1], a[2]);
             case "BootServices.OpenProtocol":
                 return (c, a) -> openProtocol(c, "OpenProtocol", a[0], a[1], a[2]);
+            case "Gop.QueryMode":
+                return this::gopQueryMode;
+            case "Gop.SetMode":
+                return this::gopSetMode;
+            case "Gop.Blt":
+                return this::gopBlt;
             case "BlockIo.ReadBlocks":
                 return this::readBlocks;
             case "BlockIo.WriteBlocks":
