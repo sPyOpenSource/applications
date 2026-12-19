@@ -36,17 +36,32 @@ public class X86MouseController {
         this.kbc = kbc;
     }
 
-    /** Accumulate a relative mouse motion / button event and emit a PS/2 packet.
-     * @param dx
-     * @param dy
-     * @param buttons */
+    /** Largest movement one packet carries: 9-bit two's complement. */
+    private static final int MAX_STEP = 255;
+
+    /**
+     * A movement and the buttons now held, as screen coordinates give them
+     * (y grows downwards).  PS/2 counts y upwards, and a packet carries at
+     * most 255 counts per axis, so a long move becomes several packets.
+     *
+     * @param dx      movement to the right
+     * @param dy      movement downwards
+     * @param buttons bit 0 = left, bit 1 = right, bit 2 = middle
+     */
     public void pushMouse(int dx, int dy, int buttons) {
         this.mouseX += dx;
         this.mouseY += dy;
         this.buttons = buttons & 0x07;
-        if (kbc != null) {
-            kbc.deliverAuxPacket(encodeFirstByte(dx, dy), (byte) (dx & 0xFF), (byte) (dy & 0xFF));
-        }
+        int up = -dy;
+        do {
+            int sx = Math.max(-MAX_STEP, Math.min(MAX_STEP, dx));
+            int sy = Math.max(-MAX_STEP, Math.min(MAX_STEP, up));
+            dx -= sx;
+            up -= sy;
+            if (kbc != null) {
+                kbc.deliverAuxPacket(encodeFirstByte(sx, sy), (byte) sx, (byte) sy);
+            }
+        } while (dx != 0 || up != 0);
     }
 
     public int getX() {
@@ -68,7 +83,7 @@ public class X86MouseController {
     private byte encodeFirstByte(int dx, int dy) {
         byte b0 = PKT_ALWAYS_SET;
         b0 |= (byte) (buttons & 0x07);
-        if (dy < 0) b0 |= PKT_Y_SIGN;   // Y sign bit
+        if (dy < 0) b0 |= PKT_Y_SIGN;   // Y sign bit (PS/2: negative is down)
         if (dx < 0) b0 |= PKT_X_SIGN;   // X sign bit
         return b0;
     }

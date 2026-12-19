@@ -562,39 +562,38 @@ public class CPU extends jx.disass.x86
 			}
 		});
 
-		// Forward host mouse input to the emulated PS/2 mouse device.
-		vgaFrame.addMouseListener(new java.awt.event.MouseAdapter() {
-			@Override
-			public void mousePressed(MouseEvent e) {
-				mouse.pushMouse(0, 0, buttonsOf(e));
-			}
-			@Override
-			public void mouseReleased(MouseEvent e) {
-				mouse.pushMouse(0, 0, buttonsOf(e));
-			}
+		// Forward host mouse input on the screen to the emulated PS/2 mouse.
+		// getModifiersEx gives the buttons held after the event, so a
+		// release reports the button as up.
+		java.awt.event.MouseAdapter mouseInput = new java.awt.event.MouseAdapter() {
+			private int lastX, lastY;
+			private boolean tracking;
 			private int buttonsOf(MouseEvent e) {
+				int m = e.getModifiersEx();
 				int b = 0;
-				if ((e.getModifiers() & MouseEvent.BUTTON1_MASK) != 0) b |= 0x01;
-				if ((e.getModifiers() & MouseEvent.BUTTON3_MASK) != 0) b |= 0x02;
-				if ((e.getModifiers() & MouseEvent.BUTTON2_MASK) != 0) b |= 0x04;
+				if ((m & MouseEvent.BUTTON1_DOWN_MASK) != 0) b |= 0x01;
+				if ((m & MouseEvent.BUTTON3_DOWN_MASK) != 0) b |= 0x02;
+				if ((m & MouseEvent.BUTTON2_DOWN_MASK) != 0) b |= 0x04;
 				return b;
 			}
-		});
-		vgaFrame.addMouseMotionListener(new java.awt.event.MouseAdapter() {
-			int lastX = -1, lastY = -1;
-			@Override
-			public void mouseMoved(MouseEvent e) {
-				if (lastX < 0) { lastX = e.getX(); lastY = e.getY(); return; }
-				int dx = e.getX() - lastX;
-				int dy = e.getY() - lastY;
-				lastX = e.getX(); lastY = e.getY();
-				mouse.pushMouse(dx, dy, mouse.getButtons());
+			private void move(MouseEvent e) {
+				int dx = tracking ? e.getX() - lastX : 0;
+				int dy = tracking ? e.getY() - lastY : 0;
+				lastX = e.getX();
+				lastY = e.getY();
+				tracking = true;
+				if (dx != 0 || dy != 0 || buttonsOf(e) != mouse.getButtons()) {
+					mouse.pushMouse(dx, dy, buttonsOf(e));
+				}
 			}
-			@Override
-			public void mouseDragged(MouseEvent e) {
-				mouseMoved(e);
-			}
-		});
+			@Override public void mousePressed(MouseEvent e) { move(e); }
+			@Override public void mouseReleased(MouseEvent e) { move(e); }
+			@Override public void mouseMoved(MouseEvent e) { move(e); }
+			@Override public void mouseDragged(MouseEvent e) { move(e); }
+			@Override public void mouseEntered(MouseEvent e) { tracking = false; }
+		};
+		vga.getDisplay().addMouseListener(mouseInput);
+		vga.getDisplay().addMouseMotionListener(mouseInput);
 	}
 
         @Override

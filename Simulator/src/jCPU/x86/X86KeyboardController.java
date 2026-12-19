@@ -1,76 +1,96 @@
 package jCPU.x86;
 
 import jCPU.Peripheral;
+import java.util.ArrayDeque;
 
 /**
  * PC keyboard controller (8042) emulation at I/O ports {@code 0x60} and
- * {@code 0x64}.
+ * {@code 0x64}, with a PS/2 keyboard and a PS/2 mouse behind it.
  *
- * <p>The controller presents a PS/2 keyboard to guest software.  Key
- * scancodes injected via {@link #pushKey(int, int)} are placed in the
- * controller's output buffer and forwarded to the BIOS so that INT 0x16
- * keyboard services can return them.  The status register (port {@code 0x64})
- * and data port (port {@code 0x60}) follow the PC keyboard controller
- * interface so guest operating systems that poll the hardware keyboard port
- * work correctly.</p>
+ * <p>Key scancodes injected via {@link #pushKey(int, int)} and mouse packets
+ * from {@link X86MouseController} wait in one output queue, in the order they
+ * arrived, and are read one byte at a time from port {@code 0x60}.  The
+ * status register (port {@code 0x64}) says whether a byte is waiting
+ * ({@code STAT_OBUF_FUL}) and whether it came from the mouse
+ * ({@code STAT_AUX_OBUF_FUL}), which is how a driver tells them apart.  Key
+ * presses also go to the BIOS so that INT 0x16 keyboard services see them.</p>
  *
- * <p>An optional {@link X86MouseController} can be attached to the auxiliary
- * (PS/2 mouse) channel; mouse packets delivered to the controller are routed
- * there.</p>
+ * <p>Both devices answer their commands as real ones do: each byte is
+ * acknowledged with {@code 0xFA}, a reset answers {@code 0xAA} (and the mouse
+ * its ID {@code 0x00}), and so on, since drivers wait for these answers
+ * before they use a device.</p>
  */
 public class X86KeyboardController implements Peripheral {
     /* ---------------- I/O ports ---------------- */
-    private static final int PORT_DATA      = 0x60;      /* keyboard data / input buffer */
+    private static final int PORT_DATA      = 0x60;  /* keyboard data / input buffer */
     private static final int PORT_STAT_CMD  = 0x64;  /* status (read) / command (write) */
 
     /* ---------------- Status register bits (port 0x64 read) ---------------- */
-    private static final byte STAT_OBUF_FUL = 0x01;   /* output buffer (to CPU) full */
-    private static final byte STAT_IBUF_FUL = 0x02;   /* input buffer (from CPU) full */
-    private static final byte STAT_AUX_OBUF_FUL = 0x20; /* output buffer holds aux (mouse) data */
+    private static final int STAT_OBUF_FUL     = 0x01;  /* output buffer (to CPU) full */
+    private static final int STAT_SYSTEM       = 0x04;  /* system flag: self-test passed */
+    private static final int STAT_CMD          = 0x08;  /* last write was to port 0x64 */
+    private static final int STAT_AUX_OBUF_FUL = 0x20;  /* output buffer holds mouse data */
+
+    /* ---------------- Controller command byte bits ---------------- */
+    private static final int CCB_KBD_INT     = 0x01;
+    private static final int CCB_AUX_INT     = 0x02;
+    private static final int CCB_SYSTEM      = 0x04;
+    private static final int CCB_KBD_DISABLE = 0x10;
+    private static final int CCB_AUX_DISABLE = 0x20;
 
     /* ---------------- Controller commands (written to port 0x64) ---------------- */
-    private static final byte CMD_READ_CCB = 0x20;    /* read controller command byte */
-    private static final byte CMD_WRITE_CCB = 0x60;   /* write controller command byte */
-    private static final byte CMD_DISABLE_KBD = (byte) 0xad;
-    private static final byte CMD_ENABLE_KBD = (byte) 0xae;
-    private static final byte CMD_DISABLE_AUX = (byte) 0xa7;
-    private static final byte CMD_ENABLE_AUX = (byte) 0xa8;
-    private static final byte CMD_READ_OUTPUT_PORT = (byte) 0xd0;
-    private static final byte CMD_WRITE_OUTPUT_PORT = (byte) 0xd1;
-    private static final byte CMD_WRITE_TO_MOUSE = (byte) 0xd4;
-    private static final byte CMD_PULSE = (byte) 0xff;
+    private static final int CMD_READ_CCB          = 0x20;
+    private static final int CMD_WRITE_CCB         = 0x60;
+    private static final int CMD_DISABLE_AUX       = 0xA7;
+    private static final int CMD_ENABLE_AUX        = 0xA8;
+    private static final int CMD_TEST_AUX          = 0xA9;
+    private static final int CMD_SELF_TEST         = 0xAA;
+    private static final int CMD_TEST_KBD          = 0xAB;
+    private static final int CMD_DISABLE_KBD       = 0xAD;
+    private static final int CMD_ENABLE_KBD        = 0xAE;
+    private static final int CMD_READ_OUTPUT_PORT  = 0xD0;
+    private static final int CMD_WRITE_OUTPUT_PORT = 0xD1;
+    private static final int CMD_WRITE_KBD_OBUF    = 0xD2;
+    private static final int CMD_WRITE_AUX_OBUF    = 0xD3;
+    private static final int CMD_WRITE_TO_MOUSE    = 0xD4;
 
-    /* ---------------- Keyboard commands (written to port 0x60 after CMD_WRITE_TO_MOUSE etc.) ---------------- */
-    private static final byte KBD_ENABLE_SCANNING = (byte) 0xf4;
-    private static final byte KBD_RESET           = (byte) 0xff;
-    private static final byte KBD_RESEND          = (byte) 0xfe;
-    private static final byte KBD_ACK             = (byte) 0xfa;
-    private static final byte KBD_BAT_COMPLETE    = (byte) 0xaa;
+    /* ---------------- Device answers ---------------- */
+    private static final int ACK = 0xFA;
+    private static final int BAT_OK = 0xAA;
+
+    /* What the next byte written to port 0x60 is for. */
+    private static final int NEXT_DEVICE = 0;        /* a keyboard command */
+    private static final int NEXT_CCB = 1;
+    private static final int NEXT_OUTPUT_PORT = 2;
+    private static final int NEXT_KBD_OBUF = 3;
+    private static final int NEXT_AUX_OBUF = 4;
+    private static final int NEXT_MOUSE = 5;
 
     private final X86BiosFirmware bios;
     private final X86MouseController mouse;
 
-    /* Output buffer: a scancode (or mouse packet byte) waiting to be read
-       from port 0x60; -1 when empty. */
-    private volatile int outBuffer = -1;
-    /* Input buffer: a byte written to port 0x60 awaiting processing. */
-    private int inBuffer = -1;
+    /* Bytes waiting to be read from port 0x60; AUX marks those from the mouse. */
+    private static final int AUX = 0x100;
+    private final ArrayDeque<Integer> output = new ArrayDeque<>();
+    private static final int OUTPUT_LIMIT = 1024;
+    private int lastRead;
 
-    private volatile byte status = 0;
-    private byte commandByte = 0x01;       /* IRQ1 enabled by default */
-    private byte outputPort = 0x02;        /* bit 1 = A20 gate */
+    private int commandByte = CCB_KBD_INT | CCB_SYSTEM | CCB_AUX_DISABLE;
+    private int outputPort = 0x02;          /* bit 1 = A20 gate */
+    private boolean lastWriteWasCommand;
+    private int next = NEXT_DEVICE;
 
-    private boolean kbdEnabled = true;
-    private boolean auxEnabled = false;
+    /* A keyboard or mouse command that takes an argument byte, or -1. */
+    private int kbdPending = -1;
+    private int mousePending = -1;
 
-    /* When a port-0x64 command expects a following byte on port 0x60. */
-    private boolean expectByte = false;
-    /* What the expected byte is for. */
-    private int expectMode = 0;            /* 0=CCB, 1=output port, 2=mouse */
-
-    private final java.util.Queue<Integer> keyQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
-    /* Aux (mouse) output packet bytes waiting to be read from port 0x60. */
-    private final java.util.Queue<Integer> auxQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /* Keyboard: sends scancodes once enabled (it is after power-on). */
+    private boolean kbdScanning = true;
+    /* Mouse: sends movement only once the driver enables data reporting (0xF4). */
+    private boolean mouseReporting;
+    private int mouseSampleRate = 100;
+    private int mouseResolution = 2;
+    private boolean mouseScaling21;
 
     public X86KeyboardController(X86BiosFirmware bios) {
         this(bios, null);
@@ -91,14 +111,11 @@ public class X86KeyboardController implements Peripheral {
      * @param ascii    translated ASCII character, or 0 for non-character keys
      */
     public void pushKey(int scanCode, int ascii) {
-        if (!kbdEnabled) {
-            return;
+        synchronized (this) {
+            if (kbdScanning && (commandByte & CCB_KBD_DISABLE) == 0) {
+                queue(scanCode & 0xFF);
+            }
         }
-        // Deliver the raw scancode to the hardware output buffer so guest
-        // code reading port 0x60 sees it.
-        keyQueue.add(scanCode & 0xFF);
-        flushQueue();
-
         // Forward to the BIOS INT 0x16 keyboard queue as AH=scan / AL=ascii.
         if (bios != null) {
             int packed = (scanCode & 0xFF) << 8;
@@ -109,146 +126,237 @@ public class X86KeyboardController implements Peripheral {
         }
     }
 
-    /** Move the next queued scancode into the output buffer if it is empty. */
-    private void flushQueue() {
-        if (outBuffer < 0 && !keyQueue.isEmpty()) {
-            outBuffer = keyQueue.poll();
-            status |= STAT_OBUF_FUL;
+    /** Queue a 3-byte PS/2 mouse packet, if the guest has turned the mouse on.
+     * @param b0 buttons and sign bits
+     * @param b1 X movement
+     * @param b2 Y movement */
+    public synchronized void deliverAuxPacket(int b0, byte b1, byte b2) {
+        if (!mouseReporting || (commandByte & CCB_AUX_DISABLE) != 0) {
+            return;
+        }
+        if (output.size() + 3 > OUTPUT_LIMIT) {
+            return;                         // drop whole packets, never a part
+        }
+        queue(AUX | (b0 & 0xFF));
+        queue(AUX | (b1 & 0xFF));
+        queue(AUX | (b2 & 0xFF));
+    }
+
+    private void queue(int entry) {
+        if (output.size() < OUTPUT_LIMIT) {
+            output.add(entry);
         }
     }
 
-    /** Queue a 3-byte PS/2 aux (mouse) packet for delivery on port 0x60.
-     * @param b0
-     * @param b1
-     * @param b2 */
-    public void deliverAuxPacket(int b0, byte b1, byte b2) {
-        if (!auxEnabled) {
-            return;
+    private void queueAux(int... bytes) {
+        for (int b : bytes) {
+            queue(AUX | (b & 0xFF));
         }
-        auxQueue.add(b0 & 0xFF);
-        auxQueue.add(b1 & 0xFF);
-        auxQueue.add(b2 & 0xFF);
     }
 
     /* ---------------- Peripheral interface (I/O ports 0x60 / 0x64) ---------------- */
 
     @Override
-    public byte read(int port) {
+    public synchronized byte read(int port) {
         if (port == PORT_DATA) {
-            // Aux (mouse) packet bytes take precedence and set the AUX bit.
-            if (!auxQueue.isEmpty()) {
-                int val = auxQueue.poll();
-                status |= STAT_OBUF_FUL | STAT_AUX_OBUF_FUL;
-                return (byte) val;
+            Integer entry = output.poll();
+            if (entry != null) {
+                lastRead = entry & 0xFF;
             }
-            if ((status & STAT_OBUF_FUL) != 0 && outBuffer >= 0) {
-                int val = outBuffer;
-                outBuffer = -1;
-                status &= (byte) ~STAT_OBUF_FUL;
-                status &= (byte) ~STAT_AUX_OBUF_FUL;
-                return (byte) val;
-            }
-            return 0;
+            return (byte) lastRead;         // an empty buffer reads the last byte again
         }
         if (port == PORT_STAT_CMD) {
-            return status;
+            return (byte) status();
         }
         return 0;
     }
 
+    private int status() {
+        int s = STAT_SYSTEM;
+        Integer head = output.peek();
+        if (head != null) {
+            s |= STAT_OBUF_FUL;
+            if ((head & AUX) != 0) {
+                s |= STAT_AUX_OBUF_FUL;
+            }
+        }
+        if (lastWriteWasCommand) {
+            s |= STAT_CMD;
+        }
+        return s;
+    }
+
     @Override
-    public void write(int port, byte value) {
+    public synchronized void write(int port, byte value) {
         int v = value & 0xFF;
         if (port == PORT_DATA) {
-            if (expectByte) {
-                switch (expectMode) {
-                    case 0: commandByte = (byte) v; break;
-                    case 1: outputPort = (byte) v; break;
-                    case 2:
-                        // Byte written to the auxiliary (mouse) device.
-                        if (v == 0xf4) auxEnabled = true;    // AUX_ENABLE_DEV
-                        if (v == 0xf5) auxEnabled = false;   // AUX_DISABLE_DEV
-                        break;
-                }
-                expectByte = false;
-                status &= (byte) ~STAT_IBUF_FUL;
-                return;
+            lastWriteWasCommand = false;
+            int target = next;
+            next = NEXT_DEVICE;
+            switch (target) {
+                case NEXT_CCB:          commandByte = v; break;
+                case NEXT_OUTPUT_PORT:  outputPort = v; break;
+                case NEXT_KBD_OBUF:     queue(v); break;
+                case NEXT_AUX_OBUF:     queue(AUX | v); break;
+                case NEXT_MOUSE:        mouseCommand(v); break;
+                default:                keyboardCommand(v); break;
             }
-            inBuffer = v;
-            status |= STAT_IBUF_FUL;
-            handleKeyboardCommand(v);
-            status &= (byte) ~STAT_IBUF_FUL;
             return;
         }
         if (port == PORT_STAT_CMD) {
-            switch (v) {
-                case CMD_READ_CCB:
-                    outBuffer = commandByte & 0xFF;
-                    status |= STAT_OBUF_FUL;
-                    break;
-                case CMD_WRITE_CCB:
-                    expectByte = true;
-                    expectMode = 0;
-                    break;
-                case CMD_DISABLE_KBD:
-                    kbdEnabled = false;
-                    break;
-                case CMD_ENABLE_KBD:
-                    kbdEnabled = true;
-                    break;
-                case CMD_DISABLE_AUX:
-                    auxEnabled = false;
-                    break;
-                case CMD_ENABLE_AUX:
-                    auxEnabled = true;
-                    break;
-                case CMD_READ_OUTPUT_PORT:
-                    outBuffer = outputPort & 0xFF;
-                    status |= STAT_OBUF_FUL;
-                    break;
-                case CMD_WRITE_OUTPUT_PORT:
-                    expectByte = true;
-                    expectMode = 1;
-                    break;
-                case CMD_WRITE_TO_MOUSE:
-                    expectByte = true;
-                    expectMode = 2;
-                    break;
-                case CMD_PULSE:
-                    if ((v & 0x01) != 0) {
-                        // Full system reset requested; no-op in this emulator.
-                    }
-                    break;
-                default:
-                    break;
-            }
+            lastWriteWasCommand = true;
+            controllerCommand(v);
         }
     }
 
-    /* ---------------- Keyboard command handling (data written to port 0x60) ---------------- */
-
-    private void handleKeyboardCommand(int v) {
+    private void controllerCommand(int v) {
         switch (v) {
-            case KBD_RESET:
-                keyQueue.clear();
-                outBuffer = KBD_BAT_COMPLETE;
-                status |= STAT_OBUF_FUL;
-                break;
-            case KBD_RESEND:
-                break;
-            case KBD_ENABLE_SCANNING:
-                kbdEnabled = true;
-                break;
+            case CMD_READ_CCB:          queue(commandByte); break;
+            case CMD_WRITE_CCB:         next = NEXT_CCB; break;
+            case CMD_DISABLE_AUX:       commandByte |= CCB_AUX_DISABLE; break;
+            case CMD_ENABLE_AUX:        commandByte &= ~CCB_AUX_DISABLE; break;
+            case CMD_TEST_AUX:          queue(0x00); break;     // interface OK
+            case CMD_SELF_TEST:         queue(0x55); break;     // controller OK
+            case CMD_TEST_KBD:          queue(0x00); break;
+            case CMD_DISABLE_KBD:       commandByte |= CCB_KBD_DISABLE; break;
+            case CMD_ENABLE_KBD:        commandByte &= ~CCB_KBD_DISABLE; break;
+            case CMD_READ_OUTPUT_PORT:  queue(outputPort); break;
+            case CMD_WRITE_OUTPUT_PORT: next = NEXT_OUTPUT_PORT; break;
+            case CMD_WRITE_KBD_OBUF:    next = NEXT_KBD_OBUF; break;
+            case CMD_WRITE_AUX_OBUF:    next = NEXT_AUX_OBUF; break;
+            case CMD_WRITE_TO_MOUSE:    next = NEXT_MOUSE; break;
             default:
+                // 0xF0-0xFF pulse output lines (0xFE resets the machine): ignored.
                 break;
         }
     }
 
-    public byte getStatus() {
-        return status;
+    /* ---------------- Keyboard device ---------------- */
+
+    private void keyboardCommand(int v) {
+        if (kbdPending >= 0) {              // the argument of ED, F0 or F3
+            int cmd = kbdPending;
+            kbdPending = -1;
+            queue(ACK);
+            if (cmd == 0xF0 && v == 0) {
+                queue(0x02);                // current scancode set
+            }
+            return;
+        }
+        switch (v) {
+            case 0xED:                      // set LEDs
+            case 0xF0:                      // get/set scancode set
+            case 0xF3:                      // set typematic rate
+                kbdPending = v;
+                queue(ACK);
+                break;
+            case 0xEE:                      // echo
+                queue(0xEE);
+                break;
+            case 0xF2:                      // identify: MF2 keyboard
+                queue(ACK);
+                queue(0xAB);
+                queue(0x83);
+                break;
+            case 0xF4:                      // enable scanning
+                kbdScanning = true;
+                queue(ACK);
+                break;
+            case 0xF5:                      // disable scanning, set defaults
+                kbdScanning = false;
+                queue(ACK);
+                break;
+            case 0xFF:                      // reset
+                output.removeIf(e -> (e & AUX) == 0);
+                kbdScanning = true;
+                queue(ACK);
+                queue(BAT_OK);
+                break;
+            default:                        // F6 defaults, F7-FD typematic modes, ...
+                queue(ACK);
+                break;
+        }
     }
 
-    public boolean hasOutputBuffer() {
-        return (status & STAT_OBUF_FUL) != 0;
+    /* ---------------- Mouse device ---------------- */
+
+    private void mouseCommand(int v) {
+        if (mousePending >= 0) {            // the argument of E8 or F3
+            int cmd = mousePending;
+            mousePending = -1;
+            if (cmd == 0xE8) {
+                mouseResolution = v & 3;
+            } else {
+                mouseSampleRate = v;
+            }
+            queueAux(ACK);
+            return;
+        }
+        switch (v) {
+            case 0xE6:                      // scaling 1:1
+            case 0xE7:                      // scaling 2:1
+                mouseScaling21 = v == 0xE7;
+                queueAux(ACK);
+                break;
+            case 0xE8:                      // set resolution
+            case 0xF3:                      // set sample rate
+                mousePending = v;
+                queueAux(ACK);
+                break;
+            case 0xE9: {                    // status request
+                int buttons = mouse != null ? mouse.getButtons() : 0;
+                int s = (buttons & 1) << 2 | (buttons & 4) >> 1 | (buttons & 2) >> 1;
+                if (mouseScaling21) s |= 0x10;
+                if (mouseReporting) s |= 0x20;
+                queueAux(ACK, s, mouseResolution, mouseSampleRate);
+                break;
+            }
+            case 0xEB:                      // read data: one packet with no movement
+                queueAux(ACK, 0x08 | (mouse != null ? mouse.getButtons() : 0), 0, 0);
+                break;
+            case 0xF2:                      // get device ID: standard mouse
+                queueAux(ACK, 0x00);
+                break;
+            case 0xF4:                      // enable data reporting
+                mouseReporting = true;
+                queueAux(ACK);
+                break;
+            case 0xF5:                      // disable data reporting
+                mouseReporting = false;
+                queueAux(ACK);
+                break;
+            case 0xF6:                      // set defaults
+                mouseDefaults();
+                queueAux(ACK);
+                break;
+            case 0xFF:                      // reset: self-test passed, ID 0
+                output.removeIf(e -> (e & AUX) != 0);
+                mouseDefaults();
+                queueAux(ACK, BAT_OK, 0x00);
+                break;
+            default:                        // EA stream mode, F0 remote mode, ...
+                queueAux(ACK);
+                break;
+        }
+    }
+
+    private void mouseDefaults() {
+        mouseReporting = false;
+        mouseSampleRate = 100;
+        mouseResolution = 2;
+        mouseScaling21 = false;
+    }
+
+    public synchronized byte getStatus() {
+        return (byte) status();
+    }
+
+    public synchronized boolean hasOutputBuffer() {
+        return !output.isEmpty();
+    }
+
+    /** True once the guest has turned on the mouse port and its data reporting. */
+    public synchronized boolean isMouseReporting() {
+        return mouseReporting && (commandByte & CCB_AUX_DISABLE) == 0;
     }
 }
