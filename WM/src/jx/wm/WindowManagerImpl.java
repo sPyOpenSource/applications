@@ -77,7 +77,7 @@ public class WindowManagerImpl implements WindowManager
 
 		FramebufferDevice fb = (FramebufferDevice)cNaming.lookup(fbName);
 		if (fb == null) {
-		    Debug.out.println("FB portal not found; initializing emulated framebuffer.");
+		    ; // Debug.out.println("FB portal not found; initializing emulated framebuffer.");
 		    try {
 			DeviceFinder finder = (DeviceFinder)Class.forName("jx.devices.fb.emulation.EmulFBFinder").newInstance();
 			Device[] devices = finder.find(cNaming);
@@ -143,7 +143,7 @@ public class WindowManagerImpl implements WindowManager
     {
         while (m_cDisplay == null)
             Thread.yield();
-        Debug.out.println ("WindowManager::createWindow()");
+        ; // Debug.out.println ("WindowManager::createWindow()");
         WWindowImpl cWnd = new WWindowImpl (cName, cFrame, nFlags, m_cDisplay);
         return (WWindowInterface)cWnd;
     }
@@ -173,7 +173,7 @@ public class WindowManagerImpl implements WindowManager
     @Override
     public void handleKeyDown (int nKeyCode)
     {
-        Debug.out.println("CODE:"+nKeyCode);
+        //Debug.out.println("CODE:"+nKeyCode);
         for (int i=0; i<nPlugins; i++) {
             if (nKeyCode == hotkeys[i]) {
                 final int n = i;

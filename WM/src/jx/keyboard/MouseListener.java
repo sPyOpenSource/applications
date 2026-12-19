@@ -18,7 +18,7 @@ public class MouseListener extends EventListener implements Runnable
 	super(wm);
 	this.m_cKeyboard = m_cKeyboard;
 	if (m_cKeyboard == null) throw new Error("NO KEYBOARD");
-	Debug.out.println ("MouseListener::MouseListener()");
+	; // Debug.out.println ("MouseListener::MouseListener()");
 	m_cThread = new Thread (this, "MouseListener");
 	m_cThread.start();
     }
@@ -29,7 +29,7 @@ public class MouseListener extends EventListener implements Runnable
         int nIndex = 0;
         byte anBuf[] = {0,0,0,0};
 
-        Debug.out.println("starting to listen to mouse");
+        ; // Debug.out.println("starting to listen to mouse");
         if (!m_cKeyboard.openAux())
             return;
 

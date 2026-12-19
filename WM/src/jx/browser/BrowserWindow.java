@@ -139,6 +139,9 @@ final class BrowserWindow extends WWindow {
                 lines = document.layout(columns());
                 final String title = document.getTitle();
                 status = title.length() > 0 ? title : "Done";
+                if (page.security != null) {
+                    status = status + "  [https: " + page.security + "]";
+                }
                 setTitle(title.length() > 0 ? title + " - Browser" : "Browser");
                 redrawAll();
                 break;
@@ -167,7 +170,7 @@ final class BrowserWindow extends WWindow {
     private void follow(String href) {
         final String url = Url.resolve(current, href);
         if (!Url.isFile(url) && !Url.isHttp(url)) {
-            status = "Cannot open " + url + ": only file: and http:// links";
+            status = "Cannot open " + url + ": only file:, http:// and https:// links";
             redrawStatus();
             return;
         }

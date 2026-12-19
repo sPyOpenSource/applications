@@ -5,6 +5,7 @@ import jCPU.x86.X86Core;
 import jCPU.x86.X86IdeController;
 import jCPU.x86.X86IdeDevice;
 import jCPU.x86.X86IdeHardDrive;
+import jCPU.x86.X86PicPeripheral;
 import jCPU.x86.X86PitPeripheral;
 import jCPU.x86.X86UartPeripheral;
 import jCPU.x86.X86UefiFirmware;
@@ -103,6 +104,13 @@ public class UefiBootRunner
             core.registerPort(port, ide);
         }
         core.registerPort(0x3F6, ide);
+        X86PicPeripheral pic = new X86PicPeripheral(core);
+        for (int port : new int[] { 0x20, 0x21, 0xA0, 0xA1 }) {
+            core.registerPort(port, pic);
+        }
+        core.setInterruptController(pic);
+        pit.connectIrq(pic);
+        uart.connectIrq(pic, 4);
 
         // Same as CPU.attachDiskImage.
         long size = new File(image).length();

@@ -12,7 +12,7 @@ import java.awt.GridBagConstraints;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import javax.swing.JComponent;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 
 /**
@@ -36,8 +36,10 @@ public class JPeripheral extends J51Panel
                 g.gridy = 0;
                 g.gridwidth = 1;
                 g.gridheight = 1;
-		g.anchor = GridBagConstraints.CENTER; 
-                g.fill = GridBagConstraints.BOTH;
+		// Rows stack from the top left; the filler added last takes the spare height.
+		g.anchor = GridBagConstraints.NORTHWEST;
+		g.fill = GridBagConstraints.HORIZONTAL;
+		g.weightx = 1;
 
 		if (cpu instanceof CPU mcs51)
 		{
@@ -62,6 +64,8 @@ public class JPeripheral extends J51Panel
 			sorted.sort(Map.Entry.comparingByKey());
 
 			int lastPort = -1;
+			// A peripheral owns several ports: show its controls once.
+			java.util.Set<Peripheral> shown = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 			for (Map.Entry<Integer, Peripheral> e : sorted)
 			{
 				int port = e.getKey();
@@ -83,6 +87,10 @@ public class JPeripheral extends J51Panel
 					{
 						name = "IDE";
 					}
+					else if (p instanceof jCPU.x86.X86PicPeripheral)
+					{
+						name = port < 0xA0 ? "PIC (master)" : "PIC (slave)";
+					}
 					else if (p instanceof jCPU.x86.X86UhciController)
 					{
 						name = "USB UHCI";
@@ -91,6 +99,10 @@ public class JPeripheral extends J51Panel
 					g.gridy++;
 				}
 				lastPort = port;
+				if (!shown.add(p))
+				{
+					continue;
+				}
 
 				if (p instanceof Component component)
 				{
@@ -99,11 +111,22 @@ public class JPeripheral extends J51Panel
 				}
 				else if (p instanceof X86VgaPeripheral vga)
 				{
-					JComponent display = vga.getDisplay();
-					add(display, g);
+					// The screen stays in its own window, which also takes the
+					// keyboard and mouse: a component has only one parent, so
+					// adding it here would leave that window empty.
+					JButton show = new JButton("Show VGA window");
+					show.addActionListener(ev -> vga.bringToFront());
+					GridBagConstraints b = (GridBagConstraints) g.clone();
+					b.fill = GridBagConstraints.NONE;    // a button as wide as its text
+					add(show, b);
 					g.gridy++;
 				}
 			}
 		}
+
+		g.weighty = 1;
+		add(new JLabel(), g);
+		revalidate();
+		repaint();
 	}
 }

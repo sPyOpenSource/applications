@@ -25,7 +25,7 @@ public class LanceFinder implements DeviceFinder {
 	this.irq = (IRQ)naming.lookup("IRQ");
         this.rm = (MemoryManager)naming.lookup("MemoryManager");
         this.cpuManager = (CPUManager)naming.lookup("CPUManager");
-	Debug.out.println("lookup PCI Access Point...");
+	; // Debug.out.println("lookup PCI Access Point...");
 	PCIAccess bus;
 	int counter = 0;
 	for(;;) {
@@ -55,7 +55,7 @@ public class LanceFinder implements DeviceFinder {
         for (PCIDevice devInfo1 : devInfo) {
             deviceID = devInfo1.getDeviceID() & 0xffff;
             vendorID = devInfo1.getVendorID() & 0xffff;
-            Debug.out.println("Vendor=" + Integer.toHexString(vendorID) + ", Device=" + Integer.toHexString(deviceID));
+            ; // Debug.out.println("Vendor=" + Integer.toHexString(vendorID) + ", Device=" + Integer.toHexString(deviceID));
             if (vendorID ==  NIC_VENDOR_ID) {
                 switch (deviceID) {
                     case NIC_PCI_DEVICE_ID_Am79C970:

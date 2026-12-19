@@ -12,7 +12,7 @@ import jx.wm.*;
 public class WBitmapRGB32Memory extends WBitmapMemory
 {
 	void init (int nWidth, int nHeight, int nBytesPerLine) {
-		Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + nBytesPerLine + ")");
+		; // Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + nBytesPerLine + ")");
 
 		m_cDisplayDriver = null;
   		m_nBytesPerLine = (nWidth * 4);
@@ -58,7 +58,7 @@ public class WBitmapRGB32Memory extends WBitmapMemory
 
 	public WBitmapRGB32Memory (FramebufferDevice cDisplayDriver, int nWidth, int nHeight, int nBytesPerLine, Memory cMemory, int nOffset)
 	{
-		Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + nBytesPerLine + ")");
+		; // Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + nBytesPerLine + ")");
 		m_cDisplayDriver = cDisplayDriver;
 		m_nWidth = nWidth;
 		m_nHeight = nHeight;
@@ -555,8 +555,8 @@ public class WBitmapRGB32Memory extends WBitmapMemory
 		PixelRect cDraw;
 		PixelRect cTmpSrc;
 
-		Debug.out.println ("WBitmap::drawBitmap(" + cBitmap + "," + cDst + "," + cSrc + "," + cClp + "," + nMode + ")");
-		Debug.out.println ("this: (" + m_nWidth + ", " + m_nHeight + ", " + m_nBytesPerLine + ", " + m_eColorSpace + ")");
+		; // Debug.out.println ("WBitmap::drawBitmap(" + cBitmap + "," + cDst + "," + cSrc + "," + cClp + "," + nMode + ")");
+		; // Debug.out.println ("this: (" + m_nWidth + ", " + m_nHeight + ", " + m_nBytesPerLine + ", " + m_eColorSpace + ")");
 		if (!cSrc.isValid())
 			return;		
 		if (!cDst.isValid())

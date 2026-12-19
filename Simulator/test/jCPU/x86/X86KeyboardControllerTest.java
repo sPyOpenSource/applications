@@ -92,7 +92,7 @@ public class X86KeyboardControllerTest
     {
         openMouse();
         mouse.pushMouse(10, 5, 0x01);           // right 10, down 5, left button
-        assertEquals("buttons, always-1 bit, Y negative", 0x08 | 0x01 | 0x10, read(true));
+        assertEquals("buttons, always-1 bit, Y sign (bit 5)", 0x08 | 0x01 | 0x20, read(true));
         assertEquals(10, read(true));
         assertEquals("down is negative in PS/2", -5 & 0xFF, read(true));
         assertEmpty();
@@ -103,10 +103,10 @@ public class X86KeyboardControllerTest
     {
         openMouse();
         mouse.pushMouse(-300, 0, 0);
-        assertEquals(0x08 | 0x20, read(true));
+        assertEquals("X sign (bit 4)", 0x08 | 0x10, read(true));
         assertEquals(-255 & 0xFF, read(true));
         assertEquals(0, read(true));
-        assertEquals(0x08 | 0x20, read(true));
+        assertEquals(0x08 | 0x10, read(true));
         assertEquals(-45 & 0xFF, read(true));
         assertEquals(0, read(true));
         assertEmpty();

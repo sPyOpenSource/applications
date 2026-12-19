@@ -530,9 +530,10 @@ public static final byte[] F8x16 = {
         setPreferredSize(new Dimension(WIDTH * CHAR_W, HEIGHT * CHAR_H));
     }
 
+    /** The text screen's size, unless the adapter set another (e.g. a framebuffer's). */
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(WIDTH * CHAR_W, HEIGHT * CHAR_H);
+        return isPreferredSizeSet() ? super.getPreferredSize() : new Dimension(WIDTH * CHAR_W, HEIGHT * CHAR_H);
     }
 
     @Override

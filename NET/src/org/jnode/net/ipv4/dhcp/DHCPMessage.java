@@ -181,7 +181,7 @@ public class DHCPMessage {
         this(new BOOTPFormat(skbuf));
         int i = BOOTPFormat.SIZE + 4 + 14 + 20 + 8;
         int optionCode = skbuf.get8(i) & 0xFF;
-        Debug.out.println("DHCPMessage: parsing options at offset " + i + ", first code=" + optionCode);
+        //Debug.out.println("DHCPMessage: parsing options at offset " + i + ", first code=" + optionCode);
         while (optionCode != END_OPTION) {
             //Debug.out.println("opt: " + optionCode);
             if (optionCode == PAD_OPTION) {

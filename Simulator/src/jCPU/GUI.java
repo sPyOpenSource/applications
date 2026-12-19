@@ -577,7 +577,12 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 
 	void addKey(JMenuItem item, int key)
 	{
-		item.setAccelerator(KeyStroke.getKeyStroke(key, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+		KeyStroke stroke = KeyStroke.getKeyStroke(key, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx());
+		item.setAccelerator(stroke);
+		if (item.getAction() != null) {
+			// The toolbar button for the same action shows it in its tooltip.
+			item.getAction().putValue(Action.ACCELERATOR_KEY, stroke);
+		}
 	}
 
 	public void messages(Throwable ex)
@@ -643,7 +648,11 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			debugTimer.stop();
 		}
 		updateStatusBar();
-		updatePanel(false);
+		// Stopped (paused): every view shows the state at the instruction it stopped on.
+		updatePanel(!mode);
+		if (!mode && cpu instanceof jCPU.x86.CPU) {
+			refreshDebugState();
+		}
 	}
 
 	private void createMenuCpuLine(JMenu m, ButtonGroup g, String name)
@@ -678,6 +687,34 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 	void addIcon(JMenu menu, String name)
 	{
 		menu.setIcon(getIcon(name));
+	}
+
+	/**
+	 * A pause icon in the style of the toolbar's others (a glossy blue disc
+	 * with a white symbol), the size of {@code like}.  The icons come from
+	 * the assets jar, which has none for pause.
+	 */
+	private static Icon pauseIcon(Icon like)
+	{
+		int size = like != null ? like.getIconWidth() : 24;
+		java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(size, size,
+				java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g = img.createGraphics();
+		g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+		float d = size - 2;
+		g.setPaint(new java.awt.GradientPaint(0, 1, new java.awt.Color(0x8DB8FF), 0, size - 1, new java.awt.Color(0x0B2C9E)));
+		g.fill(new java.awt.geom.Ellipse2D.Float(1, 1, d, d));
+		g.setColor(new java.awt.Color(0x0A1F66));
+		g.draw(new java.awt.geom.Ellipse2D.Float(1, 1, d - 1, d - 1));
+		g.setColor(java.awt.Color.WHITE);
+		float barW = size * 0.16f;
+		float barH = size * 0.42f;
+		float top = (size - barH) / 2f;
+		float gap = size * 0.12f;
+		g.fill(new java.awt.geom.Rectangle2D.Float(size / 2f - gap / 2f - barW, top, barW, barH));
+		g.fill(new java.awt.geom.Rectangle2D.Float(size / 2f + gap / 2f, top, barW, barH));
+		g.dispose();
+		return new ImageIcon(img);
 	}
 
 	void addIcon(Action action, String name)
@@ -765,13 +802,27 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		return lnf;
 	}
 
+	/**
+	 * A toolbar button that shows its name under the icon, so the debug
+	 * buttons (whose icons look alike) can be told apart, with the menu
+	 * shortcut in its tooltip.
+	 */
 	JButton addToBar(JToolBar bar, Action action)
 	{
 		JButton b = bar.add(action);
+		b.setHideActionText(false);
+		b.setVerticalTextPosition(SwingConstants.BOTTOM);
+		b.setHorizontalTextPosition(SwingConstants.CENTER);
+		b.setFont(b.getFont().deriveFont(Font.PLAIN, 10f));
 		String s = (String)action.getValue(Action.NAME);
-		if (s != null)
+		if (s != null) {
+			Object key = action.getValue(Action.ACCELERATOR_KEY);
+			if (key instanceof KeyStroke ks) {
+				String mods = InputEvent.getModifiersExText(ks.getModifiers());
+				s += "  (" + (mods.isEmpty() ? "" : mods + "+") + KeyEvent.getKeyText(ks.getKeyCode()) + ")";
+			}
 			b.setToolTipText(s);
-
+		}
 		return b;
 	}
 
@@ -1822,7 +1873,9 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		};
 		addIcon(actionDebugReset, "reset.gif");
 
-		actionDebugStop = new AbstractAction("Stop")
+		// Pause: a running Go stops after the current instruction, and the
+		// views show where it stopped; Go, Step or Step over carry on.
+		actionDebugStop = new AbstractAction("Pause")
 		{
 			@Override
 			public void actionPerformed(ActionEvent e)
@@ -1842,9 +1895,10 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 			}
 		};
 
-		addIcon(actionDebugStop, "stop.gif");
+		actionDebugStop.putValue(Action.SMALL_ICON, pauseIcon(getIcon("stop.gif")));
+		actionDebugStop.putValue(Action.SHORT_DESCRIPTION, "Pause");
 
-		actionDebugTrace = new AbstractAction("Step into")
+		actionDebugTrace = new AbstractAction("Step")
 		{
 			@Override
 			public void actionPerformed(ActionEvent e)
@@ -1866,7 +1920,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 				}
 			}
 		};
-		addIcon(actionDebugTrace, "stepinto.gif");
+		addIcon(actionDebugTrace, "step.gif");
 
 		actionDebugGo = new AbstractAction("Go")
 		{
@@ -1925,7 +1979,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					return;
 				}
 				if (!cpu.supportsStepOver()) {
-					messages("Step over is not implemented for this CPU. Use Step into instead.");
+					messages("Step over is not implemented for this CPU. Use Step instead.");
 					return;
 				}
 				thread = new Thread(() -> {
@@ -1951,7 +2005,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 
 
 		};
-		addIcon(actionDebugStep, "step.gif");
+		addIcon(actionDebugStep, "stepinto.gif");
 
 		JMenu menu = new JMenu("Debug");
 		addIcon(menu, "debug.gif");

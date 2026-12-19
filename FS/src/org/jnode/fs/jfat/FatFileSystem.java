@@ -174,7 +174,7 @@ public class FatFileSystem implements jx.fs.FileSystem {
 	    return;
 	
 	inited = true;
-	Debug.out.println("INIT JavaFS");
+	; // Debug.out.println("INIT JavaFS");
     }
 
     @Override

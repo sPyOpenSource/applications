@@ -64,7 +64,7 @@ public class AbstractDHCPClient extends BOOTP {
     public IPAddress processResponse(int transactionID, Memory packet, DatagramSocket socket) throws IOException {
         DHCPMessage msg = new DHCPMessage(packet);
         BOOTPFormat hdr = msg.getHeader();
-        Debug.out.println("DHCP: reply op=" + hdr.getOpcode() + " xid=" + hdr.getTransactionID() + " (expected xid=" + transactionID + ") msgType=" + msg.getMessageType());
+        //Debug.out.println("DHCP: reply op=" + hdr.getOpcode() + " xid=" + hdr.getTransactionID() + " (expected xid=" + transactionID + ") msgType=" + msg.getMessageType());
         if (hdr.getOpcode() != BOOTPFormat.REPLY) {
             Debug.out.println("DHCP: not a reply, dropping");
             return null;//false;
@@ -102,7 +102,7 @@ public class AbstractDHCPClient extends BOOTP {
             }
         }*/
 
-        Debug.out.println("DHCP: message type=" + msg.getMessageType() + " (OFFER=" + DHCPMessage.DHCPOFFER + ", ACK=" + DHCPMessage.DHCPACK + ")");
+        //Debug.out.println("DHCP: message type=" + msg.getMessageType() + " (OFFER=" + DHCPMessage.DHCPOFFER + ", ACK=" + DHCPMessage.DHCPACK + ")");
         switch (msg.getMessageType()) {
             case DHCPMessage.DHCPOFFER:
                 byte[] serverID = msg.getOption(DHCPMessage.SERVER_IDENTIFIER_OPTION);

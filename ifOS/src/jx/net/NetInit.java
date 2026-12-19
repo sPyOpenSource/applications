@@ -26,4 +26,11 @@ public interface NetInit extends jx.zero.Portal {
      * @return the address, or null if the name has none or no server answers
      */
     IPAddress resolve(String name);
+
+    /**
+     * The time of day, from a time server on the internet (NTP).
+     * The system compiler has no long arithmetic (no -x:long), so this is an int: until 2038.
+     * @return seconds since 1970-01-01 00:00 UTC, or 0 while no server has answered
+     */
+    int currentTimeSeconds();
 }

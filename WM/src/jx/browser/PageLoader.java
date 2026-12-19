@@ -5,6 +5,8 @@ import java.io.OutputStream;
 import java.net.Socket;
 
 import jx.fs.FS;
+import jx.tls.Bytes;
+import jx.tls.TlsClient;
 import jx.net.IPAddress;
 import jx.net.IPv4Address;
 import jx.net.NetInit;
@@ -23,7 +25,8 @@ import jx.zero.Naming;
  *
  * file: reads the USB stick through the USBFS portal, the file system the web
  * server uses as well; before the stick is mounted it waits for it.
- * http:// talks HTTP/1.0 to a server given by its IP address.
+ * http:// talks HTTP/1.0 to a web server, https:// the same over TLS 1.3
+ * (jx.tls.TlsClient): encrypted, but the certificate is not checked yet.
  */
 final class PageLoader implements Runnable {
 
@@ -41,6 +44,8 @@ final class PageLoader implements Runnable {
     static final class Page {
         String url;
         HtmlDocument document;
+        /** For the status line: how safe the connection was, or null */
+        String security;
     }
 
     private final BrowserWindow window;
@@ -69,7 +74,7 @@ final class PageLoader implements Runnable {
                 loadHttp(page);
             } else {
                 page.document = HtmlDocument.message("Not supported",
-                    "This browser opens file: (the USB stick) and http:// addresses, not " + url);
+                    "This browser opens file: (the USB stick), http:// and https:// addresses, not " + url);
             }
         } catch (Throwable t) {
             page.document = HtmlDocument.message("Cannot open the page", url + ": " + describe(t));
@@ -150,9 +155,10 @@ final class PageLoader implements Runnable {
         String current = url;
         for (int redirects = 0; ; redirects++) {
             final String root = Url.root(current);
-            String hostPort = root.substring(Url.HTTP.length());
+            final boolean secure = Url.isHttps(current);
+            String hostPort = root.substring(Url.schemeLength(current));
             String host = hostPort;
-            int port = 80;
+            int port = secure ? 443 : 80;
             final int colon = hostPort.indexOf(':');
             if (colon >= 0) {
                 host = hostPort.substring(0, colon);
@@ -180,7 +186,14 @@ final class PageLoader implements Runnable {
                 }
             }
             window.status(generation, "Connecting to " + host + " (" + address + "):" + port + " ...");
-            final byte[] answer = request(address, host, port, Url.path(current));
+            final Receiver receiver = request(address, host, port, Url.path(current), secure);
+            final byte[] answer = receiver.answer();
+            if (receiver.error != null && answer.length == 0) {
+                page.document = HtmlDocument.message("Secure connection failed",
+                    "The TLS connection to " + host + ":" + port + " failed: " + receiver.error);
+                return;
+            }
+            page.security = secure ? "encrypted (TLS 1.3), certificate not verified" : null;
             final int headerEnd = headerEnd(answer, answer.length);
             if (headerEnd < 0) {
                 page.document = HtmlDocument.message("No answer",
@@ -216,26 +229,37 @@ final class PageLoader implements Runnable {
         }
     }
 
-    /** Sends the request and returns the whole answer, header and body */
-    private byte[] request(IPAddress address, String host, int port, String path) throws Exception {
+    /** Sends the request and receives the whole answer, header and body */
+    private Receiver request(IPAddress address, String host, int port, String path, boolean secure)
+            throws Exception {
         // The dotted address: the system's Socket(IPAddress, int) is not in the JDK
         final Socket socket = new Socket(address.toString(), port);
         final String request = "GET " + path + " HTTP/1.0\r\n"
-            + "Host: " + host + (port != 80 ? ":" + port : "") + "\r\n"
+            + "Host: " + host + (port != (secure ? 443 : 80) ? ":" + port : "") + "\r\n"
             + "User-Agent: JavaOS-Browser\r\n"
             + "Accept: text/html, text/plain\r\n"
             + "Connection: close\r\n\r\n";
-        final OutputStream out = socket.getOutputStream();
-        out.write(toBytes(request));
-        out.flush();
-        window.status(generation, "Waiting for " + host + ":" + port + " ...");
+        final Clock clock = (Clock) naming.lookup("Clock");
+        final CPUManager cpu0 = (CPUManager) naming.lookup("CPUManager");
 
         // TCPInputStream.read() does not return -1 at the end: read in another thread,
-        // and stop at Content-Length or when nothing more comes
-        final Receiver receiver = new Receiver(socket.getInputStream());
+        // and stop at Content-Length or when nothing more comes. Over TLS that thread also
+        // does the handshake and sends the request, as both wait for the server.
+        final Receiver receiver;
+        if (secure) {
+            window.status(generation, "Secure connection to " + host + " (TLS 1.3) ...");
+            final TlsClient tls = new TlsClient(socket.getInputStream(), socket.getOutputStream(), host,
+                seed(clock, cpu0));
+            receiver = new Receiver(tls, toBytes(request));
+        } else {
+            final OutputStream out = socket.getOutputStream();
+            out.write(toBytes(request));
+            out.flush();
+            window.status(generation, "Waiting for " + host + ":" + port + " ...");
+            receiver = new Receiver(socket.getInputStream());
+        }
         new Thread(receiver, "Browser-Receiver").start();
-        final Clock clock = (Clock) naming.lookup("Clock");
-        final CPUManager cpu = (CPUManager) naming.lookup("CPUManager");
+        final CPUManager cpu = cpu0;
         int lastCount = 0;
         int lastChange = clock.getTimeInMillis();
         while (!receiver.done) {
@@ -257,10 +281,30 @@ final class PageLoader implements Runnable {
         }
         // The system's TCP close can wait for a long time: close in another thread
         new Thread(new Closer(socket), "Browser-Close").start();
-        final int count = receiver.count;
-        final byte[] answer = new byte[count];
-        System.arraycopy(receiver.data, 0, answer, 0, count);
-        return answer;
+        return receiver;
+    }
+
+    /**
+     * Bytes for the keys of a TLS connection. There is no hardware random source: the cycle
+     * counter read between thread switches (when exactly they happen depends on interrupts and
+     * the network), the time of day and a counter, hashed by the TLS client.
+     */
+    private static int connections;
+
+    private static byte[] seed(Clock clock, CPUManager cpu) {
+        final byte[] seed = new byte[4 * 40];
+        connections++;
+        int at = 0;
+        Bytes.put32(seed, at, connections);
+        at += 4;
+        Bytes.put32(seed, at, clock.getTimeInMillis());
+        at += 4;
+        while (at < seed.length) {
+            cpu.yield();
+            Bytes.put32(seed, at, clock.getTicks_low() ^ (clock.getTicks_high() << 13));
+            at += 4;
+        }
+        return seed;
     }
 
     /** Has the whole answer arrived, as its Content-Length says? */
@@ -294,19 +338,44 @@ final class PageLoader implements Runnable {
     /** Reads the answer into data */
     private static final class Receiver implements Runnable {
         private final InputStream in;
+        private final TlsClient tls;
+        private final byte[] tlsRequest;
         volatile byte[] data = new byte[8192];
         volatile int count;
         volatile boolean done;
+        /** What went wrong in the TLS handshake, or null */
+        volatile String error;
 
         Receiver(InputStream in) {
             this.in = in;
+            this.tls = null;
+            this.tlsRequest = null;
+        }
+
+        /** Does the handshake, sends the request, receives the decrypted answer */
+        Receiver(TlsClient tls, byte[] request) {
+            this.in = null;
+            this.tls = tls;
+            this.tlsRequest = request;
+        }
+
+        /** What has arrived */
+        byte[] answer() {
+            final int n = count;
+            final byte[] answer = new byte[n];
+            System.arraycopy(data, 0, answer, 0, n);
+            return answer;
         }
 
         @Override
         public void run() {
             try {
+                if (tls != null) {
+                    tls.handshake();
+                    tls.write(tlsRequest);
+                }
                 while (count < MAX_SIZE) {
-                    final int b = in.read();
+                    final int b = tls != null ? tls.read() : in.read();
                     if (b < 0) {
                         break;
                     }
@@ -319,7 +388,10 @@ final class PageLoader implements Runnable {
                     count++;
                 }
             } catch (Throwable t) {
-                // the connection is closed
+                // the connection is closed; over TLS, say why
+                if (tls != null && count == 0) {
+                    error = t.getMessage() != null ? t.getMessage() : t.getClass().getName();
+                }
             }
             done = true;
         }

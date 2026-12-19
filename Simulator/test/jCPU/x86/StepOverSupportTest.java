@@ -7,11 +7,11 @@ import static org.junit.Assert.*;
 public class StepOverSupportTest
 {
     @Test
-    public void testX86ReportsNoStepOverSupport() throws Exception
+    public void testX86SupportsStepOver() throws Exception
     {
         CPU cpu = new CPU();
         try {
-            assertFalse(cpu.supportsStepOver());
+            assertTrue(cpu.supportsStepOver());
         } finally {
             cpu.stopSimulation();
         }

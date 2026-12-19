@@ -15,7 +15,7 @@ public class KeyboardListener extends EventListener implements Runnable
     {
         super(wm);
         this.m_cKeyboard = m_cKeyboard;
-        Debug.out.println ("KeyboardListener::KeyboardListener() for native pc keyboard");
+        ; // Debug.out.println ("KeyboardListener::KeyboardListener() for native pc keyboard");
         m_cThread = new Thread (this, "KeyboardListener (PC Keyboard)");
         m_cThread.start();
     }
@@ -29,7 +29,7 @@ public class KeyboardListener extends EventListener implements Runnable
     @Override
     public void run()
     {
-        Debug.out.println ("Starting to listen to keyboard");
+        ; // Debug.out.println ("Starting to listen to keyboard");
         Keycode eRawCode = new Keycode ();
         Keycode eKeyCode = new Keycode ();
         while (true)

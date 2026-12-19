@@ -61,7 +61,7 @@ public abstract class Fat {
         api.readSectors(0, 1, buffer, true);
         //for(int i = 0; i < 512; i++) System.out.print(buffer.get8(i) + " ");
         BootSector bs = new BootSector(buffer);
-bs.toString();
+; // bs.toString();
         if (bs.isFat32()) {
             return new Fat32(bs, api);
         } else if (bs.isFat16()) {

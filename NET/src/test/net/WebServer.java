@@ -9,7 +9,7 @@ import jx.fs.*;
 
 public class WebServer {
 
-    private static final boolean debug = true;
+    private static final boolean debug = false;
 
     static NetInit net;
     static Memory fileBuf;
@@ -68,7 +68,7 @@ public class WebServer {
 	}
 
 	if (opt_use_fs)	{
-	    Debug.out.println("Webserver: use filesystem with name " + fsname);
+	    ; // Debug.out.println("Webserver: use filesystem with name " + fsname);
 	    fs = (FS)LookupHelper.waitUntilPortalAvailable(naming, fsname);
 
 	    // create buffer
@@ -101,8 +101,7 @@ public class WebServer {
 	    throw new Error("WebServer: could not create ServerSocket on port " + port, t);
 	}
 
-	if (opt_threads) Debug.out.println("Webserver: use one thread per connection");
-	else Debug.out.println("Webserver: use one domain per connection");
+	if (!opt_threads) Debug.out.println("Webserver: use one domain per connection");
 
 	// accept conections
 	while (true) {

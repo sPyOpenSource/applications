@@ -19,6 +19,11 @@ import java.util.ArrayDeque;
  * acknowledged with {@code 0xFA}, a reset answers {@code 0xAA} (and the mouse
  * its ID {@code 0x00}), and so on, since drivers wait for these answers
  * before they use a device.</p>
+ *
+ * <p>Connected to a {@link X86PicPeripheral}, the controller raises IRQ 1
+ * while a keyboard byte waits and IRQ 12 while a mouse byte waits, if the
+ * command byte enables that interrupt.  Each byte read lowers the line, so
+ * the next waiting byte is a new request.</p>
  */
 public class X86KeyboardController implements Peripheral {
     /* ---------------- I/O ports ---------------- */
@@ -68,6 +73,9 @@ public class X86KeyboardController implements Peripheral {
 
     private final X86BiosFirmware bios;
     private final X86MouseController mouse;
+    private X86PicPeripheral pic;
+    private static final int IRQ_KEYBOARD = 1;
+    private static final int IRQ_MOUSE = 12;
 
     /* Bytes waiting to be read from port 0x60; AUX marks those from the mouse. */
     private static final int AUX = 0x100;
@@ -101,6 +109,23 @@ public class X86KeyboardController implements Peripheral {
         this.mouse = mouse;
     }
 
+    /** Raise IRQ 1 and IRQ 12 on {@code pic}. */
+    public synchronized void connectIrq(X86PicPeripheral pic) {
+        this.pic = pic;
+        updateIrq();
+    }
+
+    /* The IRQ lines follow the byte at the head of the output queue. */
+    private void updateIrq() {
+        if (pic == null) {
+            return;
+        }
+        Integer head = output.peek();
+        boolean aux = head != null && (head & AUX) != 0;
+        pic.setIrq(IRQ_KEYBOARD, head != null && !aux && (commandByte & CCB_KBD_INT) != 0);
+        pic.setIrq(IRQ_MOUSE, aux && (commandByte & CCB_AUX_INT) != 0);
+    }
+
     /* ---------------- Input injection (called by the host input source) ---------------- */
 
     /**
@@ -114,6 +139,7 @@ public class X86KeyboardController implements Peripheral {
         synchronized (this) {
             if (kbdScanning && (commandByte & CCB_KBD_DISABLE) == 0) {
                 queue(scanCode & 0xFF);
+                updateIrq();
             }
         }
         // Forward to the BIOS INT 0x16 keyboard queue as AH=scan / AL=ascii.
@@ -140,6 +166,7 @@ public class X86KeyboardController implements Peripheral {
         queue(AUX | (b0 & 0xFF));
         queue(AUX | (b1 & 0xFF));
         queue(AUX | (b2 & 0xFF));
+        updateIrq();
     }
 
     private void queue(int entry) {
@@ -162,6 +189,11 @@ public class X86KeyboardController implements Peripheral {
             Integer entry = output.poll();
             if (entry != null) {
                 lastRead = entry & 0xFF;
+                if (pic != null) {          // a falling edge, so the next byte is a new request
+                    pic.setIrq(IRQ_KEYBOARD, false);
+                    pic.setIrq(IRQ_MOUSE, false);
+                    updateIrq();
+                }
             }
             return (byte) lastRead;         // an empty buffer reads the last byte again
         }
@@ -201,11 +233,13 @@ public class X86KeyboardController implements Peripheral {
                 case NEXT_MOUSE:        mouseCommand(v); break;
                 default:                keyboardCommand(v); break;
             }
+            updateIrq();
             return;
         }
         if (port == PORT_STAT_CMD) {
             lastWriteWasCommand = true;
             controllerCommand(v);
+            updateIrq();
         }
     }
 

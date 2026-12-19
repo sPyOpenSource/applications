@@ -134,7 +134,7 @@ public class LanceCore implements LanceConstants, FirstLevelIrqHandler {
         if(IRQHandler.first(irqnum)){
             this.irq.installFirstLevelHandler(irqnum, new IRQHandler(irqnum));
             this.irq.enableIRQ(irqnum);
-            System.out.println("Using IRQ " + irqnum);
+            ; // System.out.println("Using IRQ " + irqnum);
         }
         //this.irq.installFirstLevelHandler(irqnum, this);
     	//this.irq.enableIRQ(irqnum);
@@ -329,10 +329,10 @@ public class LanceCore implements LanceConstants, FirstLevelIrqHandler {
             final int csr5 = io.getCSR(5);
             
             if((csr0 & 0x0100) == 0x0100){
-                Debug.out.println("AMD am79c973 INIT DONE");
+                //Debug.out.println("AMD am79c973 INIT DONE");
             }
             
-            if((csr0 & 0x0200) == 0x0200) Debug.out.println("SENT");
+            //if((csr0 & 0x0200) == 0x0200) Debug.out.println("SENT");
             
             io.setCSR(0, csr0);
             io.setCSR(4, csr4);
@@ -357,7 +357,7 @@ public class LanceCore implements LanceConstants, FirstLevelIrqHandler {
 
             // check if interrupt is due to Receive Interrupt
             if ((csr0 & CSR0_RINT) != 0) {
-                Debug.out.println("Receive Interrupt");
+                //Debug.out.println("Receive Interrupt");
                 rxProcess();
             }
 

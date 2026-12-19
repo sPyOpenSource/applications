@@ -8,7 +8,7 @@ public class EventListener
 
     public EventListener (WindowManager m_cWindowManager)
     {
-            Debug.out.println ("EventListener::EventListener()\n");
+            ; // Debug.out.println ("EventListener::EventListener()\n");
             this.m_cWindowManager = m_cWindowManager;
     }
     public void handleKeyUp (int nKeyCode)

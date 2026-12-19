@@ -12,8 +12,8 @@ package jCPU.x86;
  */
 public class X86MouseController {
     /* PS/2 mouse packet first-byte flags. */
-    private static final byte PKT_Y_SIGN     = 0x10;
-    private static final byte PKT_X_SIGN     = 0x20;
+    private static final byte PKT_X_SIGN     = 0x10;    // bit 4
+    private static final byte PKT_Y_SIGN     = 0x20;    // bit 5
     private static final byte PKT_ALWAYS_SET = 0x08;
 
     private int mouseX  = 0;

@@ -16,7 +16,7 @@ import jx.wm.*;
 public class WBitmapRGB16Memory extends WBitmapMemory
 {
 	void init (int nWidth, int nHeight, int nBytesPerLine) {
-		Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + nBytesPerLine + ")");
+		; // Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + nBytesPerLine + ")");
 
 		m_cDisplayDriver = null;
 
@@ -63,7 +63,7 @@ public class WBitmapRGB16Memory extends WBitmapMemory
 
 	public WBitmapRGB16Memory (FramebufferDevice cDisplayDriver, int nWidth, int nHeight, int nBytesPerLine, Memory cMemory, int nOffset)
 	{
-		Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + nBytesPerLine + ")");
+		; // Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + nBytesPerLine + ")");
 		m_cDisplayDriver = cDisplayDriver;
 		m_nWidth = nWidth;
 		m_nHeight = nHeight;

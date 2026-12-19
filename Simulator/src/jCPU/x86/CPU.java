@@ -175,6 +175,16 @@ public class CPU extends jx.disass.x86
 		core.registerPort(0x60, keyboard);
 		core.registerPort(0x64, keyboard);
 
+		// The two 8259 PICs; the CPU takes their interrupts when IF is set.
+		X86PicPeripheral pic = new X86PicPeripheral(core);
+		for (int port : new int[] { 0x20, 0x21, 0xA0, 0xA1 }) {
+			core.registerPort(port, pic);
+		}
+		core.setInterruptController(pic);
+		pit.connectIrq(pic);                    // IRQ 0
+		keyboard.connectIrq(pic);               // IRQ 1 and IRQ 12
+		uart.connectIrq(pic, 4);                // COM1
+
 		enableVga(vga);
 		setOscillator(11184000);
 	}
@@ -376,7 +386,13 @@ public class CPU extends jx.disass.x86
 	@Override
 	public boolean supportsStepOver()
 	{
-		return false;
+		return true;
+	}
+
+	@Override
+	public void pass() throws Exception
+	{
+		core.stepOver();
 	}
 
 	@Override
@@ -488,7 +504,18 @@ public class CPU extends jx.disass.x86
 
 		// Forward host keyboard input to the emulated keyboard controller so
 		// guest software can read keys via INT 0x16 or the PS/2 data port.
-		vgaFrame.addKeyListener(new KeyListener() {
+		// Keys go to the focused component, so the screen takes the focus
+		// whenever its window is active, and gets Tab too.
+		javax.swing.JComponent screen = vga.getDisplay();
+		screen.setFocusable(true);
+		screen.setFocusTraversalKeysEnabled(false);
+		vgaFrame.addWindowFocusListener(new java.awt.event.WindowAdapter() {
+			@Override
+			public void windowGainedFocus(java.awt.event.WindowEvent e) {
+				screen.requestFocusInWindow();
+			}
+		});
+		screen.addKeyListener(new KeyListener() {
 			private int scanOf(int keyCode) {
 				switch (keyCode) {
 					case KeyEvent.VK_ESCAPE: return 0x01;
@@ -565,9 +592,16 @@ public class CPU extends jx.disass.x86
 		// Forward host mouse input on the screen to the emulated PS/2 mouse.
 		// getModifiersEx gives the buttons held after the event, so a
 		// release reports the button as up.
+		// PS/2 only reports movement, so the guest's cursor follows the host
+		// pointer by remembering where the guest has it (gx, gy) and sending
+		// the difference.  A guest window manager adds the movement 1:1 and
+		// clamps it to the screen, as jxcore's does, so a large move to the
+		// top left corner first puts both at a known place ("homing").  That
+		// happens when the pointer enters the screen, and once the guest
+		// turns mouse reporting on.
 		java.awt.event.MouseAdapter mouseInput = new java.awt.event.MouseAdapter() {
-			private int lastX, lastY;
-			private boolean tracking;
+			private int gx, gy;
+			private boolean homed;
 			private int buttonsOf(MouseEvent e) {
 				int m = e.getModifiersEx();
 				int b = 0;
@@ -577,20 +611,33 @@ public class CPU extends jx.disass.x86
 				return b;
 			}
 			private void move(MouseEvent e) {
-				int dx = tracking ? e.getX() - lastX : 0;
-				int dy = tracking ? e.getY() - lastY : 0;
-				lastX = e.getX();
-				lastY = e.getY();
-				tracking = true;
-				if (dx != 0 || dy != 0 || buttonsOf(e) != mouse.getButtons()) {
-					mouse.pushMouse(dx, dy, buttonsOf(e));
+				if (!keyboard.isMouseReporting()) {
+					homed = false;              // packets would be dropped; home once they are not
+					return;
+				}
+				int w = Math.max(1, screen.getWidth());
+				int h = Math.max(1, screen.getHeight());
+				int x = Math.max(0, Math.min(w - 1, e.getX()));
+				int y = Math.max(0, Math.min(h - 1, e.getY()));
+				int b = buttonsOf(e);
+				if (!homed) {
+					int far = 2 * (w + h);
+					mouse.pushMouse(-far, -far, b);
+					gx = 0;
+					gy = 0;
+					homed = true;
+				}
+				if (x != gx || y != gy || b != mouse.getButtons()) {
+					mouse.pushMouse(x - gx, y - gy, b);
+					gx = x;
+					gy = y;
 				}
 			}
-			@Override public void mousePressed(MouseEvent e) { move(e); }
+			@Override public void mousePressed(MouseEvent e) { screen.requestFocusInWindow(); move(e); }
 			@Override public void mouseReleased(MouseEvent e) { move(e); }
 			@Override public void mouseMoved(MouseEvent e) { move(e); }
 			@Override public void mouseDragged(MouseEvent e) { move(e); }
-			@Override public void mouseEntered(MouseEvent e) { tracking = false; }
+			@Override public void mouseEntered(MouseEvent e) { homed = false; move(e); }
 		};
 		vga.getDisplay().addMouseListener(mouseInput);
 		vga.getDisplay().addMouseMotionListener(mouseInput);

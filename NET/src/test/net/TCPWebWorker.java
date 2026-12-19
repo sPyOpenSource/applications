@@ -14,7 +14,7 @@ import jx.fs.*;
 import java.util.*;
 
 public class TCPWebWorker {
-    private final static boolean debug = true;
+    private final static boolean debug = false;
     final static int METHOD_UNDEF = 0;
     final static int METHOD_GET = 1;
     final static int METHOD_POST = 2;
@@ -213,7 +213,7 @@ public class TCPWebWorker {
     }
 
     static public String constructHeader(String fileName, String fileType, int fileLength) {
-        return  "HTTP/1.0 200 OK\n"
+        return  "HTTP/1.0 200 OK\n" + dateHeader()
             + "Content-Length: " + fileLength + "\nContent-Type: " + fileType + "\n\n";
     }
     
@@ -226,10 +226,50 @@ public class TCPWebWorker {
     
     static public String constructErrorReply() {
         String body = "<H1>404 File not Found</H1>\n";
-        return "HTTP/1.0 404 Not Found\n"
+        return "HTTP/1.0 404 Not Found\n" + dateHeader()
             + "Server: JX HTTP Server\n"
             + "Content-Length: " + body.length() + "\nContent-Type: text/html\n\n"
             + body;
+    }
+
+    private static final String[] DAYS = {"Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"};
+    private static final String[] MONTHS =
+        {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+    /** "Date: Sat, 19 Dec 2026 06:38:20 GMT", once the network knows the time of day (NTP) */
+    static String dateHeader() {
+        int now = 0;
+        try {
+            final jx.net.NetInit net = (jx.net.NetInit) jx.zero.InitialNaming.getInitialNaming().lookup("NET");
+            if (net != null) {
+                now = net.currentTimeSeconds();
+            }
+        } catch (Throwable t) {
+            // a network without the time
+        }
+        if (now <= 0) {
+            return "";
+        }
+        // int arithmetic only: the system compiler has no long operations
+        int days = now / 86400;
+        final int inDay = now % 86400;
+        final String weekday = DAYS[days % 7]; // 1970-01-01 was a Thursday
+        // Days to the civil date (H. Hinnant), with the year starting on March 1
+        days += 719468;
+        final int era = days / 146097;
+        final int doe = days - era * 146097;
+        final int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        final int doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        final int mp = (5 * doy + 2) / 153;
+        final int day = doy - (153 * mp + 2) / 5 + 1;
+        final int month = mp < 10 ? mp + 3 : mp - 9;
+        final int year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+        return "Date: " + weekday + ", " + two(day) + " " + MONTHS[month - 1] + " " + year + " "
+            + two(inDay / 3600) + ":" + two(inDay / 60 % 60) + ":" + two(inDay % 60) + " GMT\n";
+    }
+
+    private static String two(int n) {
+        return n < 10 ? "0" + n : String.valueOf(n);
     }
 
     static String getProperty_DefaultFile() {

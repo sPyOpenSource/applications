@@ -14,9 +14,9 @@ public class Main
 	InputEventSource usb = (InputEventSource)naming.lookup("USBInput");
 
 	if (ps2) {
-	    Debug.out.println ("    init keyboard");
+	    ; // Debug.out.println ("    init keyboard");
 	    keyboard.init();
-	    Debug.out.println ("    keyboard initialized");
+	    ; // Debug.out.println ("    keyboard initialized");
 	} else {
 	    Debug.out.println ("************ NO PS/2 KEYBOARD FOUND!! **************");
 	    if (usb == null)

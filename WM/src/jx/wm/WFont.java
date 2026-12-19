@@ -67,7 +67,7 @@ public class WFont
 	static public void scanFonts ()
 	{	
 		Naming naming = InitialNaming.getInitialNaming();
-		Debug.out.println ("WFont::scanFonts()");
+		; // Debug.out.println ("WFont::scanFonts()");
 		BootFS cBootFS = (BootFS)naming.lookup ("BootFS");
 		if (cBootFS == null)
 		{

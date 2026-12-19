@@ -48,6 +48,9 @@ final class DNSResolver {
     }
 
     /** @return the address of the name, or null if there is none or no server answers */
+    /** The name server that gave the last answer. */
+    private byte[] lastGood;
+
     IPAddress resolve(String host, byte[][] servers) {
         if (host == null) {
             return null;
@@ -72,11 +75,31 @@ final class DNSResolver {
             Debug.out.println("DNS: no name server");
             return null;
         }
+        // The server that answered last time first: the others may not answer at all
+        final byte[][] order = new byte[servers.length][];
+        final byte[] good = lastGood;
+        int first = -1;
+        for (int i = 0; i < servers.length && good != null; i++) {
+            if (servers[i][0] == good[0] && servers[i][1] == good[1]
+                    && servers[i][2] == good[2] && servers[i][3] == good[3]) {
+                first = i;
+            }
+        }
+        int k = 0;
+        if (first >= 0) {
+            order[k++] = servers[first];
+        }
+        for (int i = 0; i < servers.length; i++) {
+            if (i != first) {
+                order[k++] = servers[i];
+            }
+        }
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-            for (byte[] server : servers) {
+            for (byte[] server : order) {
                 final int[] ttl = new int[1];
                 final byte[] address = ask(server, name, ttl);
                 if (address != null) {
+                    lastGood = server;
                     toCache(name, address, ttl[0]);
                     Debug.out.println("DNS: " + name + " is " + new IPv4Address(address));
                     return new IPv4Address(address);
@@ -318,5 +341,6 @@ final class DNSResolver {
         for (int i = 0; i < CACHE_SIZE; i++) {
             cacheNames[i] = null;
         }
+        lastGood = null;
     }
 }

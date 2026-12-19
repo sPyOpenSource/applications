@@ -10,7 +10,7 @@ public class WBitmapOrg extends WBitmapMemory
   		int nCpp = 0;  
 		Naming cNaming;
 		
-		Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + eColorSpace + ", " + nBytesPerLine + ")");
+		; // Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + eColorSpace + ", " + nBytesPerLine + ")");
 
 		if ((cNaming = InitialNaming.getInitialNaming()) == null)
 			throw new Error ("WBitmap::WBitmap() unable to obtain Naming!");
@@ -90,7 +90,7 @@ public class WBitmapOrg extends WBitmapMemory
 
 	public WBitmapOrg (FramebufferDevice cDisplayDriver, int nWidth, int nHeight, ColorSpace eColorSpace, int nBytesPerLine, Memory cMemory, int nOffset)
 	{
-		Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + eColorSpace + ", " + nBytesPerLine + ")");
+		; // Debug.out.println ("WBitmap::init(" + nWidth + ", " + nHeight + ", " + eColorSpace + ", " + nBytesPerLine + ")");
 		m_cDisplayDriver = cDisplayDriver;
 		m_nWidth = nWidth;
 		m_nHeight = nHeight;
@@ -798,8 +798,8 @@ public class WBitmapOrg extends WBitmapMemory
 		PixelRect cDraw;
 		PixelRect cTmpSrc;
 
-		Debug.out.println ("WBitmap::drawBitmap(" + cBitmap + "," + cDst + "," + cSrc + "," + cClp + "," + nMode + ")");
-		Debug.out.println ("this: (" + m_nWidth + ", " + m_nHeight + ", " + m_nBytesPerLine + ", " + m_eColorSpace + ")");
+		; // Debug.out.println ("WBitmap::drawBitmap(" + cBitmap + "," + cDst + "," + cSrc + "," + cClp + "," + nMode + ")");
+		; // Debug.out.println ("this: (" + m_nWidth + ", " + m_nHeight + ", " + m_nBytesPerLine + ", " + m_eColorSpace + ")");
 
 		if (!cSrc.isValid())
 			return;		

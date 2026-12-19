@@ -51,7 +51,7 @@ class WDisplay
 	{
 		int nError;	
 		
-		Debug.out.println ("WDisplay::SetMode() " + nWidth + "/" + nHeight + "/" + eColorSpace);
+		; // Debug.out.println ("WDisplay::SetMode() " + nWidth + "/" + nHeight + "/" + eColorSpace);
 		/*
 		FramebufferConfigurationTemplate cConf[] = (FramebufferConfigurationTemplate[])m_cDisplayDriver.getSupportedConfigurations();
 		if (cConf == null)

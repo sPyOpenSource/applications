@@ -33,6 +33,8 @@ public class X86Amd64 implements X86Core.iExecutor
     private static final long DF = 1L << FLAG_DF;
     private static final long OF = 1L << FLAG_OF;
     private static final long RF = 1L << FLAG_RF;
+    private static final long TF = 1L << 8;
+    private static final long NT = 1L << 14;
     private static final long STATUS = CF | PF | AF | ZF | SF | OF;
 
     private static final int RAX = 0, RCX = 1, RDX = 2, RBX = 3, RSP = 4, RBP = 5, RSI = 6, RDI = 7;
@@ -64,6 +66,9 @@ public class X86Amd64 implements X86Core.iExecutor
     private long codeBase;
     /* Segment override prefix (SEG_ES..SEG_GS), or -1. */
     private int segOverride;
+
+    /* After STI (with IF clear) and loads of SS: no interrupt before the next instruction. */
+    private boolean irqShadow;
 
     /* Address of the instruction, including any prefix. */
     private long insnStart = 0;
@@ -111,6 +116,29 @@ public class X86Amd64 implements X86Core.iExecutor
         codeBase = code64 ? 0 : core.getSegBase(SEG_CS);
         long rip = core.getPC64();
         core.addTimestampCounter(1);
+        if (irqShadow) {
+            irqShadow = false;
+        } else if (core.isInterruptPending() && (flags() & IF) != 0) {
+            int vector = core.acknowledgeInterrupt();
+            if (vector >= 0) {
+                core.setHalted(false);
+                ip = rip - codeBase;
+                deliverInterrupt(vector);
+                core.setPC64(currentPc());
+                core.recordInterrupt(vector);
+                history[(int) (historyCount++ & (HISTORY_SIZE - 1))] = rip;
+                return 1;
+            }
+        }
+        if (core.isHalted()) {
+            // Nothing runs until an interrupt: skip ahead to the next timer event.
+            long due = core.getTimerDue();
+            long now = core.getTimestampCounter();
+            if (due != Long.MAX_VALUE && due > now) {
+                core.addTimestampCounter(due - now);
+            }
+            return 1;
+        }
         if (core.firmwareTrap(rip)) {
             history[(int) (historyCount++ & (HISTORY_SIZE - 1))] = rip;
             return 1;
@@ -126,11 +154,12 @@ public class X86Amd64 implements X86Core.iExecutor
         dataBreakpoint = -1;
         // A breakpoint that cannot be delivered (for example before the guest
         // has loaded an IDT) is ignored rather than stopping the simulation.
-        boolean deliverDebug = core.hasBreakpoints() && canDeliverDebugException();
-        if (deliverDebug && (flags() & RF) == 0) {
+        // The IDT is only looked at once a breakpoint hits: the guest may keep
+        // breakpoints set all the time (jxcore guards its stacks with them).
+        if (core.hasExecBreakpoints() && (flags() & RF) == 0) {
             // An instruction breakpoint is a fault: deliver #DB before the instruction.
             int bp = core.breakpointHit(rip, 1, ACCESS_EXECUTE);
-            if (bp >= 0) {
+            if (bp >= 0 && canDeliverDebugException()) {
                 deliverDebugException(bp, rip);
                 core.setPC64(currentPc());
                 return 1;
@@ -193,7 +222,7 @@ public class X86Amd64 implements X86Core.iExecutor
         }
         core.setPC64(currentPc());
         history[(int) (historyCount++ & (HISTORY_SIZE - 1))] = insnStart;
-        if (deliverDebug && dataBreakpoint >= 0) {
+        if (dataBreakpoint >= 0 && canDeliverDebugException()) {
             // A data breakpoint is a trap: the instruction has run.
             deliverDebugException(dataBreakpoint, ip);
             core.setPC64(currentPc());
@@ -390,7 +419,7 @@ public class X86Amd64 implements X86Core.iExecutor
 
     /* Remember the first data breakpoint an access hits. */
     private void watch(long addr, int size, int access) {
-        if (dataBreakpoint < 0) {
+        if (dataBreakpoint < 0 && core.mayHitDataBreakpoint(addr, size)) {
             int bp = core.breakpointHit(addr, size, access);
             if (bp >= 0) {
                 dataBreakpoint = bp;
@@ -401,7 +430,7 @@ public class X86Amd64 implements X86Core.iExecutor
     }
 
     private long readMem(long addr, int size) {
-        if (core.hasBreakpoints()) watch(addr, size, ACCESS_READ);
+        if (core.hasDataBreakpoints()) watch(addr, size, ACCESS_READ);
         switch (size) {
             case 1: return core.readMem8(addr);
             case 2: return core.readMem16(addr);
@@ -411,7 +440,7 @@ public class X86Amd64 implements X86Core.iExecutor
     }
 
     private void writeMem(long addr, int size, long v) {
-        if (core.hasBreakpoints()) watch(addr, size, ACCESS_WRITE);
+        if (core.hasDataBreakpoints()) watch(addr, size, ACCESS_WRITE);
         switch (size) {
             case 1: core.writeMem8(addr, (int) (v & 0xFF)); break;
             case 2: core.writeMem16(addr, (int) (v & 0xFFFF)); break;
@@ -981,15 +1010,21 @@ public class X86Amd64 implements X86Core.iExecutor
             case 0xCD:                              // INT imm8
                 core.handleInt(fetch8());
                 return;
-            case 0xCF: {                            // IRETD
-                if (code64) break;
-                farSize();
-                long sp = reg64(RSP) & 0xFFFFFFFFL;
-                long target = core.readMem32(linear(SEG_SS, sp)) & 0xFFFFFFFFL;
-                int selector = core.readMem32(linear(SEG_SS, sp + 4)) & 0xFFFF;
-                long savedFlags = core.readMem32(linear(SEG_SS, sp + 8)) & 0xFFFFFFFFL;
+            case 0xCF: {                            // IRETD, IRETQ
+                if (code64) {
+                    iret64();
+                    return;
+                }
+                int size = farSize();               // IRET (16-bit) or IRETD
+                long sp = reg64(RSP) & (code16 ? 0xFFFFL : 0xFFFFFFFFL);
+                long target = readMem(linear(SEG_SS, sp), size);
+                int selector = (int) readMem(linear(SEG_SS, sp + size), size) & 0xFFFF;
+                long savedFlags = readMem(linear(SEG_SS, sp + 2L * size), size);
+                if (size == 2) {
+                    savedFlags |= flags() & ~0xFFFFL;   // the upper half of EFLAGS stays
+                }
                 long d = codeDescriptor(selector);
-                addStack(12);
+                addStack(3L * size);
                 core.setRflags64(savedFlags | 2);   // bit 1 is always set
                 enterCode(selector, d, target);
                 return;
@@ -1052,7 +1087,11 @@ public class X86Amd64 implements X86Core.iExecutor
                 return;
             }
 
-            case 0xF4:                              // HLT: there are no interrupts to wait for
+            case 0xF4:                              // HLT: wait for an interrupt
+                // Without an interrupt controller nothing could ever wake it up.
+                if (core.getInterruptController() != null) {
+                    core.setHalted(true);
+                }
                 return;
             case 0xF5:                              // CMC
                 setFlags(CF, ~flags());
@@ -1067,6 +1106,9 @@ public class X86Amd64 implements X86Core.iExecutor
                 setFlags(IF, 0);
                 return;
             case 0xFB:                              // STI
+                if ((flags() & IF) == 0) {
+                    irqShadow = true;               // interrupts start after the next instruction
+                }
                 setFlags(IF, IF);
                 return;
             case 0xFC:                              // CLD
@@ -1723,6 +1765,9 @@ public class X86Amd64 implements X86Core.iExecutor
             // Real mode has no descriptors: the selector is the paragraph base.
             core.setSegSelector(seg, selector);
             core.setSegBase(seg, selector << 4);
+            if (seg == SEG_SS) {
+                irqShadow = true;
+            }
             return;
         }
         String what = "load " + "ECSDFG".charAt(seg) + "S";
@@ -1751,6 +1796,9 @@ public class X86Amd64 implements X86Core.iExecutor
         }
         core.setSegSelector(seg, selector);
         core.setSegBase(seg, base);
+        if (seg == SEG_SS) {
+            irqShadow = true;                       // so SS and SP can be changed together
+        }
     }
 
     /* Size of a far pointer's offset: 2 in 16-bit code, 4 in 32-bit code,
@@ -1823,6 +1871,108 @@ public class X86Amd64 implements X86Core.iExecutor
         code64 = longSegment;
         code16 = !longSegment && !code32Segment;
         codeBase = base;
+    }
+
+    /**
+     * Deliver an external interrupt (from the PIC) before the instruction at
+     * ip, which has not run: through the IVT in real mode, a 32-bit gate in
+     * protected mode and a 64-bit gate in long mode.  Only ring 0 is
+     * emulated, so the handler runs on the current stack.
+     */
+    private void deliverInterrupt(int vector) throws Exception {
+        long returnIp = currentIp();
+        int cs = core.getSegSelector(SEG_CS);
+        long savedFlags = flags();
+        long handlerFlags = savedFlags & ~(TF | RF | NT);
+        if (!core.isProtectedMode()) {
+            long entry = core.getIdtBase() + vector * 4L;
+            int offset = core.readMem16(entry);
+            int segment = core.readMem16(entry + 2);
+            push(savedFlags & 0xFFFF, 2);
+            push(cs, 2);
+            push(returnIp, 2);
+            core.setRflags64(handlerFlags & ~IF);
+            enterCode(segment, 0, offset);
+            return;
+        }
+        if (core.isLongMode()) {
+            if (vector * 16L + 15 > core.getIdtLimit()) {
+                throw unknownOpcode(String.format("interrupt 0x%X: outside the IDT", vector));
+            }
+            long entry = core.getIdtBase() + vector * 16L;
+            long lo = core.readMem64(entry);
+            long hi = core.readMem64(entry + 8);
+            int type = gateType(vector, lo);
+            if (((lo >>> 32) & 7) != 0) {
+                throw unknownOpcode(String.format("interrupt 0x%X: interrupt stack table not emulated", vector));
+            }
+            int selector = (int) ((lo >>> 16) & 0xFFFF);
+            long target = (lo & 0xFFFFL) | ((lo >>> 48) & 0xFFFFL) << 16 | (hi & 0xFFFFFFFFL) << 32;
+            long d = codeDescriptor(selector);
+            if ((d & (1L << 53)) == 0) {
+                throw unknownOpcode(String.format("interrupt 0x%X: the gate does not lead to 64-bit code", vector));
+            }
+            long oldRsp = reg64(RSP);
+            long sp = (oldRsp & ~0xFL) - 40;          // aligned, then SS, RSP, RFLAGS, CS, RIP
+            core.writeMem64(sp, returnIp);
+            core.writeMem64(sp + 8, cs);
+            core.writeMem64(sp + 16, savedFlags);
+            core.writeMem64(sp + 24, oldRsp);
+            core.writeMem64(sp + 32, core.getSegSelector(SEG_SS));
+            setReg64(RSP, sp);
+            core.setRflags64(type == 0x0E ? handlerFlags & ~IF : handlerFlags);
+            enterCode(selector, d, target);
+            ip = target;                            // enterCode keeps 32 bits
+            return;
+        }
+        if (vector * 8L + 7 > core.getIdtLimit()) {
+            throw unknownOpcode(String.format("interrupt 0x%X: outside the IDT", vector));
+        }
+        long gate = core.readMem64(core.getIdtBase() + vector * 8L);
+        int type = gateType(vector, gate);
+        int selector = (int) ((gate >>> 16) & 0xFFFF);
+        long target = (gate & 0xFFFFL) | (((gate >>> 48) & 0xFFFFL) << 16);
+        long d = codeDescriptor(selector);
+        push(savedFlags & 0xFFFFFFFFL, 4);
+        push(cs, 4);
+        push(returnIp, 4);
+        core.setRflags64(type == 0x0E ? handlerFlags & ~IF : handlerFlags);
+        enterCode(selector, d, target);
+    }
+
+    /* 0x0E (interrupt gate, clears IF) or 0x0F (trap gate) of a present gate. */
+    private int gateType(int vector, long gate) throws X86UnknownOpcodeException {
+        if ((gate & (1L << 47)) == 0) {
+            throw unknownOpcode(String.format("interrupt 0x%X: the gate is not present", vector));
+        }
+        int type = (int) ((gate >>> 40) & 0x1F);
+        if (type != 0x0E && type != 0x0F) {
+            throw unknownOpcode(String.format("interrupt 0x%X: gate type 0x%X is not emulated", vector, type));
+        }
+        return type;
+    }
+
+    /* IRETQ (and IRETD) in 64-bit code: RIP, CS, RFLAGS, RSP and SS from the stack. */
+    private void iret64() throws X86UnknownOpcodeException {
+        int size = opSize;
+        if (size == 2) {
+            throw unknownOpcode("IRET with 16-bit operands in 64-bit code");
+        }
+        long sp = reg64(RSP);
+        long target = readMem(sp, size);
+        int selector = (int) readMem(sp + size, size) & 0xFFFF;
+        long savedFlags = readMem(sp + 2L * size, size);
+        long newRsp = readMem(sp + 3L * size, size);
+        int ss = (int) readMem(sp + 4L * size, size) & 0xFFFF;
+        long d = codeDescriptor(selector);
+        core.setRflags64(savedFlags | 2);           // bit 1 is always set
+        enterCode(selector, d, target);
+        if (code64) {
+            ip = target;
+        }
+        setReg64(RSP, newRsp);
+        loadSegment(SEG_SS, ss);
+        irqShadow = false;
     }
 
     /**

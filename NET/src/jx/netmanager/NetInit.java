@@ -55,6 +55,8 @@ public class NetInit implements jx.net.NetInit, Service {
     /** The name servers of the network, from DHCP; the gateway if there are none */
     private volatile byte[][] nameServers;
     private final DNSResolver resolver = new DNSResolver(this);
+    /** The time of day, from a time server */
+    private NTPClient ntp;
     private static final IPAddress FALLBACK_ADDRESS =
         new IPv4Address(new byte[]{(byte)192,(byte)168,(byte)1,(byte)90});
     private static final int FIRST_ATTEMPTS = 5;
@@ -76,7 +78,7 @@ public class NetInit implements jx.net.NetInit, Service {
 	nic.registerNonBlockingConsumer(ether.getNonBlockingReceiver(bufs)); // buffered
 
 	arp = new ARP(ether, null, timerManager, false);
-	Debug.out.println("NetInit: init IP");
+	; // Debug.out.println("NetInit: init IP");
 	ip = new IP((EtherProducer)ether); // avoid splitting
         icmp = new ICMP(null, ether, this);
         icmp.register(ip);
@@ -109,6 +111,9 @@ public class NetInit implements jx.net.NetInit, Service {
         ether.registerConsumer(ip, "IP");
         ip.registerConsumer(icmp, "ICMP");
         ether.registerConsumer(arp, "ARP");
+
+        ntp = new NTPClient(this, timerManager);
+        ntp.start();
     }
 
     /**
@@ -120,6 +125,19 @@ public class NetInit implements jx.net.NetInit, Service {
         ip.changeSourceAddress(null);
         arp.clearCache();
         configure(MORE_ATTEMPTS);
+        if (ntp != null) {
+            ntp.networkChanged();
+        }
+    }
+
+    /**
+     * The time of day, from a time server on the internet (NTP).
+     * @return seconds since 1970-01-01 00:00 UTC, or 0 while no server has answered
+     */
+    @Override
+    public int currentTimeSeconds() {
+        final NTPClient client = ntp;
+        return client == null ? 0 : client.currentTimeSeconds();
     }
 
     private void configure(int attempts) throws Exception {
@@ -140,13 +158,13 @@ public class NetInit implements jx.net.NetInit, Service {
             DatagramPacket sendPacket = dhcp.createRequestPacket(hdr);
             DatagramSocket clientSocket = new DatagramSocket(68);
             try {
-                Debug.out.println("DHCP: sending discover (attempt " + i + "/" + attempts + ")");
+                //Debug.out.println("DHCP: sending discover (attempt " + i + "/" + attempts + ")");
                 clientSocket.send(sendPacket);
                 byte[] receiveData = new byte[1024];
                 DatagramPacket receivePacket = new DatagramPacket(receiveData, receiveData.length);
                 clientSocket.setSoTimeout(2000);
                 clientSocket.receive(receivePacket);
-                Debug.out.println("DHCP: received reply, len=" + receivePacket.getLength());
+                //Debug.out.println("DHCP: received reply, len=" + receivePacket.getLength());
                 Memory buf = getUDPBuffer(380);
                 buf.copyFromByteArray(receivePacket.getData(), 0, 34 + 8, buf.size() - 34 - 8);
                 address = dhcp.processResponse(id, buf, clientSocket);
@@ -154,7 +172,7 @@ public class NetInit implements jx.net.NetInit, Service {
                     setGateway(dhcp.getSubnetMask(), dhcp.getRouter());
                     setNameServers(dhcp.getDNS());
                 }
-                Debug.out.println("DHCP: processResponse returned " + (address == null ? "null" : address.toString()));
+                //Debug.out.println("DHCP: processResponse returned " + (address == null ? "null" : address.toString()));
             } catch (SocketTimeoutException e) {
                 Debug.out.println("DHCP: timeout waiting for offer (attempt " + i + "/" + attempts + ")");
             } finally {
@@ -205,24 +223,51 @@ public class NetInit implements jx.net.NetInit, Service {
         if (own != null && (n.equals("localhost") || n.startsWith("127."))) {
             return own;
         }
-        // The servers from DHCP, then the gateway, which often is one too
+        // The servers from DHCP, then the gateway, which often is one too, then public
+        // servers: a router may hand out a name server that does not answer
         final byte[][] dhcp = nameServers;
         final IPv4Address router = gateway;
         final int count = dhcp == null ? 0 : dhcp.length;
-        boolean addRouter = router != null;
-        for (int i = 0; i < count && addRouter; i++) {
-            if (new IPv4Address(dhcp[i]).getAddress() == router.getAddress()) {
-                addRouter = false;
-            }
-        }
-        final byte[][] servers = new byte[count + (addRouter ? 1 : 0)][];
+        final byte[][] all = new byte[count + 1 + PUBLIC_NAME_SERVERS.length][];
+        int found = 0;
         for (int i = 0; i < count; i++) {
-            servers[i] = dhcp[i];
+            found = addServer(all, found, dhcp[i]);
         }
-        if (addRouter) {
-            servers[count] = router.getBytes();
+        if (router != null) {
+            found = addServer(all, found, router.getBytes());
+        }
+        for (int i = 0; i < PUBLIC_NAME_SERVERS.length; i++) {
+            found = addServer(all, found, PUBLIC_NAME_SERVERS[i]);
+        }
+        final byte[][] servers = new byte[found][];
+        for (int i = 0; i < found; i++) {
+            servers[i] = all[i];
         }
         return resolver.resolve(name, servers);
+    }
+
+    /** Name servers on the internet, asked when the local ones do not answer. */
+    private static final byte[][] PUBLIC_NAME_SERVERS = {
+        {1, 1, 1, 1},
+        {8, 8, 8, 8},
+    };
+
+    /** Adds a server to the list unless it is already in it; returns the new count. */
+    private static int addServer(byte[][] list, int n, byte[] server) {
+        if (server == null || server.length != 4) {
+            return n;
+        }
+        for (int i = 0; i < n; i++) {
+            if (sameAddress(list[i], server)) {
+                return n;
+            }
+        }
+        list[n] = server;
+        return n + 1;
+    }
+
+    private static boolean sameAddress(byte[] a, byte[] b) {
+        return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
     }
 
     /** Is the address this host's own one? Packets for it take the loopback. */
@@ -367,7 +412,7 @@ public class NetInit implements jx.net.NetInit, Service {
 	//final CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
 	PCIAccess bus = (PCIAccess)LookupHelper.waitUntilPortalAvailable(naming, "PCIAccess");
 	//bus.dumpDevices();
-	Debug.out.println("scanning PCIBus for network devices...");
+	; // Debug.out.println("scanning PCIBus for network devices...");
 
 	DeviceFinder[] finders = { 
 	    //new EmulNetFinder(args[1], args[2]),

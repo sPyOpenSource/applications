@@ -3,12 +3,14 @@ package jx.browser;
 /**
  * The addresses the browser knows:
  *   file:/path                    a file on the USB stick (the USBFS portal)
- *   http://a.b.c.d[:port]/path    a web server; an IP address, as there is no DNS
+ *   http://host[:port]/path       a web server, by name (DNS) or IP address
+ *   https://host[:port]/path      the same over TLS 1.3 (encrypted; certificate not checked)
  */
 final class Url {
 
     static final String FILE = "file:";
     static final String HTTP = "http://";
+    static final String HTTPS = "https://";
 
     private Url() {
     }
@@ -17,8 +19,18 @@ final class Url {
         return url.startsWith(FILE);
     }
 
+    /** A web address: http:// or https:// */
     static boolean isHttp(String url) {
-        return url.startsWith(HTTP);
+        return url.startsWith(HTTP) || url.startsWith(HTTPS);
+    }
+
+    static boolean isHttps(String url) {
+        return url.startsWith(HTTPS);
+    }
+
+    /** The length of "http://" or "https://" */
+    static int schemeLength(String url) {
+        return isHttps(url) ? HTTPS.length() : HTTP.length();
     }
 
     /** What the user typed, as an address; relative to the current page if it has no scheme */
@@ -32,6 +44,9 @@ final class Url {
         }
         if (s.regionMatches(true, 0, HTTP, 0, HTTP.length())) {
             return normalize(HTTP + s.substring(HTTP.length()));
+        }
+        if (s.regionMatches(true, 0, HTTPS, 0, HTTPS.length())) {
+            return normalize(HTTPS + s.substring(HTTPS.length()));
         }
         // "10.0.2.2:8000/x" and "example.com/x" are web servers, "page.html" is a file
         if (looksLikeHost(s)) {
@@ -107,7 +122,8 @@ final class Url {
             return normalize(r);
         }
         if (r.startsWith("//")) {
-            return normalize("http:" + r);
+            // the scheme of the page
+            return normalize((isHttps(base) ? "https:" : "http:") + r);
         }
         if (hasScheme(r)) {
             // mailto:, javascript:, https: and the like: kept, the loader explains
@@ -141,10 +157,10 @@ final class Url {
         return false;
     }
 
-    /** "file:" or "http://host:port" */
+    /** "file:", "http://host:port" or "https://host:port" */
     static String root(String url) {
         if (isHttp(url)) {
-            final int slash = url.indexOf('/', HTTP.length());
+            final int slash = url.indexOf('/', schemeLength(url));
             return slash < 0 ? url : url.substring(0, slash);
         }
         if (isFile(url)) {

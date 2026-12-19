@@ -61,8 +61,13 @@ MemoryManager MemManager;
         this.dirty = false;
     }
 
+    /** The cluster bookkeeping of each chain operation, for debugging */
+    private static final boolean DEBUG = false;
+
     private void mylog(String msg) {
-        Debug.out.println(msg);
+        if (DEBUG) {
+            Debug.out.println(msg);
+        }
     }
 
     public FatFileSystem getFatFileSystem() {

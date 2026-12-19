@@ -222,7 +222,7 @@ public class WWindow implements Runnable
 	 */
 	public void windowShown ()
 	{
-		Debug.out.println ("WWindow::windowShown()");
+		; // Debug.out.println ("WWindow::windowShown()");
 	}
         
 	/**

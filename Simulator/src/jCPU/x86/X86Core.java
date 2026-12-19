@@ -180,12 +180,58 @@ public class X86Core implements iCPU
     public long getDebugReg(int n) { return debugRegs[n]; }
     public void setDebugReg(int n, long value) {
         debugRegs[n] = value;
-        if (n == 7) {
-            breakpointsEnabled = (value & 0xFF) != 0;
-        }
+        updateBreakpoints();
     }
     /** Whether DR7 enables any breakpoint. */
     public boolean hasBreakpoints() { return breakpointsEnabled; }
+
+    /*
+     * DR7 decoded when a debug register changes, so the executor's checks on
+     * every instruction and memory access stay cheap: whether any enabled
+     * breakpoint is an instruction or a data one, and the smallest range
+     * [dataLow, dataHigh) that holds every data breakpoint.
+     */
+    private boolean execBreakpoints;
+    /* Per slot: the address of an enabled instruction breakpoint, else -1. */
+    private final long[] execAddr = { -1, -1, -1, -1 };
+    private boolean dataBreakpoints;
+    private long dataLow = Long.MAX_VALUE;
+    private long dataHigh = Long.MIN_VALUE;
+
+    private void updateBreakpoints() {
+        long dr7 = debugRegs[7];
+        breakpointsEnabled = (dr7 & 0xFF) != 0;
+        execBreakpoints = false;
+        dataBreakpoints = false;
+        dataLow = Long.MAX_VALUE;
+        dataHigh = Long.MIN_VALUE;
+        java.util.Arrays.fill(execAddr, -1);
+        for (int i = 0; i < 4; i++) {
+            if (((dr7 >>> (2 * i)) & 3) == 0) {
+                continue;
+            }
+            int rw = (int) (dr7 >>> (16 + 4 * i)) & 3;
+            if (rw == 0) {
+                execBreakpoints = true;
+                execAddr[i] = debugRegs[i];
+            } else if (rw == 1 || rw == 3) {
+                int len = BREAKPOINT_LEN[(int) (dr7 >>> (18 + 4 * i)) & 3];
+                long start = debugRegs[i] & -len;
+                dataBreakpoints = true;
+                dataLow = Math.min(dataLow, start);
+                dataHigh = Math.max(dataHigh, start + len);
+            }
+        }
+    }
+
+    /** Whether an enabled breakpoint watches instruction fetches. */
+    public boolean hasExecBreakpoints() { return execBreakpoints; }
+    /** Whether an enabled breakpoint watches data accesses. */
+    public boolean hasDataBreakpoints() { return dataBreakpoints; }
+    /** False when an access cannot touch any data breakpoint; true means check with {@link #breakpointHit}. */
+    public boolean mayHitDataBreakpoint(long addr, int size) {
+        return addr < dataHigh && dataLow < addr + size;
+    }
 
     /** Kinds of access for {@link #breakpointHit}. */
     public static final int ACCESS_EXECUTE = 0, ACCESS_WRITE = 1, ACCESS_READ = 2;
@@ -196,6 +242,10 @@ public class X86Core implements iCPU
      * instruction; a data breakpoint matches any byte of the access.
      */
     public int breakpointHit(long addr, int size, int access) {
+        if (access == ACCESS_EXECUTE) {             // once per instruction while one is set
+            long[] e = execAddr;
+            return e[0] == addr ? 0 : e[1] == addr ? 1 : e[2] == addr ? 2 : e[3] == addr ? 3 : -1;
+        }
         long dr7 = debugRegs[7];
         for (int i = 0; i < 4; i++) {
             if (((dr7 >>> (2 * i)) & 3) == 0) {
@@ -278,13 +328,7 @@ public class X86Core implements iCPU
      */
     public void handleInt(int vector) {
         if (intHandler != null) intHandler.handleInt(this, vector);
-        InterruptStatistic stat = interruptIndex.get(vector);
-        if (stat == null) {
-            stat = new InterruptStatistic(null, "INT 0x" + Integer.toHexString(vector).toUpperCase());
-            interruptIndex.put(vector, stat);
-            interruptStatistics.add(stat);
-        }
-        stat.incCounter();
+        recordInterrupt(vector);
     }
 
     /** Returns the number of distinct interrupt vectors delivered so far. */
@@ -339,6 +383,72 @@ public class X86Core implements iCPU
     public long getTimestampCounter() { return timestampCounter; }
     public void addTimestampCounter(long ticks) { timestampCounter += ticks; }
 
+    /* ---------------- hardware interrupts ---------------- */
+
+    /** The interrupt controller (8259 PIC) that devices raise their IRQ lines on. */
+    public interface InterruptController {
+        /** INTA: the vector of the highest-priority pending request, now in service; -1 if none. */
+        int acknowledge();
+    }
+
+    /** A device that wants to run at a given time stamp counter value (the PIT). */
+    public interface TimerSource {
+        void timerDue(X86Core core);
+    }
+
+    private InterruptController interruptController;
+    /* Set by the controller when it has a request for the CPU; read before every instruction. */
+    private volatile boolean interruptPending;
+    /* After HLT, until an interrupt arrives. */
+    private boolean halted;
+    private TimerSource timerSource;
+    private long timerDue = Long.MAX_VALUE;
+
+    public void setInterruptController(InterruptController c) { interruptController = c; }
+    public InterruptController getInterruptController() { return interruptController; }
+    public void setInterruptPending(boolean pending) { interruptPending = pending; }
+    public boolean isInterruptPending() { return interruptPending; }
+
+    /** INTA cycle: the vector to deliver, or -1 if the request went away. */
+    public int acknowledgeInterrupt() {
+        return interruptController == null ? -1 : interruptController.acknowledge();
+    }
+
+    public boolean isHalted() { return halted; }
+    public void setHalted(boolean halted) { this.halted = halted; }
+
+    /** Call {@code source} once the time stamp counter reaches {@code dueTsc}; MAX_VALUE cancels. */
+    public void scheduleTimer(TimerSource source, long dueTsc) {
+        timerSource = source;
+        timerDue = dueTsc;
+    }
+
+    /** When the next timer event is due, or Long.MAX_VALUE. */
+    public long getTimerDue() { return timerDue; }
+
+    /** Run a timer event that is due. */
+    public void checkTimer() {
+        if (timestampCounter >= timerDue) {
+            timerDue = Long.MAX_VALUE;
+            timerSource.timerDue(this);
+        }
+    }
+
+    /** Count an interrupt in the statistics, without running the INT hook. */
+    /* Interrupts delivered so far; lets step over notice one taken in place of an instruction. */
+    private long interruptsDelivered;
+
+    public void recordInterrupt(int vector) {
+        interruptsDelivered++;
+        InterruptStatistic stat = interruptIndex.get(vector);
+        if (stat == null) {
+            stat = new InterruptStatistic(null, "INT 0x" + Integer.toHexString(vector).toUpperCase());
+            interruptIndex.put(vector, stat);
+            interruptStatistics.add(stat);
+        }
+        stat.incCounter();
+    }
+
     public X86Core(int memSize) {
         this.memSize = memSize;
         this.memory = new byte[memSize];
@@ -371,11 +481,12 @@ public class X86Core implements iCPU
         cr0 = cr2 = cr3 = cr4 = efer = 0;
         idtBase = 0;
         idtLimit = 0;
+        halted = false;
         codeLong = false;
         java.util.Arrays.fill(debugRegs, 0);
         debugRegs[6] = 0xFFFF0FF0L;
         debugRegs[7] = 0x400;
-        breakpointsEnabled = false;
+        updateBreakpoints();
         regs64[REG_RSP] = memSize;
     }
 
@@ -643,6 +754,9 @@ public class X86Core implements iCPU
 
     @Override
     public int step() throws Exception {
+        if (timestampCounter >= timerDue) {
+            checkTimer();
+        }
         if (executor != null) {
             return executor.step(this);
         }
@@ -666,6 +780,61 @@ public class X86Core implements iCPU
     @Override
     public void stopSimulation() {
         stopRequested = true;
+    }
+
+    /**
+     * Step over: execute the instruction at the PC, and if it is a call
+     * (CALL near or far, INT n, INT3, INTO) run on until the stack pointer is
+     * back where it was, i.e. the callee has returned.  An external interrupt
+     * taken instead of the instruction is run to its return the same way,
+     * then the instruction is stepped over.  {@link #stopSimulation} ends it
+     * early, wherever execution is.
+     */
+    public void stepOver() throws Exception {
+        stopRequested = false;
+        for (;;) {
+            long sp = regs64[REG_RSP];
+            boolean call = isCallAt(getPC64());
+            long delivered = interruptsDelivered;
+            step();
+            boolean interrupted = interruptsDelivered != delivered
+                    && Long.compareUnsigned(regs64[REG_RSP], sp) < 0;
+            if (call || interrupted) {
+                while (!stopRequested && Long.compareUnsigned(regs64[REG_RSP], sp) < 0) {
+                    step();
+                }
+            }
+            if (!interrupted || call || stopRequested) {
+                return;
+            }
+            // The interrupt handler has returned; now the instruction itself.
+        }
+    }
+
+    /** Whether the instruction at linear address {@code pc} calls something that returns to the next one. */
+    public boolean isCallAt(long pc) {
+        for (int i = 0; i < 15; i++) {
+            int b = readMem8(pc + i) & 0xFF;
+            switch (b) {
+                case 0x26: case 0x2E: case 0x36: case 0x3E: case 0x64: case 0x65:
+                case 0x66: case 0x67: case 0xF0: case 0xF2: case 0xF3:
+                    continue;                                   // prefixes
+                default:
+                    break;
+            }
+            if (codeLong && (b & 0xF0) == 0x40) {
+                continue;                                       // REX
+            }
+            if (b == 0xE8 || b == 0xCC || b == 0xCD || b == 0xCE || (b == 0x9A && !codeLong)) {
+                return true;
+            }
+            if (b == 0xFF) {
+                int reg = (readMem8(pc + i + 1) >> 3) & 7;
+                return reg == 2 || reg == 3;                    // CALL r/m, CALL far m
+            }
+            return false;
+        }
+        return false;
     }
 
     @Override
