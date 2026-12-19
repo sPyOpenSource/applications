@@ -10,6 +10,7 @@ public class MouseListener extends EventListener implements Runnable
     Thread m_cThread;
     int m_nLastButtons = 0; 
     int	m_nButtons = 0;
+    boolean absoluteMode = false;
     
     final boolean debug = false; 
     
@@ -32,6 +33,7 @@ public class MouseListener extends EventListener implements Runnable
         ; // Debug.out.println("starting to listen to mouse");
         if (!m_cKeyboard.openAux())
             return;
+        absoluteMode = m_cKeyboard.isAbsolutePointer();
 
         while (true)
         {
@@ -51,17 +53,8 @@ public class MouseListener extends EventListener implements Runnable
                     anBuf[nIndex++] = (byte)nByte;
                     if (nIndex >= 3)
                     {
-                        int x = anBuf[1];
-                        int y = anBuf[2];
-
-                        if ((anBuf[0] & 0x10) != 0)
-                        {
-                            x |= 0xffffff00;
-                        }
-                        if ((anBuf[0] & 0x20) != 0)
-                        {
-                            y |= 0xffffff00;
-                        }
+                        int x = anBuf[1] & 0xff;
+                        int y = anBuf[2] & 0xff;
                         int nButtons = 0;
                         if ((anBuf[0] & 0x01) != 0)
                         {
@@ -71,7 +64,24 @@ public class MouseListener extends EventListener implements Runnable
                         {
                             nButtons |= 0x02;
                         }
-                        dispatchEvent (x, -y, nButtons);
+                        if (absoluteMode)
+                        {
+                            // Bits 4-5 of the first byte carry X bits 8-9,
+                            // bits 6-7 carry Y bits 8-9; no Y inversion.
+                            x |= (anBuf[0] & 0x30) << 4;
+                            y |= (anBuf[0] & 0xc0) << 2;
+                            dispatchPosition (x, y, nButtons);
+                        } else {
+                            if ((anBuf[0] & 0x10) != 0)
+                            {
+                                x |= 0xffffff00;
+                            }
+                            if ((anBuf[0] & 0x20) != 0)
+                            {
+                                y |= 0xffffff00;
+                            }
+                            dispatchEvent (x, -y, nButtons);
+                        }
                         nIndex = 0;
                     }
                     nByte = m_cKeyboard.readAuxUnblocked();
@@ -84,40 +94,47 @@ public class MouseListener extends EventListener implements Runnable
     
     void dispatchEvent(int nDeltaX, int nDeltaY, int nButtons)
 	{
-	    int nButtonFlg;
-	    
 	    if (debug) Debug.out.println ("MouseListener.dispatchEvent()");
-	    
-	    nButtonFlg = nButtons ^ m_nLastButtons;
-	    m_nLastButtons = nButtons;
-	    if (nButtonFlg != 0)
-		{
-		    if ((nButtonFlg & 0x01) != 0)
-                    {
-                        if ((nButtons & 0x01) != 0)
-                        {
-                            m_nButtons |= 1;
-                            handleMouseDown (1);
-                        } else {
-                            m_nButtons &= ~1;
-                            handleMouseUp (1);
-                        }
-                    }
-		    if ((nButtonFlg & 0x02) != 0)
-                    {
-                        if ((nButtons & 0x02) != 0)
-                        {
-                            m_nButtons |= 2;
-                            handleMouseDown (2);
-                        } else {
-                            m_nButtons &= ~2;
-                            handleMouseUp (2);
-                        }
-                    }
-		}
+	    dispatchButtons (nButtons);
 	    if (nDeltaX != 0 || nDeltaY != 0)
             {
                 handleMouseMoved(nDeltaX, nDeltaY);
+            }
+	}
+
+    void dispatchPosition(int nPosX, int nPosY, int nButtons)
+	{
+	    dispatchButtons (nButtons);
+	    handleMousePosition (nPosX, nPosY);
+	}
+
+    private void dispatchButtons(int nButtons)
+	{
+	    int nButtonFlg = nButtons ^ m_nLastButtons;
+	    m_nLastButtons = nButtons;
+	    if (nButtonFlg == 0)
+		return;
+	    if ((nButtonFlg & 0x01) != 0)
+            {
+                if ((nButtons & 0x01) != 0)
+                {
+                    m_nButtons |= 1;
+                    handleMouseDown (1);
+                } else {
+                    m_nButtons &= ~1;
+                    handleMouseUp (1);
+                }
+            }
+	    if ((nButtonFlg & 0x02) != 0)
+            {
+                if ((nButtons & 0x02) != 0)
+                {
+                    m_nButtons |= 2;
+                    handleMouseDown (2);
+                } else {
+                    m_nButtons &= ~2;
+                    handleMouseUp (2);
+                }
             }
 	}
 }

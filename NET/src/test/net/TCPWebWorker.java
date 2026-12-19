@@ -80,6 +80,10 @@ public class TCPWebWorker {
                 }
             default:
                 {
+                    if (file != null && file.startsWith("vfs")) {
+                        handleVfs(sock, ostream, headerStr, file);
+                        break;
+                    }
                     byte[] data = readFile("/" + file);
                     if (data == null) {
                         ostream.write(constructErrorReply().getBytes());
@@ -126,6 +130,76 @@ public class TCPWebWorker {
         // Close connection after handshake - WebSocket upgrade is complete
         // (full echo loop would require fixing pre-existing TCP checksum issues)
         if (debug) Debug.out.println("WebSocket: closing connection after handshake");
+    }
+
+    /**
+     * Handle OS.js VFS API calls: /vfs/readfile?path=... and /vfs/readdir?path=...
+     * Paths use the OS.js "home://" scheme, translated to a leading "/" filesystem path.
+     */
+    private void handleVfs(Socket sock, OutputStream ostream, String headerStr, String file)
+        throws Exception {
+        String op = file;
+        String query = "";
+        int q = file.indexOf('?');
+        if (q >= 0) {
+            op = file.substring(0, q);
+            query = file.substring(q + 1);
+        }
+
+        String vfsPath = null;
+        for (String part : query.split("&")) {
+            String[] kv = part.split("=", 2);
+            if (kv.length == 2 && kv[0].equals("path")) {
+                vfsPath = urlDecode(kv[1]);
+            }
+        }
+        if (vfsPath == null) {
+            ostream.write(constructErrorReply().getBytes());
+            return;
+        }
+
+        // translate OS.js "home://" scheme to filesystem path
+        String fsPath = vfsPath;
+        if (fsPath.startsWith("home://")) {
+            fsPath = fsPath.substring("home://".length());
+        }
+        if (!fsPath.startsWith("/")) {
+            fsPath = "/" + fsPath;
+        }
+
+        Node node = fs.lookup(fsPath);
+
+        if (op.equals("vfs/readfile")) {
+            int len = node.getLength();
+            byte[] data = new byte[len];
+            int pos = 0, total = 0;
+            while (pos < len) {
+                int n = node.read(pos, buffer1, 0, Math.min(len - pos, buffer1.size()));
+                if (n <= 0) break;
+                buffer1.copyToByteArray(data, pos, 0, n);
+                pos += n;
+                total += n;
+            }
+            byte[] header = ("HTTP/1.0 200 OK\n" + dateHeader()
+                + "Content-Length: " + total + "\nContent-Type: application/json\n\n").getBytes();
+            ostream.write(header);
+            ostream.write(data, 0, total);
+        } else if (op.equals("vfs/readdir")) {
+            String[] names = node.readdirNames();
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 0; i < names.length; i++) {
+                if (i > 0) sb.append(",");
+                sb.append("\"").append(names[i]).append("\"");
+            }
+            sb.append("]");
+            byte[] data = sb.toString().getBytes();
+            byte[] header = ("HTTP/1.0 200 OK\n" + dateHeader()
+                + "Content-Length: " + data.length + "\nContent-Type: application/json\n\n").getBytes();
+            ostream.write(header);
+            ostream.write(data);
+        } else {
+            ostream.write(constructErrorReply().getBytes());
+        }
     }
 
     /**
@@ -270,6 +344,36 @@ public class TCPWebWorker {
 
     private static String two(int n) {
         return n < 10 ? "0" + n : String.valueOf(n);
+    }
+
+    /** Minimal percent-decode (no charset dependency). */
+    static String urlDecode(String s) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '+') {
+                out.append(' ');
+            } else if (c == '%' && i + 2 < s.length()) {
+                int hi = hexVal(s.charAt(i + 1));
+                int lo = hexVal(s.charAt(i + 2));
+                if (hi >= 0 && lo >= 0) {
+                    out.append((char) ((hi << 4) | lo));
+                    i += 2;
+                } else {
+                    out.append(c);
+                }
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private static int hexVal(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
     }
 
     static String getProperty_DefaultFile() {

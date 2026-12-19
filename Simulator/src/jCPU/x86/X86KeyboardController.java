@@ -59,6 +59,13 @@ public class X86KeyboardController implements Peripheral {
     private static final int CMD_WRITE_AUX_OBUF    = 0xD3;
     private static final int CMD_WRITE_TO_MOUSE    = 0xD4;
 
+    /* Custom emulator-only mouse commands used to negotiate absolute mode.
+     * A real mouse ACKs 0xF8 without the magic reply, so the guest only sends
+     * 0xF9 when talking to this emulator. */
+    private static final int CMD_ABSOLUTE_PROBE   = 0xF8;
+    private static final int CMD_ABSOLUTE_ENABLE  = 0xF9;
+    private static final int ABSOLUTE_MAGIC       = 0xA5;
+
     /* ---------------- Device answers ---------------- */
     private static final int ACK = 0xFA;
     private static final int BAT_OK = 0xAA;
@@ -128,46 +135,72 @@ public class X86KeyboardController implements Peripheral {
 
     /* ---------------- Input injection (called by the host input source) ---------------- */
 
+    /** Bit in {@link #pushKey(int, int)}'s scan code marking an 0xE0-prefixed key. */
+    public static final int SCAN_E0 = 0x100;
+
     /**
      * Inject a keyboard event from an input source (e.g. the host GUI).
+     * Extended (0xE0-prefixed) keys set {@link #SCAN_E0} in {@code scanCode};
+     * the prefix is sent as a separate byte, as the guest keyboard driver
+     * expects.
      *
      * @param scanCode PC scancode set 1 make/break code (bit 0x80 set on key
-     *                 release)
+     *                 release, {@link #SCAN_E0} for an extended key)
      * @param ascii    translated ASCII character, or 0 for non-character keys
      */
     public void pushKey(int scanCode, int ascii) {
+        int code = scanCode & 0xFF;
+        boolean extended = (scanCode & SCAN_E0) != 0;
         synchronized (this) {
             if (kbdScanning && (commandByte & CCB_KBD_DISABLE) == 0) {
-                queue(scanCode & 0xFF);
+                if (extended) {
+                    queue(0xE0);
+                }
+                queue(code);
                 updateIrq();
             }
         }
         // Forward to the BIOS INT 0x16 keyboard queue as AH=scan / AL=ascii.
         if (bios != null) {
-            int packed = (scanCode & 0xFF) << 8;
-            if ((scanCode & 0x80) == 0) {
-                packed |= ascii & 0xFF;
+            if (extended) {
+                bios.pushKey(0xE0 << 8);
+                bios.pushKey(code << 8);
+            } else {
+                int packed = code << 8;
+                if ((code & 0x80) == 0) {
+                    packed |= ascii & 0xFF;
+                }
+                bios.pushKey(packed);
             }
-            bios.pushKey(packed);
         }
     }
 
     /** Queue a 3-byte PS/2 mouse packet, if the guest has turned the mouse on.
      * @param b0 buttons and sign bits
      * @param b1 X movement
-     * @param b2 Y movement */
-    public synchronized void deliverAuxPacket(int b0, byte b1, byte b2) {
-        if (!mouseReporting || (commandByte & CCB_AUX_DISABLE) != 0) {
-            return;
-        }
-        if (output.size() + 3 > OUTPUT_LIMIT) {
-            return;                         // drop whole packets, never a part
+     * @param b2 Y movement
+     * @return true if the packet was accepted
+     */
+    public synchronized boolean deliverAuxPacket(int b0, byte b1, byte b2) {
+        if (!canAcceptMousePacket()) {
+            return false;
         }
         queue(AUX | (b0 & 0xFF));
         queue(AUX | (b1 & 0xFF));
         queue(AUX | (b2 & 0xFF));
+        mousePacketBytes += 3;
         updateIrq();
+        return true;
     }
+
+    /** True when a movement packet can be queued (guest enabled, room available). */
+    synchronized boolean canAcceptMousePacket() {
+        return mouseReporting && (commandByte & CCB_AUX_DISABLE) == 0
+                && output.size() + 3 <= OUTPUT_LIMIT;
+    }
+
+    /* Bytes of a queued movement packet still awaiting read by the guest. */
+    private int mousePacketBytes;
 
     private void queue(int entry) {
         if (output.size() < OUTPUT_LIMIT) {
@@ -189,6 +222,12 @@ public class X86KeyboardController implements Peripheral {
             Integer entry = output.poll();
             if (entry != null) {
                 lastRead = entry & 0xFF;
+                if ((entry & AUX) != 0 && mousePacketBytes > 0) {
+                    --mousePacketBytes;
+                    if (mousePacketBytes == 0 && mouse != null) {
+                        mouse.onPacketRead();   // let the next accumulated packet through
+                    }
+                }
                 if (pic != null) {          // a falling edge, so the next byte is a new request
                     pic.setIrq(IRQ_KEYBOARD, false);
                     pic.setIrq(IRQ_MOUSE, false);
@@ -351,12 +390,21 @@ public class X86KeyboardController implements Peripheral {
             case 0xF2:                      // get device ID: standard mouse
                 queueAux(ACK, 0x00);
                 break;
+            case CMD_ABSOLUTE_PROBE:        // emulator-only absolute mode probe
+                queueAux(ACK, ABSOLUTE_MAGIC);
+                break;
+            case CMD_ABSOLUTE_ENABLE:       // commit to absolute position packets
+                if (mouse != null) mouse.setAbsoluteMode(true);
+                queueAux(ACK);
+                break;
             case 0xF4:                      // enable data reporting
                 mouseReporting = true;
                 queueAux(ACK);
                 break;
             case 0xF5:                      // disable data reporting
                 mouseReporting = false;
+                mousePacketBytes = 0;
+                if (mouse != null) mouse.clearPendingMotion();
                 queueAux(ACK);
                 break;
             case 0xF6:                      // set defaults
@@ -365,6 +413,8 @@ public class X86KeyboardController implements Peripheral {
                 break;
             case 0xFF:                      // reset: self-test passed, ID 0
                 output.removeIf(e -> (e & AUX) != 0);
+                mousePacketBytes = 0;
+                if (mouse != null) mouse.clearPendingMotion();
                 mouseDefaults();
                 queueAux(ACK, BAT_OK, 0x00);
                 break;
@@ -379,6 +429,7 @@ public class X86KeyboardController implements Peripheral {
         mouseSampleRate = 100;
         mouseResolution = 2;
         mouseScaling21 = false;
+        if (mouse != null) mouse.setAbsoluteMode(false);
     }
 
     public synchronized byte getStatus() {

@@ -1874,7 +1874,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		addIcon(actionDebugReset, "reset.gif");
 
 		// Pause: a running Go stops after the current instruction, and the
-		// views show where it stopped; Go, Step or Step over carry on.
+		// views show where it stopped; Go, Step or Jump carry on.
 		actionDebugStop = new AbstractAction("Pause")
 		{
 			@Override
@@ -1969,7 +1969,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 
 		addIcon(actionDebugGo, "play.gif");
 
-		actionDebugStep = new AbstractAction("Step over")
+		actionDebugStep = new AbstractAction("Jump")
 		{
 			@Override
 			public void actionPerformed(ActionEvent e)
@@ -1979,7 +1979,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					return;
 				}
 				if (!cpu.supportsStepOver()) {
-					messages("Step over is not implemented for this CPU. Use Step instead.");
+					messages("Jump is not implemented for this CPU. Use Step instead.");
 					return;
 				}
 				thread = new Thread(() -> {
@@ -1990,7 +1990,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					} catch (InterruptedException ex) {
 						// Normal stop, not an error
 					} catch (Exception ex) {
-						GUI.this.showError("Step over failed: " + ex.getMessage(), ex);
+						GUI.this.showError("Jump failed: " + ex.getMessage(), ex);
 					}
 
 					SwingUtilities.invokeLater(() -> {
@@ -2011,7 +2011,7 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 		addIcon(menu, "debug.gif");
 
 		addKey(menu.add(actionDebugTrace), KeyEvent.VK_I);
-		addKey(menu.add(actionDebugStep), KeyEvent.VK_O);
+		addKey(menu.add(actionDebugStep), KeyEvent.VK_J);
 		addKey(menu.add(actionDebugReset), KeyEvent.VK_R);
 		addKey(menu.add(actionDebugGo), KeyEvent.VK_G);
 		addKey(menu.add(actionDebugStop), KeyEvent.VK_S);

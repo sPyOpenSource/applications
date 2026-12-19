@@ -99,6 +99,33 @@ public class X86KeyboardControllerTest
     }
 
     @Test
+    public void testButtonChangeWithoutMotionSendsPacket()
+    {
+        openMouse();
+        mouse.pushMouse(0, 0, 0x01);
+        assertEquals("buttons, always-1 bit", 0x08 | 0x01, read(true));
+        assertEquals(0, read(true));
+        assertEquals(0, read(true));
+        assertEmpty();
+    }
+
+    @Test
+    public void testMovementWhilePacketPendingIsHeldThenSent()
+    {
+        openMouse();
+        mouse.pushMouse(3, 0, 0);
+        mouse.pushMouse(4, 2, 0);       // held until the first packet is read
+        assertEquals(0x08, read(true));
+        assertEquals(3, read(true));
+        assertEquals(0, read(true));
+        // Reading the last byte releases the next packet, with the new motion.
+        assertEquals(0x08 | 0x20, read(true));
+        assertEquals(4, read(true));
+        assertEquals(-2 & 0xFF, read(true));
+        assertEmpty();
+    }
+
+    @Test
     public void testLongMoveIsSplitIntoPackets()
     {
         openMouse();
@@ -151,6 +178,37 @@ public class X86KeyboardControllerTest
         data(0xFF);                             // reset
         assertEquals(0xFA, read(false));
         assertEquals(0xAA, read(false));
+        assertEmpty();
+    }
+
+    @Test
+    public void testExtendedKeySendsPrefixAndCode()
+    {
+        kbc.pushKey(X86KeyboardController.SCAN_E0 | 0x4B, 0);   // Left arrow
+        assertEquals(0xE0, read(false));
+        assertEquals(0x4B, read(false));
+        assertEmpty();
+    }
+
+    @Test
+    public void testAbsolutePositionMode()
+    {
+        openMouse();
+        toMouse(0xF8);                          // probe for absolute mode
+        assertEquals(0xFA, read(true));
+        assertEquals(0xA5, read(true));         // emulator-only handshake
+        toMouse(0xF9);                          // enable absolute packets
+        assertEquals(0xFA, read(true));
+
+        mouse.pushAbsolute(123, 45, 0x01);
+        assertEquals(0x08 | 0x01, read(true));
+        assertEquals(123, read(true));
+        assertEquals(45, read(true));
+
+        mouse.pushAbsolute(700, 400, 0x01);     // X bits 8-9 = 2, Y bits 8-9 = 1
+        assertEquals(0x08 | 0x01 | 0x20 | 0x40, read(true));
+        assertEquals(700 & 0xFF, read(true));
+        assertEquals(400 & 0xFF, read(true));
         assertEmpty();
     }
 

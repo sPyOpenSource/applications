@@ -283,6 +283,11 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     public static final int AUX_SET_SAMPLE	= (byte)0xf3;	/* Set sample rate */
     public static final int AUX_ENABLE_DEV	= (byte)0xf4;
     public static final int AUX_DISABLE_DEV     = (byte)0xf5;
+    /* Emulator-only absolute pointer negotiation.  A real mouse ACKs the
+     * probe but does not send the magic reply, so it stays in relative mode. */
+    public static final int AUX_ABSOLUTE_PROBE  = (byte)0xf8;
+    public static final int AUX_ABSOLUTE_ENABLE = (byte)0xf9;
+    public static final int AUX_ABSOLUTE_MAGIC  = 0xa5;
     public static final int AUX_ACK		= 0xfa;	/* compared with a scancode masked to 0..255 */
     public static final int AUX_RESET           = (byte)0xff;
     public static final int AUX_RESEND		= 0xfe;	/* compared with a masked byte, as AUX_ACK */
@@ -307,6 +312,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 
     private CPUState waitingInGetcode = null;
     private CPUState waitingForMouse  = null;
+    private boolean absolutePointer;
     private final int[] auxPacket = new int[AUX_PACKET_SIZE];
     private int auxPacketLength = 0;
     private int auxLastByteTime = 0;
@@ -354,6 +360,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 	if (hasAuxiliaryPort == false)
 	    return false;
 
+	absolutePointer = false;
 	if (aux_count++ == 0)
         {
             auxQueue.flush ();
@@ -363,6 +370,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
             kbdWrite (REG_CMD, CMD_MOUSE_ENABLE);
             kbdWriteCmd (KBD_MODE_KCC | KBD_MODE_SYS);
             boolean ok = resetAux ();
+            boolean absolute = false;
             if (ok)
             {
                 auxCommand (AUX_SET_SAMPLE);
@@ -370,8 +378,14 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
                 auxCommand (AUX_SET_RES);
                 auxCommand (3);
                 auxCommand (AUX_SET_SCALE21);
+                // Ask for absolute position packets.  A real mouse acknowledges
+                // the probe without the emulator's magic reply and stays relative.
+                absolute = auxCommand (AUX_ABSOLUTE_PROBE)
+                    && pollAux (POLLS_ACK) == AUX_ABSOLUTE_MAGIC
+                    && auxCommand (AUX_ABSOLUTE_ENABLE);
                 ok = auxCommand (AUX_ENABLE_DEV);
             }
+            absolutePointer = ok && absolute;
             ; // Debug.out.println (ok ? "PS/2 mouse enabled." : "PS/2 mouse does not answer.");
             if (ok)
             {
@@ -384,12 +398,19 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 	return true;
     }
 
+    /** True when the mouse sends 10-bit absolute positions instead of relative motion. */
+    public boolean isAbsolutePointer ()
+    {
+	return absolutePointer;
+    }
+
     public void releaseAux ()
     {
 	if (hasAuxiliaryPort == false)
 	    return;
 	if (--aux_count != 0)
 	    return;
+	absolutePointer = false;
 	kbdWriteCmd (AUX_INTS_OFF);
 	kbdWrite (REG_CMD, CMD_MOUSE_DISABLE);
     }

@@ -516,27 +516,101 @@ public class CPU extends jx.disass.x86
 			}
 		});
 		screen.addKeyListener(new KeyListener() {
-			private int scanOf(int keyCode) {
+			/* IBM PC/AT scancode set 1, with the 0xE0 prefix folded into bit 8.
+			 * The guest keyboard driver decodes these to its own key codes, so
+			 * the host key must map to the matching physical key, not to the
+			 * character it produced (the host may use a different layout). */
+			private int scanOf(KeyEvent e) {
+				int keyCode = e.getKeyCode();
+				int loc = e.getKeyLocation();
+				boolean right = loc == KeyEvent.KEY_LOCATION_RIGHT;
+				boolean numpad = loc == KeyEvent.KEY_LOCATION_NUMPAD;
+				if (right) {
+					switch (keyCode) {
+						case KeyEvent.VK_CONTROL: return 0x11D;
+						case KeyEvent.VK_SHIFT: return 0x136;
+						case KeyEvent.VK_ALT: return 0x138;
+						default: break;
+					}
+				}
+				if (numpad) {
+					switch (keyCode) {
+						case KeyEvent.VK_ENTER: return 0x11C;
+						case KeyEvent.VK_DIVIDE: return 0x135;
+						case KeyEvent.VK_MULTIPLY: return 0x36;
+						case KeyEvent.VK_SUBTRACT: return 0x4A;
+						case KeyEvent.VK_ADD: return 0x4E;
+						case KeyEvent.VK_DECIMAL: return 0x53;
+						case KeyEvent.VK_0: return 0x52;
+						case KeyEvent.VK_1: return 0x4F;
+						case KeyEvent.VK_2: return 0x50;
+						case KeyEvent.VK_3: return 0x51;
+						case KeyEvent.VK_4: return 0x4B;
+						case KeyEvent.VK_5: return 0x4C;
+						case KeyEvent.VK_6: return 0x4D;
+						case KeyEvent.VK_7: return 0x47;
+						case KeyEvent.VK_8: return 0x48;
+						case KeyEvent.VK_9: return 0x49;
+						default: break;
+					}
+				}
 				switch (keyCode) {
 					case KeyEvent.VK_ESCAPE: return 0x01;
+					case KeyEvent.VK_1: return 0x02;
+					case KeyEvent.VK_2: return 0x03;
+					case KeyEvent.VK_3: return 0x04;
+					case KeyEvent.VK_4: return 0x05;
+					case KeyEvent.VK_5: return 0x06;
+					case KeyEvent.VK_6: return 0x07;
+					case KeyEvent.VK_7: return 0x08;
+					case KeyEvent.VK_8: return 0x09;
+					case KeyEvent.VK_9: return 0x0A;
+					case KeyEvent.VK_0: return 0x0B;
+					case KeyEvent.VK_MINUS: return 0x0C;
+					case KeyEvent.VK_EQUALS: return 0x0D;
 					case KeyEvent.VK_BACK_SPACE: return 0x0E;
 					case KeyEvent.VK_TAB: return 0x0F;
+					case KeyEvent.VK_Q: return 0x10;
+					case KeyEvent.VK_W: return 0x11;
+					case KeyEvent.VK_E: return 0x12;
+					case KeyEvent.VK_R: return 0x13;
+					case KeyEvent.VK_T: return 0x14;
+					case KeyEvent.VK_Y: return 0x15;
+					case KeyEvent.VK_U: return 0x16;
+					case KeyEvent.VK_I: return 0x17;
+					case KeyEvent.VK_O: return 0x18;
+					case KeyEvent.VK_P: return 0x19;
+					case KeyEvent.VK_OPEN_BRACKET: return 0x1A;
+					case KeyEvent.VK_CLOSE_BRACKET: return 0x1B;
 					case KeyEvent.VK_ENTER: return 0x1C;
-					case KeyEvent.VK_CONTROL: return 0x1D;
-					case KeyEvent.VK_SHIFT: return 0x2A;
-					case KeyEvent.VK_ALT: return 0x38;
-					case KeyEvent.VK_CAPS_LOCK: return 0x3A;
+					case KeyEvent.VK_CONTROL: return 0x1D;      // left Ctrl
+					case KeyEvent.VK_A: return 0x1E;
+					case KeyEvent.VK_S: return 0x1F;
+					case KeyEvent.VK_D: return 0x20;
+					case KeyEvent.VK_F: return 0x21;
+					case KeyEvent.VK_G: return 0x22;
+					case KeyEvent.VK_H: return 0x23;
+					case KeyEvent.VK_J: return 0x24;
+					case KeyEvent.VK_K: return 0x25;
+					case KeyEvent.VK_L: return 0x26;
+					case KeyEvent.VK_SEMICOLON: return 0x27;
+					case KeyEvent.VK_QUOTE: return 0x28;
+					case KeyEvent.VK_BACK_QUOTE: return 0x29;
+					case KeyEvent.VK_SHIFT: return 0x2A;      // left Shift
+					case KeyEvent.VK_BACK_SLASH: return 0x2B;
+					case KeyEvent.VK_Z: return 0x2C;
+					case KeyEvent.VK_X: return 0x2D;
+					case KeyEvent.VK_C: return 0x2E;
+					case KeyEvent.VK_V: return 0x2F;
+					case KeyEvent.VK_B: return 0x30;
+					case KeyEvent.VK_N: return 0x31;
+					case KeyEvent.VK_M: return 0x32;
+					case KeyEvent.VK_COMMA: return 0x33;
+					case KeyEvent.VK_PERIOD: return 0x34;
+					case KeyEvent.VK_SLASH: return 0x35;
+					case KeyEvent.VK_ALT: return 0x38;       // left Alt
 					case KeyEvent.VK_SPACE: return 0x39;
-					case KeyEvent.VK_LEFT: return 0x6B;
-					case KeyEvent.VK_RIGHT: return 0x6D;
-					case KeyEvent.VK_UP: return 0x6C;
-					case KeyEvent.VK_DOWN: return 0x70;
-					case KeyEvent.VK_DELETE: return 0x71;
-					case KeyEvent.VK_END: return 0x6F;
-					case KeyEvent.VK_HOME: return 0x6E;
-					case KeyEvent.VK_PAGE_UP: return 0x69;
-					case KeyEvent.VK_PAGE_DOWN: return 0x71;
-					case KeyEvent.VK_INSERT: return 0x70;
+					case KeyEvent.VK_CAPS_LOCK: return 0x3A;
 					case KeyEvent.VK_F1: return 0x3B;
 					case KeyEvent.VK_F2: return 0x3C;
 					case KeyEvent.VK_F3: return 0x3D;
@@ -547,61 +621,48 @@ public class CPU extends jx.disass.x86
 					case KeyEvent.VK_F8: return 0x42;
 					case KeyEvent.VK_F9: return 0x43;
 					case KeyEvent.VK_F10: return 0x44;
+					case KeyEvent.VK_NUM_LOCK: return 0x45;
+					case KeyEvent.VK_SCROLL_LOCK: return 0x46;
+					case KeyEvent.VK_PRINTSCREEN: return 0x54;
 					case KeyEvent.VK_F11: return 0x57;
 					case KeyEvent.VK_F12: return 0x58;
-					default:
-						// Number row: 1->0x02 ... 9->0x0A, 0->0x0B
-						if (keyCode >= KeyEvent.VK_1 && keyCode <= KeyEvent.VK_9)
-							return 0x02 + (keyCode - KeyEvent.VK_1);
-						if (keyCode == KeyEvent.VK_0)
-							return 0x0B;
-						// QWERTYUIOP: scancodes 0x10-0x19
-						if (keyCode >= KeyEvent.VK_Q && keyCode <= KeyEvent.VK_P)
-							return 0x10 + (keyCode - KeyEvent.VK_Q);
-						// ASDFGHJKL: scancodes 0x1E-0x26
-						if (keyCode >= KeyEvent.VK_A && keyCode <= KeyEvent.VK_L)
-							return 0x1E + (keyCode - KeyEvent.VK_A);
-						switch (keyCode) {
-							case KeyEvent.VK_Z: return 0x2C;
-							case KeyEvent.VK_X: return 0x2D;
-							case KeyEvent.VK_C: return 0x2E;
-							case KeyEvent.VK_V: return 0x2F;
-							case KeyEvent.VK_B: return 0x30;
-							case KeyEvent.VK_N: return 0x31;
-							case KeyEvent.VK_M: return 0x32;
-							default: return 0;
-						}
+					case KeyEvent.VK_PAUSE: return 0x59;
+					/* E0-prefixed keys: bit 8 marks the prefix for the guest. */
+					case KeyEvent.VK_INSERT: return 0x152;
+					case KeyEvent.VK_DELETE: return 0x153;
+					case KeyEvent.VK_HOME: return 0x147;
+					case KeyEvent.VK_END: return 0x14F;
+					case KeyEvent.VK_PAGE_UP: return 0x149;
+					case KeyEvent.VK_PAGE_DOWN: return 0x151;
+					case KeyEvent.VK_LEFT: return 0x14B;
+					case KeyEvent.VK_UP: return 0x148;
+					case KeyEvent.VK_RIGHT: return 0x14D;
+					case KeyEvent.VK_DOWN: return 0x150;
+					default: return 0;
 				}
 			}
 			@Override
 			public void keyTyped(KeyEvent e) {}
 			@Override
 			public void keyPressed(KeyEvent e) {
-				int scan = scanOf(e.getKeyCode());
+				int scan = scanOf(e);
 				if (scan != 0)
 					keyboard.pushKey(scan, e.getKeyChar());
 			}
 			@Override
 			public void keyReleased(KeyEvent e) {
-				int scan = scanOf(e.getKeyCode());
+				int scan = scanOf(e);
 				if (scan != 0)
 					keyboard.pushKey(scan | 0x80, 0);
 			}
 		});
 
-		// Forward host mouse input on the screen to the emulated PS/2 mouse.
-		// getModifiersEx gives the buttons held after the event, so a
+		// Forward host mouse input on the screen to the emulated mouse.  The
+		// guest negotiates absolute mode during driver setup, so send the host
+		// pointer's screen position directly; no homing or delta tracking is
+		// needed.  getModifiersEx gives the buttons held after the event, so a
 		// release reports the button as up.
-		// PS/2 only reports movement, so the guest's cursor follows the host
-		// pointer by remembering where the guest has it (gx, gy) and sending
-		// the difference.  A guest window manager adds the movement 1:1 and
-		// clamps it to the screen, as jxcore's does, so a large move to the
-		// top left corner first puts both at a known place ("homing").  That
-		// happens when the pointer enters the screen, and once the guest
-		// turns mouse reporting on.
 		java.awt.event.MouseAdapter mouseInput = new java.awt.event.MouseAdapter() {
-			private int gx, gy;
-			private boolean homed;
 			private int buttonsOf(MouseEvent e) {
 				int m = e.getModifiersEx();
 				int b = 0;
@@ -611,33 +672,16 @@ public class CPU extends jx.disass.x86
 				return b;
 			}
 			private void move(MouseEvent e) {
-				if (!keyboard.isMouseReporting()) {
-					homed = false;              // packets would be dropped; home once they are not
-					return;
-				}
 				int w = Math.max(1, screen.getWidth());
 				int h = Math.max(1, screen.getHeight());
 				int x = Math.max(0, Math.min(w - 1, e.getX()));
 				int y = Math.max(0, Math.min(h - 1, e.getY()));
-				int b = buttonsOf(e);
-				if (!homed) {
-					int far = 2 * (w + h);
-					mouse.pushMouse(-far, -far, b);
-					gx = 0;
-					gy = 0;
-					homed = true;
-				}
-				if (x != gx || y != gy || b != mouse.getButtons()) {
-					mouse.pushMouse(x - gx, y - gy, b);
-					gx = x;
-					gy = y;
-				}
+				mouse.pushAbsolute(x, y, buttonsOf(e));
 			}
 			@Override public void mousePressed(MouseEvent e) { screen.requestFocusInWindow(); move(e); }
 			@Override public void mouseReleased(MouseEvent e) { move(e); }
 			@Override public void mouseMoved(MouseEvent e) { move(e); }
 			@Override public void mouseDragged(MouseEvent e) { move(e); }
-			@Override public void mouseEntered(MouseEvent e) { homed = false; move(e); }
 		};
 		vga.getDisplay().addMouseListener(mouseInput);
 		vga.getDisplay().addMouseMotionListener(mouseInput);
