@@ -9,6 +9,7 @@ import jx.wm.Qualifiers;
 import jx.wm.WWindow;
 import jx.wm.WindowFlags;
 import jx.wm.message.WMessage;
+import jx.zero.Debug;
 
 /**
  * The browser window: a tool bar with Back, Reload and the address, the page,
@@ -22,6 +23,8 @@ import jx.wm.message.WMessage;
  * all drawing happens in the window's own thread.
  */
 final class BrowserWindow extends WWindow {
+
+    private static final boolean debug = false;
 
     private static final int CHAR_W = 9;
     private static final int CHAR_H = 14;
@@ -96,6 +99,9 @@ final class BrowserWindow extends WWindow {
         status = "Loading " + url + " ...";
         redrawToolbar();
         redrawStatus();
+        if (debug) {
+            Debug.out.println("BrowserWindow: open " + url + " (generation " + generation + ")");
+        }
         new PageLoader(this, url, generation).start();
     }
 
@@ -144,6 +150,10 @@ final class BrowserWindow extends WWindow {
                 }
                 setTitle(title.length() > 0 ? title + " - Browser" : "Browser");
                 redrawAll();
+                if (debug) {
+                    Debug.out.println("BrowserWindow: page loaded " + page.url + " title=\""
+                        + title + "\" lines=" + lines.length + " security=" + page.security);
+                }
                 break;
             case MSG_STATUS:
                 final String text = loaderStatus;
@@ -160,6 +170,9 @@ final class BrowserWindow extends WWindow {
         if (!history.isEmpty()) {
             final String url = (String) history.lastElement();
             history.removeElementAt(history.size() - 1);
+            if (debug) {
+                Debug.out.println("BrowserWindow: back to " + url);
+            }
             open(url, false);
         } else {
             status = "No page to go back to";
@@ -173,6 +186,9 @@ final class BrowserWindow extends WWindow {
             status = "Cannot open " + url + ": only file:, http:// and https:// links";
             redrawStatus();
             return;
+        }
+        if (debug) {
+            Debug.out.println("BrowserWindow: follow link " + href + " -> " + url);
         }
         open(url, true);
     }
@@ -331,6 +347,8 @@ final class BrowserWindow extends WWindow {
     private void drawRun(HtmlDocument.Run run, int y) {
         final int x = MARGIN + run.col * CHAR_W;
         final int style = run.style;
+        final CssStyle css = run.css;
+        // Start from the HTML-implied color, then let CSS override it
         int r = 0;
         int g = 0;
         int b = 0;
@@ -352,10 +370,24 @@ final class BrowserWindow extends WWindow {
             g = 70;
             b = 70;
         }
+        if (css != null && css.textColor != -1) {
+            r = (css.textColor >> 16) & 0xff;
+            g = (css.textColor >> 8) & 0xff;
+            b = css.textColor & 0xff;
+        }
+        int br = 255, bg = 255, bb = 255;
+        if (css != null && css.bgColor != -1) {
+            br = (css.bgColor >> 16) & 0xff;
+            bg = (css.bgColor >> 8) & 0xff;
+            bb = css.bgColor & 0xff;
+        }
+        final boolean cssBold = css != null && css.bold;
+        final boolean cssUnderline = css != null && css.underline;
+        final boolean bold = (style & HtmlDocument.BOLD) != 0 || cssBold;
+        final boolean underline = (style & HtmlDocument.UNDERLINE) != 0 || cssUnderline;
         final String s = visible(run.text);
-        text(x, y + 1, s, r, g, b, 255, 255, 255);
-        if ((style & HtmlDocument.BOLD) != 0) {
-            // Bold: the same text once more, one pixel to the right, without its background
+        text(x, y + 1, s, r, g, b, br, bg, bb);
+        if (bold) {
             for (int i = 0; i < s.length(); i++) {
                 final char c = s.charAt(i);
                 if (c != ' ') {
@@ -363,7 +395,7 @@ final class BrowserWindow extends WWindow {
                 }
             }
         }
-        if ((style & (HtmlDocument.LINK | HtmlDocument.UNDERLINE)) != 0) {
+        if ((style & HtmlDocument.LINK) != 0 || underline) {
             fill(x, y + CHAR_H, s.length() * CHAR_W, 1, r, g, b);
         }
     }

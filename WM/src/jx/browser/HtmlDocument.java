@@ -2,6 +2,8 @@ package jx.browser;
 
 import java.util.Vector;
 
+import jx.zero.Debug;
+
 /**
  * A web page for the browser: a tolerant HTML parser and a layout in lines of
  * a fixed width font.
@@ -14,6 +16,8 @@ import java.util.Vector;
  * Scripts and style sheets are skipped.
  */
 final class HtmlDocument {
+
+    private static final boolean debug = false;
 
     // Styles of a piece of text
     static final int BOLD = 1;
@@ -37,7 +41,40 @@ final class HtmlDocument {
         int style;
         String href;
         int indent;
+        CssStyle css;          // computed CSS style for this item
+        String[] elementPath;  // ancestor chain: tags from root to this item
     }
+
+    // One open element while parsing: tag, id and classes for CSS matching
+    private static final class Elem {
+        String tag;
+        String id;
+        String classes; // space-separated class names
+
+        /** A selector fragment like "div#main.warning" for matching. */
+        String fragment() {
+            StringBuffer b = new StringBuffer();
+            b.append(tag);
+            if (id != null && id.length() > 0) {
+                b.append('#').append(id);
+            }
+            if (classes != null) {
+                for (String c : classes.split(" ")) {
+                    if (c.length() > 0) {
+                        b.append('.').append(c);
+                    }
+                }
+            }
+            return b.toString();
+        }
+    }
+
+    // CSS rules gathered from <style> blocks and linked stylesheets
+    private CssRule[] rules = new CssRule[0];
+    // The stack of open elements while parsing
+    private final Vector elementStack = new Vector();
+    // Text collected inside a <style> block
+    private StringBuilder styleText;
 
     /** A piece of text on a line, starting at a column */
     static final class Run {
@@ -45,6 +82,7 @@ final class HtmlDocument {
         String text;
         int style;
         String href;
+        CssStyle css;
     }
 
     /** A line of the laid out page */
@@ -70,7 +108,13 @@ final class HtmlDocument {
 
     /** Parses a page; plain text is shown as it is */
     static HtmlDocument parse(String source, boolean plainText) {
+        return parse(source, plainText, new CssRule[0]);
+    }
+
+    /** Parses a page with CSS rules; plain text is shown as it is */
+    static HtmlDocument parse(String source, boolean plainText, CssRule[] cssRules) {
         final HtmlDocument doc = new HtmlDocument();
+        doc.rules = cssRules;
         if (plainText) {
             doc.pre = 1;
             doc.text(source);
@@ -149,8 +193,23 @@ final class HtmlDocument {
                 text("<" + tag + ">");
                 continue;
             }
-            if (!closing && (name.equals("script") || name.equals("style"))) {
+            if (!closing && name.equals("script")) {
                 i = skipTo(s, i, "</" + name);
+                continue;
+            }
+            if (!closing && name.equals("style")) {
+                // Capture everything up to the closing </style> tag
+                final int close = indexIgnoreCase(s, i, "</style");
+                if (close >= 0) {
+                    styleText = new StringBuilder(s.substring(i, close));
+                    i = skipTo(s, i, "</style");
+                } else {
+                    styleText = new StringBuilder(s.substring(i));
+                    i = n;
+                }
+                continue;
+            }
+            if (!closing && name.equals("link")) {
                 continue;
             }
             if (!closing && name.equals("title")) {
@@ -165,6 +224,23 @@ final class HtmlDocument {
                 startTag(name, tag);
             }
         }
+        // Apply CSS from <style> blocks found in this page
+        if (styleText != null && styleText.length() > 0) {
+            CssRule[] styleRules = CssParser.parse(styleText.toString());
+            rules = concat(rules, styleRules);
+            if (debug) {
+                Debug.out.println("HtmlDocument: parsed " + styleRules.length
+                    + " CSS rules from <style> block; total now " + rules.length);
+            }
+        }
+    }
+
+    /** Append b after a. */
+    private static CssRule[] concat(CssRule[] a, CssRule[] b) {
+        CssRule[] out = new CssRule[a.length + b.length];
+        System.arraycopy(a, 0, out, 0, a.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
+        return out;
     }
 
     /** The position after the '>' that follows "end" (case ignored), or the end of s */
@@ -199,6 +275,13 @@ final class HtmlDocument {
     }
 
     private void startTag(String name, String tag) {
+        // Push this element so CSS can match against the ancestor chain
+        final Elem elem = new Elem();
+        elem.tag = name;
+        elem.id = attribute(tag, "id");
+        elem.classes = attribute(tag, "class");
+        elementStack.addElement(elem);
+
         if (name.equals("br")) {
             add(BREAK, null);
         } else if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")) {
@@ -287,6 +370,10 @@ final class HtmlDocument {
     }
 
     private void endTag(String name) {
+        // <script> and <style> were never pushed onto the stack, so don't pop them
+        if (name.equals("script") || name.equals("style")) {
+            return;
+        }
         if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")) {
             add(PARAGRAPH, null);
         } else if (isHeading(name)) {
@@ -328,6 +415,10 @@ final class HtmlDocument {
             if (!links.isEmpty()) {
                 links.removeElementAt(links.size() - 1);
             }
+        }
+        // Pop this element from the stack
+        if (!elementStack.isEmpty()) {
+            elementStack.removeElementAt(elementStack.size() - 1);
         }
     }
 
@@ -496,6 +587,24 @@ final class HtmlDocument {
             }
         }
         item.style = style;
+        // Snapshot the element path for CSS matching
+        int stackSize = elementStack.size();
+        item.elementPath = new String[stackSize];
+        for (int k = 0; k < stackSize; k++) {
+            Elem e = (Elem) elementStack.elementAt(k);
+            item.elementPath[k] = e.fragment();
+        }
+        // Compute CSS style: later rules override earlier ones
+        CssStyle css = new CssStyle();
+        for (int k = 0; k < rules.length; k++) {
+            CssRule rule = rules[k];
+            if (selectorMatches(rule.selector, item.elementPath)) {
+                for (int d = 0; d < rule.count; d++) {
+                    applyDeclaration(css, rule.names[d], rule.values[d]);
+                }
+            }
+        }
+        item.css = css;
         items.addElement(item);
     }
 
@@ -616,6 +725,7 @@ final class HtmlDocument {
         final Run last = !runs.isEmpty() ? (Run) runs.lastElement() : null;
         int style = item.style;
         String href = item.href;
+        CssStyle css = item.css;
         if (isSpace) {
             // A space between two words of the same link belongs to the link, other spaces are plain
             if (last != null && last.href != null && same(last.href, href)) {
@@ -623,10 +733,12 @@ final class HtmlDocument {
             } else {
                 style = 0;
                 href = null;
+                css = null;
             }
         }
         if (last != null && last.col + last.text.length() == col
-                && last.style == style && same(last.href, href)) {
+                && last.style == style && same(last.href, href)
+                && sameCss(last.css, css)) {
             last.text = last.text + text;
             return;
         }
@@ -635,7 +747,19 @@ final class HtmlDocument {
         run.text = text;
         run.style = style;
         run.href = href;
+        run.css = css;
         runs.addElement(run);
+    }
+
+    private static boolean sameCss(CssStyle a, CssStyle b) {
+        if (a == null && b == null) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        return a.textColor == b.textColor && a.bgColor == b.bgColor
+            && a.bold == b.bold && a.italic == b.italic && a.underline == b.underline;
     }
 
     private static boolean same(String a, String b) {
@@ -789,4 +913,183 @@ final class HtmlDocument {
         }
         return String.valueOf((char) c);
     }
+
+    // ---------------------------------------------------------------- CSS
+
+    /** True if the CSS selector matches the element path (root to item). */
+    private boolean selectorMatches(String selector, String[] path) {
+        String[] parts = splitSelectorParts(selector);
+        int pi = path.length - 1;
+        for (int si = parts.length - 1; si >= 0; si--) {
+            SelPart part = parseSelectorPart(parts[si]);
+            boolean found = false;
+            while (pi >= 0) {
+                if (partMatches(part, path[pi])) {
+                    found = true;
+                    break;
+                }
+                pi--;
+            }
+            if (!found) {
+                return false;
+            }
+            pi--;
+        }
+        return true;
+    }
+
+    /** Split a selector into descendant parts on spaces. */
+    private static String[] splitSelectorParts(String selector) {
+        Vector v = new Vector();
+        int start = 0;
+        for (int i = 0; i < selector.length(); i++) {
+            if (selector.charAt(i) == ' ') {
+                String part = selector.substring(start, i).trim();
+                if (part.length() > 0) {
+                    v.addElement(part);
+                }
+                start = i + 1;
+            }
+        }
+        String last = selector.substring(start).trim();
+        if (last.length() > 0) {
+            v.addElement(last);
+        }
+        String[] out = new String[v.size()];
+        for (int k = 0; k < out.length; k++) {
+            out[k] = (String) v.elementAt(k);
+        }
+        return out;
+    }
+
+    /** Parse a selector part like "div#main.warning" into tag/id/classes. */
+    private SelPart parseSelectorPart(String s) {
+        SelPart p = new SelPart();
+        p.classes = new Vector();
+        int i = 0;
+        int n = s.length();
+        int tagEnd = n;
+        for (int k = 0; k < n; k++) {
+            char c = s.charAt(k);
+            if (c == '.' || c == '#') {
+                tagEnd = k;
+                break;
+            }
+        }
+        String tag = s.substring(0, tagEnd);
+        if (tag.length() == 0 || tag.equals("*")) {
+            p.tag = null;
+        } else {
+            p.tag = tag;
+        }
+        i = tagEnd;
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '.') {
+                int end = i + 1;
+                while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
+                    end++;
+                }
+                p.classes.addElement(s.substring(i + 1, end));
+                i = end;
+            } else if (c == '#') {
+                int end = i + 1;
+                while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
+                    end++;
+                }
+                p.id = s.substring(i + 1, end);
+                i = end;
+            } else {
+                i++;
+            }
+        }
+        return p;
+    }
+
+    /** True if the parsed part matches a parsed element fragment. */
+    private boolean partMatches(SelPart part, String fragment) {
+        SelPart f = parseSelectorPart(fragment);
+        if (part.tag != null && !part.tag.equals(f.tag)) {
+            return false;
+        }
+        if (part.id != null && !part.id.equals(f.id)) {
+            return false;
+        }
+        for (int k = 0; k < part.classes.size(); k++) {
+            String c = (String) part.classes.elementAt(k);
+            boolean found = false;
+            for (int m = 0; m < f.classes.size(); m++) {
+                if (c.equals(f.classes.elementAt(m))) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Apply one CSS declaration to a style. Unknown properties/values are ignored. */
+    private void applyDeclaration(CssStyle css, String name, String value) {
+        if (name.equals("color")) {
+            int c = parseColor(value);
+            if (c != -1) {
+                css.textColor = c;
+            }
+        } else if (name.equals("background-color")) {
+            int c = parseColor(value);
+            if (c != -1) {
+                css.bgColor = c;
+            }
+        } else if (name.equals("font-weight")) {
+            css.bold = value.equalsIgnoreCase("bold") || toInt(value, 0) >= 700;
+        } else if (name.equals("font-style")) {
+            css.italic = value.equalsIgnoreCase("italic");
+        } else if (name.equals("text-decoration")) {
+            css.underline = value.equalsIgnoreCase("underline");
+        } else if (name.equals("display")) {
+            css.displayNone = value.equalsIgnoreCase("none");
+        }
+    }
+
+    /** Parse a CSS color to 0xRRGGBB, or -1 if unknown. */
+    private int parseColor(String value) {
+        if (value.equalsIgnoreCase("black")) return 0x000000;
+        if (value.equalsIgnoreCase("silver")) return 0xC0C0C0;
+        if (value.equalsIgnoreCase("gray") || value.equalsIgnoreCase("grey")) return 0x808080;
+        if (value.equalsIgnoreCase("white")) return 0xFFFFFF;
+        if (value.equalsIgnoreCase("maroon")) return 0x800000;
+        if (value.equalsIgnoreCase("red")) return 0xFF0000;
+        if (value.equalsIgnoreCase("purple")) return 0x800080;
+        if (value.equalsIgnoreCase("fuchsia")) return 0xFF00FF;
+        if (value.equalsIgnoreCase("green")) return 0x008000;
+        if (value.equalsIgnoreCase("lime")) return 0x00FF00;
+        if (value.equalsIgnoreCase("olive")) return 0x808000;
+        if (value.equalsIgnoreCase("yellow")) return 0xFFFF00;
+        if (value.equalsIgnoreCase("navy")) return 0x000080;
+        if (value.equalsIgnoreCase("blue")) return 0x0000FF;
+        if (value.equalsIgnoreCase("teal")) return 0x008080;
+        if (value.equalsIgnoreCase("aqua")) return 0x00FFFF;
+        if (value.startsWith("#") && value.length() == 7) {
+            try {
+                int r = Integer.parseInt(value.substring(1, 3), 16);
+                int g = Integer.parseInt(value.substring(3, 5), 16);
+                int b = Integer.parseInt(value.substring(5, 7), 16);
+                return (r << 16) | (g << 8) | b;
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+        return -1;
+    }
+
+    /** One half of a selector match: tag, optional id, optional classes. */
+    private static final class SelPart {
+        String tag;
+        String id;
+        Vector classes;
+    }
 }
+

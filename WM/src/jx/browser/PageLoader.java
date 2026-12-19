@@ -3,6 +3,7 @@ package jx.browser;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
+import java.util.Vector;
 
 import jx.fs.FS;
 import jx.tls.Bytes;
@@ -18,6 +19,7 @@ import jx.zero.LookupHelper;
 import jx.zero.Memory;
 import jx.zero.MemoryManager;
 import jx.zero.Naming;
+import jx.zero.Debug;
 
 /**
  * Fetches a page in its own thread, so the window keeps working, and hands it
@@ -32,6 +34,8 @@ final class PageLoader implements Runnable {
 
     /** The USB stick's file system, as the web server names it */
     static final String FS_PORTAL = "USBFS";
+
+    private static final boolean debug = false;
 
     private static final int MAX_SIZE = 2 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 5;
@@ -67,6 +71,9 @@ final class PageLoader implements Runnable {
     public void run() {
         final Page page = new Page();
         page.url = url;
+        if (debug) {
+            Debug.out.println("PageLoader: start loading " + url + " (generation " + generation + ")");
+        }
         try {
             if (Url.isFile(url)) {
                 page.document = loadFile(Url.path(url));
@@ -77,7 +84,16 @@ final class PageLoader implements Runnable {
                     "This browser opens file: (the USB stick), http:// and https:// addresses, not " + url);
             }
         } catch (Throwable t) {
-            page.document = HtmlDocument.message("Cannot open the page", url + ": " + describe(t));
+            if (debug) {
+                Debug.out.println("PageLoader: failed loading " + url + ": " + t.getClass().getName()
+                    + ": " + (t.getMessage() != null ? t.getMessage() : ""));
+            }
+            final String cause = describe(t);
+            page.document = HtmlDocument.message("Cannot open the page",
+                url + ": " + t.getClass().getName() + " — " + cause);
+        }
+        if (debug) {
+            Debug.out.println("PageLoader: done loading " + url + " (generation " + generation + ")");
         }
         window.pageLoaded(generation, page);
     }
@@ -133,7 +149,10 @@ final class PageLoader implements Runnable {
             buffer.copyToByteArray(data, pos, 0, n);
             pos += n;
         }
-        return HtmlDocument.parse(decode(data, 0, length), !isHtmlName(name));
+        String bodyText = decode(data, 0, length);
+        // Fetch linked stylesheets from the USB stick and build CSS rules
+        CssRule[] cssRules = loadFileStyleSheets(bodyText, name, fs);
+        return HtmlDocument.parse(bodyText, !isHtmlName(name), cssRules);
     }
 
     private static Node lookup(FS fs, String name) {
@@ -147,6 +166,101 @@ final class PageLoader implements Runnable {
     private static boolean isHtmlName(String name) {
         final String n = name.toLowerCase();
         return n.endsWith(".html") || n.endsWith(".htm") || n.indexOf('.') < 0;
+    }
+
+    // ---------------------------------------------------------------- file: stylesheets
+
+    /** Fetch every <link rel="stylesheet" href="..."> referenced in html, resolved
+     *  relative to the current file's directory on the USB stick, and return the
+     *  combined CSS rules. */
+    private CssRule[] loadFileStyleSheets(String html, String currentFile, FS fs) {
+        Vector urls = extractStyleSheetUrls(html, currentFile);
+        if (debug) {
+            Debug.out.println("PageLoader: found " + urls.size() + " stylesheet(s) for file: " + currentFile);
+        }
+        StringBuffer allCss = new StringBuffer();
+        for (int k = 0; k < urls.size(); k++) {
+            String resolved = (String) urls.elementAt(k);
+            if (debug) {
+                Debug.out.println("PageLoader: reading stylesheet " + resolved);
+            }
+            try {
+                String cssText = readCssFile(fs, resolved);
+                if (cssText != null && cssText.length() > 0) {
+                    if (debug) {
+                        Debug.out.println("PageLoader: stylesheet " + resolved + " loaded "
+                            + cssText.length() + " bytes");
+                    }
+                    if (allCss.length() > 0) {
+                        allCss.append('\n');
+                    }
+                    allCss.append(cssText);
+                } else if (debug) {
+                    Debug.out.println("PageLoader: stylesheet " + resolved + " returned no content");
+                }
+            } catch (Throwable t) {
+                if (debug) {
+                    Debug.out.println("PageLoader: stylesheet " + resolved + " failed: "
+                        + t.getClass().getName() + ": " + (t.getMessage() != null ? t.getMessage() : ""));
+                }
+                // A failed stylesheet must not break the page
+            }
+        }
+        if (allCss.length() == 0) {
+            if (debug) {
+                Debug.out.println("PageLoader: no CSS loaded for file: " + currentFile);
+            }
+            return new CssRule[0];
+        }
+        CssRule[] rules = CssParser.parse(allCss.toString());
+        if (debug) {
+            Debug.out.println("PageLoader: parsed " + rules.length + " CSS rules for file: " + currentFile);
+        }
+        return rules;
+    }
+
+    /** Read a CSS file from the USB stick and return its text, or null. */
+    private String readCssFile(FS fs, String path) throws Exception {
+        String name = path;
+        while (name.startsWith("/")) {
+            name = name.substring(1);
+        }
+        if (name.length() == 0) {
+            if (debug) {
+                Debug.out.println("PageLoader: readCssFile: empty path " + path);
+            }
+            return null;
+        }
+        Node node = lookup(fs, name);
+        if (node == null || node.isDirectory()) {
+            if (debug) {
+                Debug.out.println("PageLoader: readCssFile: not found or directory " + path);
+            }
+            return null;
+        }
+        int length = node.getLength();
+        if (length > MAX_SIZE) {
+            if (debug) {
+                Debug.out.println("PageLoader: readCssFile: too large " + path + " (" + length + " bytes)");
+            }
+            return null;
+        }
+        if (debug) {
+            Debug.out.println("PageLoader: readCssFile: reading " + path + " (" + length + " bytes)");
+        }
+        MemoryManager mm = (MemoryManager) naming.lookup("MemoryManager");
+        Memory buffer = mm.alloc(4096);
+        byte[] data = new byte[length];
+        int pos = 0;
+        while (pos < length) {
+            int n = node.read(buffer, pos, Math.min(length - pos, buffer.size()));
+            if (n <= 0) {
+                break;
+            }
+            buffer.copyToByteArray(data, pos, 0, n);
+            pos += n;
+        }
+        return decode(data, 0, length);
     }
 
     // ---------------------------------------------------------------- http://
@@ -189,8 +303,8 @@ final class PageLoader implements Runnable {
             final Receiver receiver = request(address, host, port, Url.path(current), secure);
             final byte[] answer = receiver.answer();
             if (receiver.error != null && answer.length == 0) {
-                page.document = HtmlDocument.message("Secure connection failed",
-                    "The TLS connection to " + host + ":" + port + " failed: " + receiver.error);
+                page.document = HtmlDocument.message("Connection failed",
+                    "The connection to " + host + ":" + port + " failed: " + receiver.error);
                 return;
             }
             page.security = secure ? "encrypted (TLS 1.3), certificate not verified" : null;
@@ -224,9 +338,175 @@ final class PageLoader implements Runnable {
                     current + " is " + type + ", not text.");
                 return;
             }
-            page.document = HtmlDocument.parse(decode(answer, headerEnd, bodyLength), plain);
+            String bodyText = decode(answer, headerEnd, bodyLength);
+            // Fetch linked stylesheets and build CSS rules
+            CssRule[] cssRules = loadStyleSheets(bodyText, current);
+            page.document = HtmlDocument.parse(bodyText, plain, cssRules);
             return;
         }
+    }
+
+    // ---------------------------------------------------------------- stylesheets
+
+    /** Fetch every <link rel="stylesheet" href="..."> referenced in html, resolved
+     *  relative to base, and return the combined CSS rules. */
+    private CssRule[] loadStyleSheets(String html, String base) {
+        Vector urls = extractStyleSheetUrls(html, base);
+        if (debug) {
+            Debug.out.println("PageLoader: found " + urls.size() + " stylesheet(s) for " + base);
+        }
+        StringBuffer allCss = new StringBuffer();
+        for (int k = 0; k < urls.size(); k++) {
+            String cssUrl = (String) urls.elementAt(k);
+            if (debug) {
+                Debug.out.println("PageLoader: fetching stylesheet " + cssUrl);
+            }
+            try {
+                String cssText = fetchCssText(cssUrl);
+                if (cssText != null && cssText.length() > 0) {
+                    if (debug) {
+                        Debug.out.println("PageLoader: stylesheet " + cssUrl + " loaded "
+                            + cssText.length() + " bytes");
+                    }
+                    if (allCss.length() > 0) {
+                        allCss.append('\n');
+                    }
+                    allCss.append(cssText);
+                } else if (debug) {
+                    Debug.out.println("PageLoader: stylesheet " + cssUrl + " returned no content");
+                }
+            } catch (Throwable t) {
+                if (debug) {
+                    Debug.out.println("PageLoader: stylesheet " + cssUrl + " failed: "
+                        + t.getClass().getName() + ": " + (t.getMessage() != null ? t.getMessage() : ""));
+                }
+                // A failed stylesheet must not break the page
+            }
+        }
+        if (allCss.length() == 0) {
+            if (debug) {
+                Debug.out.println("PageLoader: no CSS loaded for " + base);
+            }
+            return new CssRule[0];
+        }
+        CssRule[] rules = CssParser.parse(allCss.toString());
+        if (debug) {
+            Debug.out.println("PageLoader: parsed " + rules.length + " CSS rules for " + base);
+        }
+        return rules;
+    }
+
+    /** Extract stylesheet URLs from HTML, resolved relative to base. */
+    private static Vector extractStyleSheetUrls(String html, String base) {
+        Vector urls = new Vector();
+        int i = 0;
+        while (i < html.length()) {
+            int link = html.indexOf("<link", i);
+            if (link < 0) {
+                break;
+            }
+            int end = html.indexOf('>', link);
+            if (end < 0) {
+                break;
+            }
+            String tag = html.substring(link, end + 1);
+            String rel = HtmlDocument.attribute(tag, "rel");
+            if ("stylesheet".equalsIgnoreCase(rel)) {
+                String href = HtmlDocument.attribute(tag, "href");
+                if (href != null && href.length() > 0) {
+                    urls.addElement(Url.resolve(base, href));
+                }
+            }
+            i = end + 1;
+        }
+        return urls;
+    }
+
+    /** Fetch a URL over HTTP(S) and return the body as text, or null on failure. */
+    private String fetchCssText(String urlString) throws Exception {
+        final String root = Url.root(urlString);
+        final boolean secure = Url.isHttps(urlString);
+        String hostPort = root.substring(Url.schemeLength(urlString));
+        String host = hostPort;
+        int port = secure ? 443 : 80;
+        final int colon = hostPort.indexOf(':');
+        if (colon >= 0) {
+            host = hostPort.substring(0, colon);
+            port = toInt(hostPort.substring(colon + 1));
+        }
+        if (port <= 0 || port > 65535) {
+            return null;
+        }
+        final NetInit net = (NetInit) naming.lookup("NET");
+        if (net == null) {
+            return null;
+        }
+        IPAddress address;
+        if (isIPv4(host)) {
+            address = new IPv4Address(host);
+        } else {
+            address = net.resolve(host);
+            if (address == null) {
+                return null;
+            }
+        }
+        final Socket socket = new Socket(address.toString(), port);
+        String path = Url.path(urlString);
+        final String request = "GET " + path + " HTTP/1.0\r\n"
+            + "Host: " + host + (port != (secure ? 443 : 80) ? ":" + port : "") + "\r\n"
+            + "User-Agent: JavaOS-Browser\r\n"
+            + "Accept: text/css\r\n"
+            + "Connection: close\r\n\r\n";
+        Receiver receiver;
+        if (secure) {
+            final Clock clock = (Clock) naming.lookup("Clock");
+            final CPUManager cpu0 = (CPUManager) naming.lookup("CPUManager");
+            final TlsClient tls = new TlsClient(socket.getInputStream(), socket.getOutputStream(), host,
+                seed(clock, cpu0));
+            receiver = new Receiver(tls, toBytes(request));
+        } else {
+            final OutputStream out = socket.getOutputStream();
+            out.write(toBytes(request));
+            out.flush();
+            receiver = new Receiver(socket.getInputStream());
+        }
+        new Thread(receiver, "Browser-CssLoader").start();
+        final Clock clock = (Clock) naming.lookup("Clock");
+        final CPUManager cpu = (CPUManager) naming.lookup("CPUManager");
+        int lastCount = 0;
+        int lastChange = clock.getTimeInMillis();
+        while (!receiver.done) {
+            final int count = receiver.count;
+            final int now = clock.getTimeInMillis();
+            if (count != lastCount) {
+                lastCount = count;
+                lastChange = now;
+                if (complete(receiver.data, count)) {
+                    break;
+                }
+            } else if (now - lastChange > (count == 0 ? ANSWER_MILLIS : QUIET_MILLIS)) {
+                break;
+            }
+            if (count >= MAX_SIZE) {
+                break;
+            }
+            cpu.yield();
+        }
+        new Thread(new Closer(socket), "Browser-CssClose").start();
+        final byte[] answer = receiver.answer();
+        if (answer.length == 0) {
+            return null;
+        }
+        final int headerEnd = headerEnd(answer, answer.length);
+        if (headerEnd < 0) {
+            return null;
+        }
+        int bodyLength = answer.length - headerEnd;
+        final String contentLength = headerValue(decode(answer, 0, headerEnd), "content-length");
+        if (contentLength != null) {
+            bodyLength = Math.min(bodyLength, toInt(contentLength));
+        }
+        return decode(answer, headerEnd, bodyLength);
     }
 
     /** Sends the request and receives the whole answer, header and body */
@@ -343,7 +623,7 @@ final class PageLoader implements Runnable {
         volatile byte[] data = new byte[8192];
         volatile int count;
         volatile boolean done;
-        /** What went wrong in the TLS handshake, or null */
+        /** What went wrong in the handshake or read, or null */
         volatile String error;
 
         Receiver(InputStream in) {
@@ -388,8 +668,8 @@ final class PageLoader implements Runnable {
                     count++;
                 }
             } catch (Throwable t) {
-                // the connection is closed; over TLS, say why
-                if (tls != null && count == 0) {
+                // the connection failed or was closed; report why
+                if (count == 0) {
                     error = t.getMessage() != null ? t.getMessage() : t.getClass().getName();
                 }
             }
