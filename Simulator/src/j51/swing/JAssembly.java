@@ -117,7 +117,8 @@ public class JAssembly extends J51Panel
                         @Override
 			public Class getColumnClass(int c)
 			{
-				return getValueAt(0, c).getClass();
+				// fixed per column, so an empty table (no code loaded yet) still has a type
+				return c == 0 ? Boolean.class : String.class;
 			}
 
                         @Override
@@ -182,7 +183,7 @@ public class JAssembly extends J51Panel
 	
 		int from = pcs.size();
 		for (int i = 0; i < 1000; i++){
-			if (pc >= cpu.getCodeSize()){
+			if (!cpu.isCodeAt(pc)){
 				completed = true;
 				break;
 			}

@@ -27,7 +27,7 @@ public class JCode extends JData
 	{
 		if (cpu != null) {
 			int pc = cpu.pc();
-			boolean visiblePc = pc >= 0 && pc < cpu.getCodeSize();
+			boolean visiblePc = cpu.isCodeAt(pc);
 			if (visiblePc) {
 				int visible = getVisibleByteCount();
 				if (!followingPc && visible > 0
@@ -69,7 +69,7 @@ public class JCode extends JData
 	public void setCpu(iCPU cpu)
 	{
 		super.setCpu(cpu);
-		setTop(cpu.getCodeSize());
+		setTop(cpu.getAddressTop());
 	}
 	
 }
