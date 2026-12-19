@@ -1,5 +1,7 @@
 package jCPU.RiscV;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -19,6 +21,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  *       frames (one per millisecond), so the port looks connected.</li>
  *   <li>Every other register reads back the last value written.</li>
  * </ul>
+ * Output goes to the console stream, or to a host attached with
+ * {@link #attach} (e.g. a TCP client, see {@link Esp32c3TcpConsole}); a host
+ * gets bytes when the firmware flushes (WR_DONE) or fills the 64-byte FIFO.
  */
 public final class Esp32c3UsbSerialJtag implements RegisterPeripheral {
     public static final int EP1 = 0x00, EP1_CONF = 0x04, INT_RAW = 0x08, INT_ST = 0x0C;
@@ -32,10 +37,57 @@ public final class Esp32c3UsbSerialJtag implements RegisterPeripheral {
     private final ConcurrentLinkedQueue<Byte> input = new ConcurrentLinkedQueue<>();
     private final int[] regs = new int[0x100 / 4];
     private int intRaw = INT_SERIAL_IN_EMPTY;
+    public static final int FIFO_SIZE = 64;
+    private volatile OutputStream host;
+    private int unflushed;
 
     public Esp32c3UsbSerialJtag(PrintStream out, Esp32c3Clock clock) {
         this.out = out;
         this.clock = clock;
+    }
+
+    /** Sends output to {@code host} instead of the console stream, until {@link #detach}. */
+    public void attach(OutputStream host) {
+        this.host = host;
+        unflushed = 0;
+    }
+
+    /** Output goes back to the console stream. */
+    public void detach() {
+        host = null;
+    }
+
+    public boolean attached() {
+        return host != null;
+    }
+
+    private void send(int b) {
+        OutputStream h = host;
+        if (h == null) {
+            out.write(b);
+            out.flush();
+            return;
+        }
+        try {
+            h.write(b);
+            if (++unflushed >= FIFO_SIZE) {
+                flushHost();
+            }
+        } catch (IOException e) {
+            detach();   // the host went away
+        }
+    }
+
+    private void flushHost() {
+        OutputStream h = host;
+        unflushed = 0;
+        if (h != null) {
+            try {
+                h.flush();
+            } catch (IOException e) {
+                detach();
+            }
+        }
     }
 
     /** Queues bytes as if the host had sent them. */
@@ -74,12 +126,11 @@ public final class Esp32c3UsbSerialJtag implements RegisterPeripheral {
     public void writeWord(int offset, int value) {
         switch (offset) {
         case EP1:
-            out.write(value & 0xFF);
-            out.flush();
+            send(value & 0xFF);
             break;
         case EP1_CONF:
             if ((value & WR_DONE) != 0) {
-                out.flush();
+                flushHost();
                 intRaw |= INT_SERIAL_IN_EMPTY;
             }
             break;

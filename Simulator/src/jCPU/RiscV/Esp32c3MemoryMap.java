@@ -113,6 +113,16 @@ public final class Esp32c3MemoryMap {
         peripherals.add(new Mapping(base, size, p));
     }
 
+    /** The first registered peripheral of {@code type}, or null. */
+    public <T> T peripheral(Class<T> type) {
+        for (Mapping m : peripherals) {
+            if (type.isInstance(m.peripheral)) {
+                return type.cast(m.peripheral);
+            }
+        }
+        return null;
+    }
+
     /** Sets the flash contents that the IROM/DROM windows read from. */
     public void setFlash(byte[] flash) {
         this.flash = flash;

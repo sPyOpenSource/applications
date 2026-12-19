@@ -79,7 +79,7 @@ public class Esp32c3FirmwareLoaderTest {
     }
 
     /** Bootloader at 0, partition table at 0x8000 (nvs, factory app), app at 0x10000. */
-    private static byte[] mergedImage() {
+    static byte[] mergedImage() {
         byte[] flash = new byte[0x20000];
         Arrays.fill(flash, (byte) 0xFF);
         writeApp(flash, 0, 0x403CBF10, new int[] {0x3FCD5830}, new byte[][] {{1, 2, 3, 4}});

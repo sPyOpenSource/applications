@@ -93,13 +93,13 @@ public final class Esp32c3Systimer implements RegisterPeripheral {
         }
     }
 
-    /** True if any enabled comparator interrupt is raised. */
     /** INT_ST: bit n set while comparator n's interrupt is raised and enabled. */
     public int interruptStatus() {
         updateComparators();
         return intRaw & regs[INT_ENA / 4];
     }
 
+    /** True if any enabled comparator interrupt is raised. */
     public boolean interruptPending() {
         updateComparators();
         return (intRaw & regs[INT_ENA / 4]) != 0;

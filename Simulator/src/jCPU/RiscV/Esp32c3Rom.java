@@ -128,7 +128,36 @@ public final class Esp32c3Rom {
      * @param pc
      * @return  */
     public boolean handles(int pc) {
-        return pc >= Esp32c3MemoryMap.ROM_BASE && pc < ROM_END;
+        if (pc >= Esp32c3MemoryMap.ROM_BASE && pc < ROM_END) {
+            return true;
+        }
+        for (int h : hookAddresses) {   // usually empty or one entry
+            if (h == pc) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int[] hookAddresses = new int[0];
+    private final Map<Integer, String> hookNames = new HashMap<>();
+
+    /**
+     * Replaces the firmware function at {@code addr} (its first instruction)
+     * with a Java stub: when the PC reaches it, the stub runs and the function
+     * returns to ra, as a ROM stub does. For one specific build only, since
+     * the address is that build's.
+     */
+    public void hook(int addr, String name, Stub s) {
+        stubs.put(addr, s);
+        hookNames.put(addr, name);
+        hookAddresses = java.util.Arrays.copyOf(hookAddresses, hookAddresses.length + 1);
+        hookAddresses[hookAddresses.length - 1] = addr;
+    }
+
+    /** Hooks {@code addr} to return {@code value} at once. */
+    public void hookReturn(int addr, String name, int value) {
+        hook(addr, name, cpu -> ret(cpu, value));
     }
 
     /** Name of the ROM entry point at {@code addr}, or null.
@@ -202,7 +231,7 @@ public final class Esp32c3Rom {
     public void call(CPU cpu) throws BusErrorException {
         int pc = cpu.pc();
         Stub s = stubs.get(pc);
-        String name = SYMBOLS.getOrDefault(pc, "?");
+        String name = hookNames.getOrDefault(pc, SYMBOLS.getOrDefault(pc, "?"));
         if (s == null) {
             throw new BusErrorException(pc, "call to unimplemented ROM function " + name
                     + " from 0x" + Integer.toHexString(cpu.reg[1]));

@@ -155,6 +155,8 @@ public final class Esp32c3Loader {
             }
         }
         sim.rom.initData(chip.size());
+        applyFirmwareHooks(sim, appElfSha256(flash, app));
+        startTcpConsole(mem);
         sim.reset();
         sim.setFetchFromMemoryMap(true);
         sim.setTrapHandling(true);
@@ -163,6 +165,113 @@ public final class Esp32c3Loader {
         // region out of its heap until the scheduler starts.
         sim.reg[2] = ROM_STACK_TOP;
         return sim;
+    }
+
+    /**
+     * With -Desp32c3.usb.port=PORT (0 = any free port), serves the USB
+     * Serial/JTAG console on 127.0.0.1:PORT, so a host tool can talk to the
+     * firmware (see {@link Esp32c3TcpConsole}).
+     */
+    static Esp32c3TcpConsole startTcpConsole(Esp32c3MemoryMap mem) {
+        String port = "5555";//System.getProperty("esp32c3.usb.port");
+        if (port == null || port.isEmpty()) {
+            return null;
+        }
+        try {
+            Esp32c3TcpConsole console = new Esp32c3TcpConsole(mem.peripheral(Esp32c3UsbSerialJtag.class), Integer.parseInt(port));
+            System.err.println("simulator: USB Serial/JTAG console on tcp://127.0.0.1:" + console.port());
+            return console;
+        } catch (java.io.IOException | NumberFormatException e) {
+            throw new IllegalArgumentException("cannot serve the USB console on port " + port + ": " + e.getMessage(), e);
+        }
+    }
+
+    /** esp_app_desc_t, at the start of the app's first segment: magic, and the ELF's SHA-256 at +0x90. */
+    static final int APP_DESC_MAGIC = 0xABCD5432, APP_DESC_ELF_SHA256 = 0x90;
+
+    /** The app's ELF SHA-256 from its esp_app_desc_t, as hex; "" if the image has none. */
+    public static String appElfSha256(byte[] flash, AppImage app) {
+        if (app.segments.isEmpty()) {
+            return "";
+        }
+        int d = app.segments.get(0).fileOffset;
+        if (d + APP_DESC_ELF_SHA256 + 32 > flash.length || u32(flash, d) != APP_DESC_MAGIC) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 32; i++) {
+            sb.append(String.format("%02x", flash[d + APP_DESC_ELF_SHA256 + i] & 0xFF));
+        }
+        return sb.toString();
+    }
+
+    public static final int ESP_OK = 0, ESP_ERR_INVALID_ARG = 0x102;
+    /** ELF SHA-256 of FlintJVM V0.8.1 for ESP32-C3FH4 (ESP-IDF v5.5.4). */
+    public static final String FLINTJVM_0_8_1_C3 = "419c15b39f2ed9e03bb67f8c64ae02be27fde39ca61c317d19ae87ff614508ae";
+    /** esp_wifi_init in that build. */
+    public static final int FLINTJVM_0_8_1_C3_ESP_WIFI_INIT = 0x42083f14;
+    /** The Wi-Fi library's "is Wi-Fi initialised" check (returns 1 when it is), called by every esp_wifi_* API. */
+    public static final int FLINTJVM_0_8_1_C3_WIFI_IS_INIT = 0x420836cc;
+    /**
+     * Posts an esp_wifi_* request (a heap message, type in byte 0) to the
+     * Wi-Fi task and waits for the result; every API ends here.
+     */
+    public static final int FLINTJVM_0_8_1_C3_WIFI_API_REQUEST = 0x42082b64;
+    /** Offset of _free in that build's Wi-Fi OS adapter table (g_osi_funcs_p), as the firmware uses it. */
+    static final int OSI_FREE = 0xb0;
+
+    /**
+     * Patches known builds where the simulator cannot follow the firmware.
+     * Wi-Fi runs in ROM tasks (ppTask) that are not emulated, so for FlintJVM
+     * V0.8.1 Wi-Fi is faked: esp_wifi_init only installs the OS adapter table
+     * from its config and succeeds, Wi-Fi reports itself
+     * initialised, and every esp_wifi_* request succeeds at once without
+     * doing anything (its message is freed as the Wi-Fi task would). Get
+     * functions leave their outputs unwritten; no station ever connects.
+     * Hooks are matched by the app's ELF SHA-256, so other builds are never
+     * patched. Run with -Desp32c3.hooks=false to turn them off.
+     */
+    /** Adafruit CircuitPython 10.3.2 for the Seeed Studio XIAO ESP32C3: ELF SHA-256 from its esp_app_desc_t. */
+    public static final String CIRCUITPYTHON_10_3_2_XIAO_C3 = "d2067aedef7174891f6706d667a07e23e679e38f66ebbf78df9a59bc9eb96f60";
+    /**
+     * supervisor_start_bluetooth() in that build. It returns at once when the
+     * BLE workflow is off; otherwise it enables the Bluetooth controller,
+     * which needs the ROM's Bluetooth stack.
+     */
+    public static final int CIRCUITPYTHON_10_3_2_XIAO_C3_START_BLUETOOTH = 0x42021a64;
+
+    static void applyFirmwareHooks(CPU sim, String elfSha256) {
+        if (!Boolean.parseBoolean(System.getProperty("esp32c3.hooks", "true"))) {
+            return;
+        }
+        if (CIRCUITPYTHON_10_3_2_XIAO_C3.equals(elfSha256)) {
+            sim.rom.hook(CIRCUITPYTHON_10_3_2_XIAO_C3_START_BLUETOOTH, "supervisor_start_bluetooth", cpu -> { });
+            System.err.println("simulator: Bluetooth is not emulated; the BLE workflow stays off");
+        }
+        if (FLINTJVM_0_8_1_C3.equals(elfSha256)) {
+            Esp32c3Rom rom = sim.rom;
+            // esp_wifi_init(const wifi_init_config_t *config): keeps only what the rest of the
+            // Wi-Fi library reads, the OS adapter table (config->osi_funcs, the first field)
+            rom.hook(FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, "esp_wifi_init", cpu -> {
+                int config = cpu.reg[10];
+                if (config == 0) {
+                    cpu.reg[10] = ESP_ERR_INVALID_ARG;
+                    return;
+                }
+                cpu.memoryMap.write32(Esp32c3Rom.address("g_osi_funcs_p"), cpu.memoryMap.read32(config));
+                cpu.reg[10] = ESP_OK;
+            });
+            rom.hookReturn(FLINTJVM_0_8_1_C3_WIFI_IS_INIT, "wifi_is_initialised", 1);
+            rom.hook(FLINTJVM_0_8_1_C3_WIFI_API_REQUEST, "wifi_api_request", cpu -> {
+                int msg = cpu.reg[10];
+                if (msg != 0) {
+                    int osi = cpu.memoryMap.read32(Esp32c3Rom.address("g_osi_funcs_p"));
+                    rom.callFirmware(cpu, cpu.memoryMap.read32(osi + OSI_FREE), msg);
+                }
+                cpu.reg[10] = ESP_OK;
+            });
+            System.err.println("simulator: Wi-Fi is not emulated; esp_wifi_* calls succeed without doing anything");
+        }
     }
 
     /**
@@ -258,6 +367,6 @@ public final class Esp32c3Loader {
 
         CPU sim = loadFirmware(flash);
         sim.rom.trace = Boolean.getBoolean("esp32c3.romtrace"); // -Desp32c3.romtrace=true
-        sim.go(0);
+        sim.runUntilHalt(); // firmware idles waiting for input; stop with Ctrl-C
     }
 }

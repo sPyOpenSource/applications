@@ -86,7 +86,7 @@ public class CPU implements iCPU {
     // csrRegisters for display) because the interrupt check reads it every step.
     public static final int MSTATUS = 0x300, MTVEC = 0x305, MEPC = 0x341, MCAUSE = 0x342, MTVAL = 0x343;
     public static final int MSTATUS_MIE = 1 << 3, MSTATUS_MPIE = 1 << 7, MSTATUS_MPP = 3 << 11;
-    public static final int CAUSE_BREAKPOINT = 3, CAUSE_ECALL_M = 11, CAUSE_INTERRUPT = 0x80000000;
+    public static final int CAUSE_ILLEGAL_INSTRUCTION = 2, CAUSE_BREAKPOINT = 3, CAUSE_ECALL_M = 11, CAUSE_INTERRUPT = 0x80000000;
     /** ESP32-C3 machine performance counter (cycle count), CSR 0x7E2. */
     public static final int MPCCR = 0x7E2;
     private int mstatus;
@@ -453,6 +453,17 @@ public class CPU implements iCPU {
         return code.read(addr);
     }
 
+    /**
+     * Runs firmware until it halts (e.g. a ROM software reset) or faults, with
+     * no step limit: an RTOS idles forever while it waits for input.
+     */
+    public void runUntilHalt() throws BusErrorException {
+        while (haltReason == null) {
+            step();
+        }
+        dumpRegisters("halted: " + haltReason);
+    }
+
     @Override
     public void go(int limit) throws Exception{
         int steps = 0;
@@ -525,6 +536,12 @@ public class CPU implements iCPU {
             int instr = fetchInstruction();
             if (instrLength == 2 && instr == Rvc.ILLEGAL && DEBUGGING) {
                 System.out.println("Illegal compressed instruction at 0x" + Integer.toHexString(pc));
+            }
+            if (trapHandling && instr == Rvc.ILLEGAL) {
+                // e.g. the "unimp" ESP-IDF's abort() uses to enter its panic handler
+                trap(CAUSE_ILLEGAL_INSTRUCTION, pc, readMem16(pc) & 0xFFFF);
+                cc++;
+                return 1;
             }
 
             // Retrieve the least significant seven bits of the instruction
@@ -662,6 +679,10 @@ public class CPU implements iCPU {
             default:
                     if (DEBUGGING) {
                             System.out.println("Opcode " + opcode + " not yet implemented");
+                    }
+                    if (trapHandling) {
+                        trap(CAUSE_ILLEGAL_INSTRUCTION, pc, instr);
+                        offsetPC = true;
                     }
                     break;
             }

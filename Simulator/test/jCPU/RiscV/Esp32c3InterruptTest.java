@@ -200,7 +200,7 @@ public class Esp32c3InterruptTest {
         CPU cpu = load(new int[] {0});
         int st = Esp32c3MemoryMap.SYSTIMER_BASE;
         cpu.memoryMap.write32(st + Esp32c3Systimer.TARGET0_HI, 0);
-        cpu.memoryMap.write32(st + Esp32c3Systimer.TARGET0_LO, 16);     // 1 us at 16 MHz
+        cpu.memoryMap.write32(st + Esp32c3Systimer.TARGET0_HI + 4, 16);     // 1 us at 16 MHz
         cpu.memoryMap.write32(st + Esp32c3Systimer.COMP0_LOAD, 1);
         cpu.memoryMap.write32(st + Esp32c3Systimer.CONF, cpu.memoryMap.read32(st + Esp32c3Systimer.CONF) | (1 << 24));
         cpu.memoryMap.write32(st + Esp32c3Systimer.INT_ENA, 1);
