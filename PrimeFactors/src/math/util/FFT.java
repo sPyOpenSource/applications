@@ -99,9 +99,23 @@ public class FFT {
         }
     }
 
+    /** Barrett reduction constant for {@link #mod}: floor(2<sup>64</sup> / mod).
+     *  Because mod is an odd prime, it does not divide 2<sup>64</sup>, so this
+     *  is also floor((2<sup>64</sup> - 1) / mod), which is what
+     *  {@code Long.divideUnsigned(-1L, mod)} computes.
+     */
+    private static final long barrettMu = Long.divideUnsigned(-1L, mod);
+
     /** Computes the product of its parameters mod 70383776563201.
      *  The parameters must each be nonnegative and contain at most
      *  47 significant bits.
+     *  <p>
+     *  When the modulus is {@link #mod}, the three reductions are performed
+     *  with the Barrett constant {@link #barrettMu} instead of hardware
+     *  division; for any other modulus the {@code %} operator is used as
+     *  before.  Both paths return exactly the same value, but the Barrett
+     *  path avoids the slow 64-bit division instructions, which dominate
+     *  the cost of the FFT butterflies.
      */
     public static long modmult(long a, long b, long mod) {
         long loa = a & 0xffffL;  // The low-order 16 bits.
@@ -113,9 +127,34 @@ public class FFT {
         lo += (mid << 16) & 0xffffffffL;   // 33 bits.
         long hi = hia * hib + (mid >>> 16) + (lo >>> 32); // 63 bits.
         lo = lo & 0xffffffffL;  // 32 bits.
-        long result = hi % mod;  // 47 bits.
-        result = ((result << 16) | (lo >>> 16)) % mod;  // 47 bits.
-        result = ((result << 16) | (lo & 0xffffL)) % mod;
+        long result;
+        if (mod == FFT.mod) {
+            result = barrettReduce(hi);  // 47 bits.
+            result = barrettReduce((result << 16) | (lo >>> 16));  // 47 bits.
+            result = barrettReduce((result << 16) | (lo & 0xffffL));
+        } else {
+            result = hi % mod;  // 47 bits.
+            result = ((result << 16) | (lo >>> 16)) % mod;  // 47 bits.
+            result = ((result << 16) | (lo & 0xffffL)) % mod;
+        }
         return result;
+    }
+
+    /** Returns <tt>y % mod</tt> for <tt>0 <= y < 2**63</tt>, using one
+     *  multiplication instead of a hardware division.
+     *  <p>
+     *  With <tt>barrettMu = floor(2**64 / mod)</tt>, write
+     *  <tt>barrettMu = (2**64 - delta) / mod</tt> with
+     *  <tt>0 <= delta < mod</tt>.  Then
+     *  <tt>y * barrettMu / 2**64</tt> lies in
+     *  <tt>(y / mod - y / 2**64, y / mod]</tt>, and <tt>y < 2**63</tt>
+     *  makes the error term less than 1/2, so
+     *  <tt>floor(y * barrettMu / 2**64)</tt> is either <tt>floor(y / mod)</tt>
+     *  or one less.  Hence <tt>r</tt> below lies in <tt>[0, 2 * mod)</tt>
+     *  and a single conditional subtraction produces the exact remainder.
+     */
+    private static long barrettReduce(long y) {
+        long r = y - Math.multiplyHigh(y, barrettMu) * mod;
+        return r >= mod ? r - mod : r;
     }
 }

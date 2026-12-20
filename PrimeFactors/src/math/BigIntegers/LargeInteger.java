@@ -208,11 +208,35 @@ public class LargeInteger extends BigInteger
     return new LargeInteger(digits, offset, length, -1 * negative, displayBase);
   }
   
+  /**
+   * Throws {@link ArithmeticException} if an FFT-based convolution could
+   * produce a coefficient that is not smaller than the FFT modulus, in
+   * which case the coefficients wrap modulo <tt>FFT.mod</tt> and the result
+   * would be silently wrong.  Every coefficient of the convolution is a sum
+   * of at most <tt>terms</tt> products of two base-2<sup>16</sup> digits,
+   * each less than (2<sup>16</sup>-1)<sup>2</sup>, so the convolution is
+   * exact provided <tt>terms * (2**16 - 1)**2 &lt; FFT.mod</tt>.
+   *
+   * @param terms upper bound on the number of products summed into any one
+   *          coefficient of the convolution
+   */
+  private static void checkConvolutionSize(long terms) {
+    if (terms * 0xffffL * 0xffffL >= FFT.mod) {
+      throw new ArithmeticException("FFT convolution: up to " + terms
+          + " terms per coefficient could exceed the modulus " + FFT.mod
+          + " (limit: " + (FFT.mod / (0xffffL * 0xffffL)) + " terms)");
+    }
+  }
+
 public LargeInteger multiply(LargeInteger other) {
     if (length >= 0x40000000 || other.length >= 0x40000000)
       throw new OutOfMemoryError();
     int len = length + other.length;
     if (len > 0x40000000) throw new OutOfMemoryError();
+
+    // A coefficient of the convolution is a sum of at most
+    // min(length, other.length) products of two base-2**16 digits.
+    checkConvolutionSize(Math.min(length, other.length));
 
     // We must find the smallest power of 2 no smaller than <tt>len</tt>.
     int n = 1;
@@ -277,6 +301,10 @@ public LargeInteger multiply(LargeInteger other) {
     int len = length * 2;
     if (len > 0x40000000) throw new OutOfMemoryError();
 
+    // A coefficient of the square is a sum of at most length products of
+    // two base-2**16 digits.
+    checkConvolutionSize(length);
+
     // We must find the smallest power of 2 no smaller than <tt>len</tt>.
     int n = 1;
     int lgn = 0;
@@ -327,6 +355,10 @@ public LargeInteger multiply(LargeInteger other) {
     }
     int len = length * 2;
     if (len > 0x40000000) throw new OutOfMemoryError();
+
+    // A coefficient of the square is a sum of at most length products of
+    // two base-2**16 digits.
+    checkConvolutionSize(length);
 
     // We must find the smallest power of 2 no smaller than <tt>len</tt>.
     int n = 1;
