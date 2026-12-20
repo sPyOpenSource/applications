@@ -228,8 +228,13 @@ public class JUnitTest extends TestCase{
         Siqs SIQS = new Siqs(new AprtCleInteger("378773223823"));
         BigInteger NN = SIQS.factor();
         assertEquals(NN, BigInteger.valueOf(288227));
-        SIQS = new Siqs(new AprtCleInteger("24195636269526952453313164257425744993821052695269502757059"));
-        assertEquals(SIQS.factor().toString(), "3368803233864606281388302137");
+        // This number has more than two prime factors, and which divisor
+        // SIQS finds depends on its random choices. Accept any proper one.
+        BigInteger N2 = new BigInteger("24195636269526952453313164257425744993821052695269502757059");
+        SIQS = new Siqs(new AprtCleInteger(N2.toString()));
+        BigInteger factor = SIQS.factor();
+        assertTrue(factor.compareTo(BigInteger.ONE) > 0 && factor.compareTo(N2) < 0);
+        assertEquals(N2.mod(factor), BigInteger.ZERO);
     }
     
     @Test

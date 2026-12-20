@@ -74,6 +74,11 @@ public class LucasLehmer extends Thread {
         progressBar.setStringPainted(true);
         progressBar.setString("" + prime);
         progressBar.setValue(0);
+        // The Lucas-Lehmer test only works for odd p; 2^2 - 1 = 3 is prime.
+        if (prime == 2) {
+            progressBar.setForeground(Color.GREEN);
+            return true;
+        }
         BigInteger s = BigInteger.valueOf(4L);
         BigInteger m = BigInteger.ONE.shiftLeft(prime).subtract(BigInteger.ONE); // = (1 << p) - 1
         for (int i = 1; i <= prime - 2; i++) {
@@ -94,15 +99,14 @@ public class LucasLehmer extends Thread {
                 //System.out.println(s);
             }
             progressBar.setValue(i);
-            if (s.compareTo(m) == 0) {
-                progressBar.setForeground(Color.GREEN);
-                //progressBar.setString("p = " + p + " is prime");
-                return true;
-            }
+            // No early exit when s = 0 (mod m): the theorem only says
+            // something about the last term, s(p-2). For a Mersenne prime
+            // the first zero is exactly at i = p-2 anyway.
 
             //s = s.mod(m);
         }
-        boolean ret = s.compareTo(BigInteger.ZERO) == 0;
+        // The reduction leaves s in [0, m], so 0 (mod m) may show as 0 or m.
+        boolean ret = s.signum() == 0 || s.equals(m);
         if(ret){
             progressBar.setForeground(Color.GREEN);
             //progressBar.setString("p = " + p + " is prime");

@@ -25,6 +25,7 @@ import static Factorzations.siqs.Relation.matrixB;
 
 import java.awt.Dimension;
 import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -123,6 +124,9 @@ public class Siqs extends Relation
   {
     //this.numberThreads = numberThreads;
     this.ecm = ecm;
+    // Clear limbs left over from a larger number factored earlier.
+    Arrays.fill(TestNbr1, 0);
+    Arrays.fill(TestNbr2, 0);
     NumberLength = BigNbrToBigInt(ecm, TestNbr1);
   }
   
@@ -210,9 +214,21 @@ public class Siqs extends Relation
   {
       System.out.println(ecm);
     
+    // Almost all SIQS state is static, so reset it here: an earlier
+    // factorization in the same JVM must not leak into this one. In
+    // particular, matrixPartialHashIndex holds row numbers into the
+    // matrixPartial table that is reallocated below; stale entries point
+    // at the wrong rows, or past the end of a smaller table.
     ValuesSieved = 0;
+    trialDivisions = 0;
+    polynomialsSieved = 0;
     nbrPartials = 0;
+    smoothsFound = 0;
+    totalPartials = 0;
+    partialsFound = 0;
     nbrThreadFinishedPolySet = 0;
+    newSeed = 0;
+    matrixPartialHashIndex.clear();
     congruencesFound = new AtomicInteger();
     
     // Choose the parameters from ln(N): factor-base size (nbrPrimes1),
