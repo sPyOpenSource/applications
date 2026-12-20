@@ -389,7 +389,7 @@ setValues(int value, int visibleAmount, int minimum, int maximum)
   this.minimum = minimum;
   this.maximum = maximum;
 
-  ScrollbarPeer sp = null;//(ScrollbarPeer)getPeer();
+  ScrollbarPeer sp = (ScrollbarPeer)getPeer();
   if (sp != null)
     sp.setValues(value, visibleAmount, minimum, maximum);
 
@@ -476,7 +476,7 @@ setUnitIncrement(int unitIncrement)
 
   lineIncrement = unitIncrement;
 
-  ScrollbarPeer sp = null;//(ScrollbarPeer)getPeer();
+  ScrollbarPeer sp = (ScrollbarPeer)getPeer();
   if (sp != null)
     sp.setLineIncrement(lineIncrement);
 }
@@ -557,7 +557,7 @@ setBlockIncrement(int blockIncrement)
 
   pageIncrement = blockIncrement;
 
-  ScrollbarPeer sp = null;//(ScrollbarPeer)getPeer();
+  ScrollbarPeer sp = (ScrollbarPeer)getPeer();
   if (sp != null)
     sp.setPageIncrement(pageIncrement);
 }
@@ -587,8 +587,8 @@ setPageIncrement(int pageIncrement)
 public synchronized void
 addNotify()
 {
-  /*if (peer == null)
-    peer = getToolkit ().createScrollbar (this);*/
+  if (peer == null)
+    peer = getToolkit ().createScrollbar (this);
   super.addNotify ();
 }
 
@@ -693,7 +693,7 @@ paramString()
 }
 
     public Font getFont() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return null; // fonts are not supported by the JX AWT
     }
 
 } // class Scrollbar 

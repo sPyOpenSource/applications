@@ -1005,7 +1005,7 @@ public class Container extends Component
   }
 
     public Font getFont() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return null; // fonts are not supported by the JX AWT
     }
 
 

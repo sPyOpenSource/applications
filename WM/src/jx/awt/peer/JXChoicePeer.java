@@ -409,13 +409,13 @@ public class JXChoicePeer
     public void paintChoice(JXGraphics g, boolean focus, boolean pressed,
 			    boolean hover, boolean disabled) {
 	int px = width - BUTTONWIDTH;
-	int py = 0;
-	// draw text field
-	g.setColor(JXColors.normalBgColor);
-	g.draw3DRect(0, 0, px - 1, height - 1, false);
-	if (!disabled)
-		g.setColor(JXColors.textBgColor);
-	g.fillRect(1, 1, px - 3, height - 3);
+	// one box: the selected item, then the arrow
+	FlatPainter.control(g, 0, 0, width, height,
+			    disabled ? JXColors.disabledBgColor : JXColors.textBgColor,
+			    FlatPainter.border(focus));
+	if (pressed || hover)
+	    FlatPainter.fill(g, px, 1, BUTTONWIDTH - 1, height - 2,
+			     pressed ? JXColors.buttonPressedColor : JXColors.buttonHoverColor);
 	// draw text
 	String s = ((String) items.elementAt(selectedIndex));
 	if (disabled)
@@ -423,24 +423,8 @@ public class JXChoicePeer
 	else
 	    g.setColor(JXColors.normalTextColor);
 	g.drawJXString(s, BORDER, BORDER);
-	// draw button
-	if (hover)
-	    g.setColor(JXColors.hoverColor);
-	else
-	    g.setColor(JXColors.normalBgColor);
-	g.fill3DRect(px, py, BUTTONWIDTH, height, !pressed);
-	if (focus) {
-	    g.setColor(JXColors.focusColor);
-	    g.drawRect(px + 1, py + 1, BUTTONWIDTH - 3, height - 3);
-	}
-	if (disabled)
-	    g.setColor(JXColors.disabledArrowColor);
-	else
-	    g.setColor(JXColors.arrowColor);
-	
-	g.drawLine(px + 4, py + 4, width - 5, py + 4);
-	g.drawLine(px + 4, py + 4, (px + width) / 2, height - 5);
-	g.drawLine(width - 5, py + 4, (px + width) / 2, height - 5);
+	FlatPainter.chevron(g, px + BUTTONWIDTH / 2, height / 2, FlatPainter.DOWN,
+			    disabled ? JXColors.disabledArrowColor : JXColors.arrowColor);
     }
 
     /** Paints the choice's window. */
@@ -471,102 +455,153 @@ public class JXChoicePeer
     }
 
     public void removeAll() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	items.removeAllElements();
+	selectedIndex = 0;
+
     }
 
     public boolean isObscured() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public boolean canDetermineObscurity() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public void setBounds(int x, int y, int width, int height, int op) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void coalescePaintEvent(PaintEvent e) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public ColorModel getColorModel() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public FontMetrics getFontMetrics(Font font) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public void setFont(Font f) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void updateCursorImmediately() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public boolean requestFocus(Component lightweightChild, boolean temporary, boolean focusedWindowChangeAllowed, long time, FocusEvent.Cause cause) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public boolean isFocusable() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public Image createImage(int width, int height) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public VolatileImage createVolatileImage(int width, int height) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public GraphicsConfiguration getGraphicsConfiguration() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public boolean handlesWheelScrolling() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public void createBuffers(int numBuffers, BufferCapabilities caps) throws AWTException {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public Image getBackBuffer() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public void flip(int x1, int y1, int x2, int y2, BufferCapabilities.FlipContents flipAction) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void destroyBuffers() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void reparent(ContainerPeer newContainer) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public boolean isReparentSupported() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public void layout() {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void applyShape(Region shape) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void setZOrder(ComponentPeer above) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public boolean updateGraphicsData(GraphicsConfiguration gc) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 }

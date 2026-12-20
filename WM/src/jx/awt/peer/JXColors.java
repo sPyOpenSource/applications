@@ -13,28 +13,38 @@ import jx.bootrc.*;
  */
 public class JXColors {
 
-    // standard style
-    // This style is the default for the JX AWT. To replace it by
-    // another scheme, simply assign other colors by calling
-    // loadColorInformation() or by setting it manually.
+    // standard style: flat, in the colors of FlatLaf's light theme.
+    // To replace it by another scheme, call loadColorInformation() or
+    // assign other colors here.
     public static Color normalTextColor = Color.black;
     public static Color menuTextColor = Color.black;
     public static Color textTextColor = Color.black;
-    public static Color disabledTextColor = Color.gray;
-    public static Color normalBgColor = Color.lightGray;
-    public static Color menuBgColor = Color.lightGray;
+    public static Color disabledTextColor = new Color(140, 140, 140);
+    public static Color normalBgColor = new Color(242, 242, 242);
+    public static Color menuBgColor = Color.white;
     public static Color menuSelTextColor = Color.white;
-    public static Color menuSelBgColor = Color.blue;
+    public static Color menuSelBgColor = new Color(38, 117, 191);
     public static Color textBgColor = Color.white;
-    public static Color disabledBgColor = Color.lightGray;
-    public static Color arrowColor = Color.black;
-    public static Color disabledArrowColor = Color.gray;
+    public static Color disabledBgColor = new Color(242, 242, 242);
+    public static Color arrowColor = new Color(102, 102, 102);
+    public static Color disabledArrowColor = new Color(171, 171, 171);
     public static Color caretColor = Color.black;
-    public static Color hoverColor = Color.gray;
-    public static Color focusColor = Color.black;
+    public static Color hoverColor = new Color(230, 230, 230);
+    public static Color focusColor = new Color(137, 176, 212);
     public static Color checkboxBgColor = Color.white;
-    public static Color checkboxFgColor = Color.black;
+    public static Color checkboxFgColor = Color.white;
 
+    // colors of the flat controls
+    public static Color borderColor = new Color(194, 194, 194);
+    public static Color separatorColor = new Color(209, 209, 209);
+    public static Color accentColor = new Color(38, 117, 191);
+    public static Color buttonBgColor = Color.white;
+    public static Color buttonHoverColor = new Color(247, 247, 247);
+    public static Color buttonPressedColor = new Color(230, 230, 230);
+    public static Color scrollTrackColor = new Color(245, 245, 245);
+    public static Color thumbColor = new Color(219, 219, 219);
+    public static Color thumbHoverColor = new Color(194, 194, 194);
+    public static Color thumbPressedColor = new Color(168, 168, 168);
 
     /**
      * The JX color file name
@@ -45,23 +55,20 @@ public class JXColors {
      * Used by loadColorInformation() to access config file and parse
      * color values.
      */
-    private Color parseColor(ConfigFile conf, String key) {
+    private Color parseColor(ConfigFile conf, String key, Color fallback) {
 	String s = conf.get(key);
-	//System.out.println("found value " + s + " for " + key);
-	if (s != null) {
-	    StringTokenizer st = new StringTokenizer(s, ",");
-	    int r = Integer.parseInt(st.nextToken().trim());
-	    int g = Integer.parseInt(st.nextToken().trim());
-	    int b = Integer.parseInt(st.nextToken().trim());
-	    //System.out.println(" new Color is " + new Color (r, g, b));
-	    return new Color(r, g, b);
-	}
-	return null;
+	if (s == null)
+	    return fallback;
+	StringTokenizer st = new StringTokenizer(s, ",");
+	int r = Integer.parseInt(st.nextToken().trim());
+	int g = Integer.parseInt(st.nextToken().trim());
+	int b = Integer.parseInt(st.nextToken().trim());
+	return new Color(r, g, b);
     }
 
     /**
-     * Loads color information from the JX color file and resets the
-     * internal color scheme table.
+     * Loads color information from the JX color file and replaces the
+     * colors of the current scheme that the file names.
      */
     public void loadColorInformation() {
         BootFS bootFS = (BootFS) InitialNaming.getInitialNaming().lookup("BootFS");
@@ -71,23 +78,33 @@ public class JXColors {
         if (mem == null)
 	    throw new Error("File " + colorFile + " not found!");
 	ConfigFile conf = new ConfigFile(mem);
-	// now start loading color information
-	normalTextColor = parseColor(conf, "normalTextColor");
-	menuTextColor = parseColor(conf, "menuTextColor");
-	textTextColor = parseColor(conf, "textTextColor");
-	disabledTextColor = parseColor(conf, "disabledTextColor");
-	normalBgColor = parseColor(conf, "normalBgColor");
-	menuBgColor = parseColor(conf, "menuBgColor");
-	menuSelTextColor = parseColor(conf, "menuSelTextColor");
-	menuSelBgColor = parseColor(conf, "menuSelBgColor");
-	textBgColor = parseColor(conf, "textBgColor");
-	disabledBgColor = parseColor(conf, "disabledBgColor");
-	arrowColor = parseColor(conf, "arrowColor");
-	disabledArrowColor = parseColor(conf, "disabledArrowColor");
-	caretColor = parseColor(conf, "caretColor");
-	hoverColor = parseColor(conf, "hoverColor");
-	focusColor = parseColor(conf, "focusColor");
-	checkboxBgColor = parseColor(conf, "checkboxBgColor");
-	checkboxFgColor = parseColor(conf, "checkboxFgColor");
+	// a key that is not in the file keeps its color
+	normalTextColor = parseColor(conf, "normalTextColor", normalTextColor);
+	menuTextColor = parseColor(conf, "menuTextColor", menuTextColor);
+	textTextColor = parseColor(conf, "textTextColor", textTextColor);
+	disabledTextColor = parseColor(conf, "disabledTextColor", disabledTextColor);
+	normalBgColor = parseColor(conf, "normalBgColor", normalBgColor);
+	menuBgColor = parseColor(conf, "menuBgColor", menuBgColor);
+	menuSelTextColor = parseColor(conf, "menuSelTextColor", menuSelTextColor);
+	menuSelBgColor = parseColor(conf, "menuSelBgColor", menuSelBgColor);
+	textBgColor = parseColor(conf, "textBgColor", textBgColor);
+	disabledBgColor = parseColor(conf, "disabledBgColor", disabledBgColor);
+	arrowColor = parseColor(conf, "arrowColor", arrowColor);
+	disabledArrowColor = parseColor(conf, "disabledArrowColor", disabledArrowColor);
+	caretColor = parseColor(conf, "caretColor", caretColor);
+	hoverColor = parseColor(conf, "hoverColor", hoverColor);
+	focusColor = parseColor(conf, "focusColor", focusColor);
+	checkboxBgColor = parseColor(conf, "checkboxBgColor", checkboxBgColor);
+	checkboxFgColor = parseColor(conf, "checkboxFgColor", checkboxFgColor);
+	borderColor = parseColor(conf, "borderColor", borderColor);
+	separatorColor = parseColor(conf, "separatorColor", separatorColor);
+	accentColor = parseColor(conf, "accentColor", accentColor);
+	buttonBgColor = parseColor(conf, "buttonBgColor", buttonBgColor);
+	buttonHoverColor = parseColor(conf, "buttonHoverColor", buttonHoverColor);
+	buttonPressedColor = parseColor(conf, "buttonPressedColor", buttonPressedColor);
+	scrollTrackColor = parseColor(conf, "scrollTrackColor", scrollTrackColor);
+	thumbColor = parseColor(conf, "thumbColor", thumbColor);
+	thumbHoverColor = parseColor(conf, "thumbHoverColor", thumbHoverColor);
+	thumbPressedColor = parseColor(conf, "thumbPressedColor", thumbPressedColor);
     }
 }

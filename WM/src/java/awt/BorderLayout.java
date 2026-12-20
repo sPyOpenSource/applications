@@ -629,10 +629,10 @@ calcSize(Container target, int what)
 }
 
     public float getLayoutAlignmentX(Container target) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return 0.5f; // centered, as in the JDK
     }
 
     public float getLayoutAlignmentY(Container target) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return 0.5f; // centered, as in the JDK
     }
 } // class BorderLayout 

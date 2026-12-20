@@ -364,8 +364,8 @@ select(String item)
 public void
 addNotify()
 {
-  /*if (peer == null)
-    peer = getToolkit ().createChoice (this);*/
+  if (peer == null)
+    peer = getToolkit ().createChoice (this);
   super.addNotify ();
 }
 
@@ -455,7 +455,7 @@ paramString()
 }
 
     public Font getFont() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return null; // fonts are not supported by the JX AWT
     }
 
 } // class Choice 

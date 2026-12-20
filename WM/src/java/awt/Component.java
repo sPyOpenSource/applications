@@ -298,9 +298,10 @@ public abstract class Component implements ImageObserver, MenuContainer,
   /** @since 1.2 */
   public boolean isDisplayable()
   {
-    if (parent != null)
-      return parent.isDisplayable();
-    return false;
+    // A component is displayable once it has a peer (as in the JDK).
+    // Asking the parent made every component of a top-level window
+    // undisplayable, so the JX peers dropped all mouse clicks.
+    return peer != null;
   }
 
   /**

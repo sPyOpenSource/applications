@@ -66,7 +66,7 @@ public class JXMenuBarPeer
     /** Starts painting of this peer. */
     public void redrawMenuBar() {
 	if (ready) {
-	    JXGraphics g = null;//(JXGraphics) ((JXFramePeer) parentFrame.getPeer()).getMenuGraphics();
+	    JXGraphics g = (JXGraphics) ((JXFramePeer) parentFrame.getPeer()).getMenuGraphics();
 	    //g.enableBackBuffer();
 	    paintMenuBar(g, currentMenu);
 	    //g.drawBackBuffer();
@@ -277,28 +277,26 @@ public class JXMenuBarPeer
 
     /** Paints the menu bar's background. */
     public void paintMenuBackground(JXGraphics g) {
-	g.setColor(JXColors.menuBgColor);
 	g.setClip(0, 0, barWidth, barHeight);
-	g.fillRect(0, 0, barWidth - 1, barHeight - 1);
-	g.setColor(JXColors.menuBgColor.darker());
-	g.drawLine(0, barHeight - 1, barWidth, barHeight - 1);
+	FlatPainter.fill(g, 0, 0, barWidth, barHeight - 1, JXColors.normalBgColor);
+	FlatPainter.fill(g, 0, barHeight - 1, barWidth, 1, JXColors.separatorColor);
     }
 
     /** Paints a menu bar entry. */
     public void paintMenuEntry(JXGraphics g, Menu m, Rectangle r, boolean hover) {
-	if (hover) {
-	    g.setColor(JXColors.menuSelBgColor);
-	    g.fillRect(r.x, r.y, r.width - 1, r.height - 1);
-	    g.setColor(JXColors.menuSelTextColor);
-	} else
-	    if (m.isEnabled())
-		g.setColor(JXColors.menuTextColor);
-	    else
-		g.setColor(JXColors.disabledTextColor);
+	// on the panel-colored bar the entry under the mouse is a little darker
+	FlatPainter.fill(g, r.x, r.y, r.width, r.height,
+			 hover ? JXColors.hoverColor : JXColors.normalBgColor);
+	if (m.isEnabled())
+	    g.setColor(JXColors.menuTextColor);
+	else
+	    g.setColor(JXColors.disabledTextColor);
 	g.drawJXString(m.getLabel(), r.x + BORDER, r.y + BORDER);
     }
 
     public void setFont(Font f) {
-        throw new java.lang.UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 }

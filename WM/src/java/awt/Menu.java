@@ -329,7 +329,7 @@ remove(int index)
 {
   items.removeElementAt(index);
 
-  MenuPeer mp = null;//(MenuPeer)getPeer();
+  MenuPeer mp = (MenuPeer)getPeer();
   if (mp != null)
     mp.delItem(index);
 }
@@ -376,8 +376,8 @@ removeAll()
 public void
 addNotify()
 {
-  /*if (peer == null)
-    peer = getToolkit().createMenu(this);*/
+  if (peer == null)
+    peer = getToolkit().createMenu(this);
 
   super.addNotify ();
 }
@@ -411,7 +411,7 @@ paramString()
 // public AccessibleContext getAccessibleContext()
 
     public Font getFont() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return null; // fonts are not supported by the JX AWT
     }
 
 } // class Menu

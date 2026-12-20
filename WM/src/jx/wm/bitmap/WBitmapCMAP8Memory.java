@@ -76,9 +76,12 @@ public class WBitmapCMAP8Memory extends WBitmapMemory
 		Debug.out.println ("WBitmap::finalize(" + this + ")");
 	}
 
-	private static PixelRect cClipped = new PixelRect();
+	// Scratch rectangle of drawLine_Unsafe. Every view draws into the same
+	// screen bitmap from its own thread, so drawLine_Unsafe is synchronized:
+	// two lines clipped at once here used to mix up their end points.
+	private final PixelRect cClipped = new PixelRect();
         @Override
-	public void drawLine_Unsafe(PixelRect cDraw, PixelRect cClip, PixelColor cColor, DrawingMode nDrawingMode)
+	public synchronized void drawLine_Unsafe(PixelRect cDraw, PixelRect cClip, PixelColor cColor, DrawingMode nDrawingMode)
 	{	
 		cClipped.setTo(cDraw);
 		

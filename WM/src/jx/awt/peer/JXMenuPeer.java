@@ -214,7 +214,7 @@ public class JXMenuPeer
 		    if (mi instanceof Menu) {
 			// open new submenu and initiate it
 			openSubMenu((Menu) mi);
-			JXMenuPeer menuPeer = null;//(JXMenuPeer) mi.getPeer();
+			JXMenuPeer menuPeer = (JXMenuPeer) mi.getPeer();
 			menuPeer.setCurrentMenuItem(menuPeer.getDefaultMenuItem(true));
 		    } else {
 			// execute associated handler
@@ -412,7 +412,7 @@ public class JXMenuPeer
 	int index = menuItems.indexOf(subMenu);
 	Point p = getLocation();
 	Dimension s = toolkit.getScreenSize();
-	Dimension d = null;//((JXMenuPeer) subMenu.getPeer()).getMenuSize();
+	Dimension d = ((JXMenuPeer) subMenu.getPeer()).getMenuSize();
 	int x = p.x + ((Rectangle) menuItemSizes.elementAt(index)).width - 1;
 	int y = p.y + ((Rectangle) menuItemSizes.elementAt(index)).y;
 	// adjust y coord if scroll buttons are visible
@@ -433,7 +433,7 @@ public class JXMenuPeer
      */
     public void deleteSubMenus() {
 	if (subMenu != null) {
-	    //((JXMenuPeer) subMenu.getPeer()).deleteSubMenus();
+	    ((JXMenuPeer) subMenu.getPeer()).deleteSubMenus();
 	    subMenu.removeNotify();
 	}
 	subMenu = null;
@@ -441,8 +441,8 @@ public class JXMenuPeer
     
     /** Shows the menu window at screen position (x, y). */
     protected void show(int x, int y) {
-	//((JXMenuPeer) subMenu.getPeer()).setLocation(x, y);
-	//((JXMenuPeer) subMenu.getPeer()).setVisible(true);
+	((JXMenuPeer) subMenu.getPeer()).setLocation(x, y);
+	((JXMenuPeer) subMenu.getPeer()).setVisible(true);
     }
     
     /**
@@ -568,37 +568,18 @@ public class JXMenuPeer
 	g.setColor(JXColors.menuBgColor);
 	if (lowerScroll != null) {
 	    // paint layout with scroll buttons
-	    g.fill3DRect(upperScroll.x, upperScroll.y,
-			 upperScroll.width, upperScroll.height,
-			 true);
-	    g.fill3DRect(lowerScroll.x, lowerScroll.y,
-			 lowerScroll.width, lowerScroll.height,
-			 true);
-	    g.fill3DRect(0, upperScroll.height, width, visibleHeight, true);
-	    g.setColor(JXColors.arrowColor);
-	    g.drawLine(width / 2, upperScroll.y + 2,
-		       width / 2 - 5, upperScroll.y + 7);
-	    g.drawLine(width / 2, upperScroll.y + 2,
-		       width / 2 + 5, upperScroll.y + 7);
-	    g.drawLine(width / 2 + 5, upperScroll.y + 7,
-		       width / 2 - 5, upperScroll.y + 7);
-	    
-	    g.drawLine(width / 2 - 5, lowerScroll.y + 2,
-		       width / 2, lowerScroll.y + 7);
-	    g.drawLine(width / 2 + 5, lowerScroll.y + 2,
-		       width / 2, lowerScroll.y + 7);
-	    g.drawLine(width / 2 + 5, lowerScroll.y + 2,
-		       width / 2 - 5, lowerScroll.y + 2);
+	    FlatPainter.frame(g, 0, 0, width, height, JXColors.menuBgColor, JXColors.borderColor);
+	    FlatPainter.chevron(g, width / 2, upperScroll.y + upperScroll.height / 2,
+				FlatPainter.UP, JXColors.arrowColor);
+	    FlatPainter.chevron(g, width / 2, lowerScroll.y + lowerScroll.height / 2,
+				FlatPainter.DOWN, JXColors.arrowColor);
 	    g.setClip(0, upperScroll.height, width, visibleHeight);
 	    g.translate(0, upperScroll.height - scrollOffset);
 	} else {
 	    // paint normal layout
-	    g.fill3DRect(0, 0, width, height, true);
+	    FlatPainter.frame(g, 0, 0, width, height, JXColors.menuBgColor, JXColors.borderColor);
 	}
 	
-	Color c = JXColors.normalBgColor;
-	Color c1 = c.darker();
-	Color c2 = c.brighter();
 	for (int i = 0; i < menuItems.size(); i++) {
 	    Rectangle r = (Rectangle) menuItemSizes.elementAt(i);
 	    // paint only if in visible range!
@@ -607,19 +588,11 @@ public class JXMenuPeer
 		MenuItem m = (MenuItem) menuItems.elementAt(i);
 		if (isSeparator(m)) {
 		    // draw separator
-		    g.setColor(c1);
-		    g.drawLine(0, r.y + BORDER, width, r.y + BORDER);
-		    g.setColor(c2);
-		    g.drawLine(0, r.y + BORDER + 1, width, r.y + BORDER + 1);
+		    FlatPainter.fill(g, 1, r.y + BORDER, width - 2, 1, JXColors.separatorColor);
 		} else {
 		    // draw menu entry
 		    if (m == aktItem && m.isEnabled()) {
-			g.setColor(JXColors.menuSelBgColor);
-			g.fillRect(0, r.y, width, r.height);
-			g.setColor(c1);
-			g.drawLine(0, r.y, width, r.y);
-			g.setColor(c2);
-			g.drawLine(0, r.y + r.height, width, r.y + r.height);
+			FlatPainter.fill(g, 1, r.y, width - 2, r.height, JXColors.menuSelBgColor);
 			g.setColor(JXColors.menuSelTextColor);
 		    } else {
 			if (m.isEnabled())
@@ -631,20 +604,14 @@ public class JXMenuPeer
 		}
 		// draw checkbox for CheckboxMenuItem
 		if (m instanceof CheckboxMenuItem) {
-		    g.setColor(JXColors.normalBgColor);
-		    g.draw3DRect(BORDER, r.y + BORDER, CHECKBOXWIDTH, CHECKBOXWIDTH, false);
-		    g.fill3DRect(BORDER + 1, r.y + BORDER + 1, CHECKBOXWIDTH - 1,
-				 CHECKBOXWIDTH - 1, true);
-		    if (((CheckboxMenuItem) m).getState()) {
-			if (m.isEnabled())
-			    g.setColor(JXColors.checkboxFgColor);
-			else
-			    g.setColor(JXColors.disabledTextColor);
-			g.drawLine(BORDER, r.y + BORDER + CHECKBOXWIDTH / 2,
-				   BORDER + CHECKBOXWIDTH / 2, r.y + BORDER + CHECKBOXWIDTH);
-			g.drawLine(BORDER + CHECKBOXWIDTH, r.y + BORDER,
-				   BORDER + CHECKBOXWIDTH / 2, r.y + BORDER + CHECKBOXWIDTH);
-		    }
+		    boolean on = ((CheckboxMenuItem) m).getState();
+		    Color c = !m.isEnabled() ? JXColors.disabledBgColor
+			: on ? JXColors.accentColor : JXColors.checkboxBgColor;
+		    FlatPainter.box(g, BORDER, r.y + BORDER, CHECKBOXWIDTH, CHECKBOXWIDTH, c,
+				    on && m.isEnabled() ? JXColors.accentColor : JXColors.borderColor);
+		    if (on)
+			FlatPainter.check(g, BORDER, r.y + BORDER, CHECKBOXWIDTH,
+					  m.isEnabled() ? JXColors.checkboxFgColor : JXColors.disabledTextColor);
 		}
 		// draw arrow for Menu
 		if (m instanceof Menu) {

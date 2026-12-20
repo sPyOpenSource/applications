@@ -302,8 +302,8 @@ setCheckboxGroup(CheckboxGroup group)
 public void
 addNotify()
 {
-  /*if (peer == null)
-    peer = getToolkit ().createCheckbox (this);*/
+  if (peer == null)
+    peer = getToolkit ().createCheckbox (this);
   super.addNotify ();
 }
 
@@ -385,12 +385,14 @@ dispatchEventImpl(AWTEvent e)
 protected String
 paramString()
 {
-  return ("label=" + label + ",state=" + state + ",group=" + group
+  // Not the group: CheckboxGroup.toString() prints its selected
+  // checkbox, so the two would call each other until the stack overflows.
+  return ("label=" + label + ",state=" + state
 	  + "," + super.paramString());
 }
 
     public Font getFont() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return null; // fonts are not supported by the JX AWT
     }
 
 } // class Checkbox 

@@ -18,6 +18,11 @@ public abstract class GeneralConnector
     protected JXToolkit toolkit;
     /** A reference to the JXGraphics object used to draw */
     protected JXGraphics graphics;
+    /**
+     * The JXGraphics whose clip and color the window has now; see
+     * JXGraphics.claim(). Guarded by this connector's monitor.
+     */
+    public Object graphicsOwner;
     
     /** Used to avoid back coupling in the setBounds() method */
     protected boolean connectorEnabled = true;

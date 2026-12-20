@@ -216,8 +216,8 @@ removeActionListener(ActionListener listener)
 public void
 addNotify()
 {
-  /*if (peer == null)
-    peer = getToolkit ().createButton (this);*/
+  if (peer == null)
+    peer = getToolkit ().createButton (this);
   super.addNotify();
 }
 
@@ -285,7 +285,7 @@ paramString()
 }
 
     public Font getFont() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return null; // fonts are not supported by the JX AWT
     }
 
 } // class Button 

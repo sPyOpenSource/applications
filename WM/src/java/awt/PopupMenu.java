@@ -95,8 +95,8 @@ PopupMenu(String label)
 public void
 addNotify()
 {
-  /*if (peer == null)
-    peer = getToolkit ().createPopupMenu (this);*/
+  if (peer == null)
+    peer = getToolkit ().createPopupMenu (this);
   super.addNotify ();
 }
 
@@ -113,7 +113,7 @@ addNotify()
 public void
 show(Component component, int x, int y)
 {
-  PopupMenuPeer pmp = null;//(PopupMenuPeer)getPeer();
+  PopupMenuPeer pmp = (PopupMenuPeer)getPeer();
   if (pmp != null)
     {
       /* XXX

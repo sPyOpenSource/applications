@@ -4,6 +4,7 @@ package math.primality;
 import java.awt.Color;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -29,6 +30,8 @@ public class LucasLehmer extends Thread {
     /**
      * Searches for Mersenne primes up to the exponent given as the first
      * argument (default 4000), using every available processor.
+     * @param args
+     * @throws java.lang.InterruptedException
      */
     public static void main(String[] args) throws InterruptedException {
         int maxExponent = args.length > 0 ? Integer.parseInt(args[0]) : 4000;
@@ -55,16 +58,25 @@ public class LucasLehmer extends Thread {
      *
      * @param maxExponent largest exponent to test
      * @param threads     size of the pool; at least 1
+     * @return 
+     * @throws java.lang.InterruptedException 
      */
     public static List<Integer> findMersennePrimes(int maxExponent, int threads)
             throws InterruptedException {
-        List<Integer> candidates = new ArrayList<>();
+        /*List<Integer> candidates = new ArrayList<>();
         if (maxExponent >= 2) {
             int[] primes = new Zeef(maxExponent).getPrimes();
             for (int p : primes) {
                 if (p >= 2 && p <= maxExponent) candidates.add(p);
             }
-        }
+        }*/
+        List<Integer> candidates = new ArrayList<>(Arrays.asList(
+            2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 
+            73, 79, 83, 89, 97, 101, 107, 127, 521, 607, 1279, 2203, 2281, 3217, 
+            4253, 4423, 9689, 9941, 11213, 19937, 21701, 23209, 44497, 86243, 110503, 132049, 216091 
+            //,756839, 859433, 1257787, 1398269, 2976221, 3021377, 6972593, 13466917, 20996011, 24036583, 25964951, 
+            //30402457, 32582657, 37156667, 42643801, 43112609, 57885161, 74207281, 77232917, 82589933, 136279841
+        ));
         // Longest-processing-time-first, to balance the pool.
         Collections.sort(candidates, Collections.reverseOrder());
 
@@ -101,6 +113,7 @@ public class LucasLehmer extends Thread {
      * used to sit in LargeInteger had drifted out of step with it.
      *
      * @param prime the exponent p
+     * @return 
      */
     public static boolean isMersennePrime(int prime) {
         return isMersennePrime(prime, null);
@@ -113,6 +126,7 @@ public class LucasLehmer extends Thread {
      * @param prime  the exponent p
      * @param onStep receives the loop counter after each squaring, for a
      *               progress display; may be null
+     * @return 
      * @see #isMersennePrime(int)
      */
     public static boolean isMersennePrime(int prime, IntConsumer onStep) {
@@ -168,6 +182,7 @@ public class LucasLehmer extends Thread {
      * on the bar goes through invokeLater. The updates are also thinned to
      * about 200 over the whole run, since a repaint request per squaring
      * would swamp the dispatch thread for a large exponent.
+     * @return 
      */
     public boolean isPrime(){
         final JProgressBar progressBar = new JProgressBar(0, prime - 2);

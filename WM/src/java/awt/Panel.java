@@ -88,13 +88,13 @@ Panel(LayoutManager layoutManager)
 public void
 addNotify()
 {
-  /*if (peer == null)
-    peer = getToolkit().createPanel(this);*/
+  if (peer == null)
+    peer = getToolkit().createPanel(this);
   super.addNotify();
 }
 
     public Locale getLocale() {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+	return null; // no locale support in the JX AWT
     }
 
 } // class Panel 
