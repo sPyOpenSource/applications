@@ -75,8 +75,13 @@ public class Relation extends Matrix {
     /** nbrPrimes1 = size of the factor base; nbrPrimes2 = nbrPrimes1 - 4 (end of the 4-primes sieve loop). */
     public static int nbrPrimes1, nbrPrimes2;
 
-    /** Records a fully smooth relation; A's primes are merged into the row. */
-    static void SmoothRelationFound(
+    /**
+     * Records a fully smooth relation; A's primes are merged into the row.
+     *
+     * <p>Synchronized on this class: every sieve thread calls it, and it
+     * appends to the shared matrixB / vectLeftHandSide.
+     */
+    static synchronized void SmoothRelationFound(
                            boolean positive,
                            int rowMatrixB[], int rowMatrixBbeforeMerge[],
                            int index2, int aindex[], int biQuadrCoeff[],
@@ -113,8 +118,12 @@ public class Relation extends Matrix {
      * the stored seed, and its Q(x) is factored again), combined with the
      * new one, and inserted as a full relation. Otherwise this partial is
      * stored in matrixPartial for later.
+     *
+     * <p>Synchronized on this class, like
+     * {@link #SmoothRelationFound}: it reads and updates the shared table
+     * of partials, the hash index into it and nbrPartials.
      */
-    static void PartialRelationFound(
+    static synchronized void PartialRelationFound(
                            boolean positive,
                            int rowMatrixB[], int rowMatrixBbeforeMerge[],
                            int index2, int aindex[],

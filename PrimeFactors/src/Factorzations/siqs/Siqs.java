@@ -27,6 +27,7 @@ import java.awt.Dimension;
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -68,11 +69,23 @@ import javax.swing.JProgressBar;
 public class Siqs extends Relation
 {
     static JComponent newContentPane = new JPanel();
-    private final int numberThreads = 1;
+    /**
+     * How many sieve threads to run. Each one works on its own A (drawn
+     * from the shared seed by {@link #nextFactorsOfA}) and sieves all of
+     * that A's B values, so the threads need no further coordination
+     * beyond the lock that {@link Relation} takes when it records a
+     * relation.
+     */
+    private final int numberThreads;
     /** Number of primes in A; NbrPolynomials = 2^(nbrFactorsA-1) - 1 values of B per A. */
-    public static int nbrFactorsA, NbrPolynomials, nbrThreadFinishedPolySet;
-    // Statistics, printed at the end.
-    public static long trialDivisions, ValuesSieved, polynomialsSieved;
+    public static int nbrFactorsA, NbrPolynomials;
+    public static final AtomicInteger nbrThreadFinishedPolySet = new AtomicInteger();
+    // Statistics, printed at the end. Every sieve thread adds to these, so
+    // they are LongAdders: a plain long would lose counts and could even
+    // tear, since a 64-bit write is not atomic.
+    public static final LongAdder trialDivisions = new LongAdder();
+    public static final LongAdder ValuesSieved = new LongAdder();
+    public static final LongAdder polynomialsSieved = new LongAdder();
 
     /** TestNbr1 = k*N (the number actually sieved); TestNbr2 = N. */
     public final static int[] TestNbr1 = new int[20], TestNbr2 = new int[20];
@@ -105,8 +118,16 @@ public class Siqs extends Relation
     //public static AtomicLong newSeed = new AtomicLong();
     /** Seed of the random generator that picks the factors of the next A. */
     public static long newSeed = 0;
-    /** The factor found, or null while the work is still running. */
-    public static BigInteger factorSiqs;
+    /**
+     * The factor found, or null while the work is still running. Volatile
+     * because the sieve threads poll it to decide when to stop.
+     */
+    public static volatile BigInteger factorSiqs;
+    /**
+     * Set by a sieve thread that died, so the waiting main thread gives up
+     * instead of blocking forever on a matrix that will never fill.
+     */
+    public static volatile boolean sieveFailed;
 
     /** Width of the range of factor-base indices from which A's primes are chosen. */
     public static int span;
@@ -119,10 +140,25 @@ public class Siqs extends Relation
     /** Score of each multiplier: the expected log contribution of small primes. */
     private final double adjustment[] = new double[arrmult.length];
 
-  /** Prepares to factor the given number (read into TestNbr1). */
+  /**
+   * Prepares to factor the given number (read into TestNbr1), sieving on
+   * every available processor.
+   */
   public Siqs(AprtCleInteger ecm)
   {
-    //this.numberThreads = numberThreads;
+    this(ecm, Runtime.getRuntime().availableProcessors());
+  }
+
+  /**
+   * Prepares to factor the given number with a chosen number of sieve
+   * threads. Only one factorization may run at a time, because nearly all
+   * of the state is static.
+   *
+   * @param numberThreads sieve threads to use; at least 1
+   */
+  public Siqs(AprtCleInteger ecm, int numberThreads)
+  {
+    this.numberThreads = Math.max(1, numberThreads);
     this.ecm = ecm;
     // Clear limbs left over from a larger number factored earlier.
     Arrays.fill(TestNbr1, 0);
@@ -166,6 +202,8 @@ public class Siqs extends Relation
    */
   public static long getFactorsOfA(long seed, int aindex[])
   {
+    // Pure function of the seed: it must not touch newSeed, because
+    // PartialRelationFound calls it to rebuild the A of a stored relation.
     int index1, index2, i;
     for (index1 = 0; index1 < nbrFactorsA; index1++)
     {
@@ -197,8 +235,26 @@ public class Siqs extends Relation
     return seed;
   }
 
+  /**
+   * Hands out the next A to a sieve thread, advancing the shared seed.
+   *
+   * <p>Synchronized so that two threads never get the same A: the read of
+   * {@code newSeed}, the generation of the indices and the write back have
+   * to happen as one step.
+   *
+   * @param aindex filled with the factor-base indices of A's primes
+   * @return the seed this A was built from, which a partial relation
+   *         stores so that the same A can be rebuilt later
+   */
+  public static synchronized long nextFactorsOfA(int aindex[])
+  {
+    long seed = newSeed;
+    newSeed = getFactorsOfA(seed, aindex);
+    return seed;
+  }
+
   /************************************************************************
-   * Multithread procedure:                                               
+   * Multithread procedure:
    *                                                                      
    * 1) Main thread generates factor base and other parameters.           
    * 2) Start M threads where the number M is specified by the user in a 
@@ -219,15 +275,16 @@ public class Siqs extends Relation
     // particular, matrixPartialHashIndex holds row numbers into the
     // matrixPartial table that is reallocated below; stale entries point
     // at the wrong rows, or past the end of a smaller table.
-    ValuesSieved = 0;
-    trialDivisions = 0;
-    polynomialsSieved = 0;
+    ValuesSieved.reset();
+    trialDivisions.reset();
+    polynomialsSieved.reset();
     nbrPartials = 0;
     smoothsFound = 0;
     totalPartials = 0;
     partialsFound = 0;
-    nbrThreadFinishedPolySet = 0;
+    nbrThreadFinishedPolySet.set(0);
     newSeed = 0;
+    sieveFailed = false;
     matrixPartialHashIndex.clear();
     congruencesFound = new AtomicInteger();
     
@@ -268,7 +325,10 @@ public class Siqs extends Relation
       /*********************************************/
     for (int threadNumber = 0; threadNumber < numberThreads; threadNumber++)
     {
-      new Thread(new Sieve(threadNumber)).start(); // Start new thread.
+      // Record the thread before starting it, so that the shutdown loop
+      // below never sees a null slot for a thread that is already running.
+      threads[threadNumber] = new Thread(new Sieve(threadNumber), "siqs-sieve-" + threadNumber);
+      threads[threadNumber].start(); // Start new thread.
     }
     // Sleep until a sieve thread has filled matrixB with relations, then
     // run the linear algebra. LinearAlgebraPhase() tries up to 32
@@ -277,32 +337,61 @@ public class Siqs extends Relation
     {
         try
         {
-          matrixB.wait();
-              matrixBlength = Relation.matrixB.length;
-              int[] biT = new int[20];
-              while (!LinearAlgebraPhase(biT, NumberLength));
-              factorSiqs = BigIntToBigNbr(biT, NumberLength);  // Factor found.
+          // Wait on the condition, not on a bare notify(): a sieve thread
+          // can fill the matrix (and notify) before this thread reaches
+          // the wait, and that wakeup would otherwise be lost forever.
+          while (congruencesFound.get() < matrixB.length && !sieveFailed)
+          {
+            matrixB.wait();
+          }
         } catch(InterruptedException ie) {
             Logger.getLogger(Siqs.class.getName()).log(Level.SEVERE, null, ie);
         }
     }
-    if (factorSiqs.signum() == 0)
-      throw new ArithmeticException();
+
+    // Stop the sieve threads and wait for them before touching the matrix.
+    // The linear algebra rewrites both matrixB and the factor base
+    // (EraseSingletons renumbers the columns), which the sieve threads
+    // read on every trial division, so the two must not overlap.
     for (int threadNumber = 0; threadNumber < numberThreads; threadNumber++)
     {                 // Wake up all sieve threads so they can terminate.
-      if (threads[threadNumber].isAlive())
+      Thread t = threads[threadNumber];
+      if (t != null && t.isAlive())
       {
         try
         {
-          threads[threadNumber].interrupt();
+          t.interrupt();
         } catch (Exception e) {
             Logger.getLogger(Siqs.class.getName()).log(Level.SEVERE, null, e);
         }
       }
     }
-    System.out.println("poly: " + polynomialsSieved + ", " + "trial: " + trialDivisions + ", " +
+    for (int threadNumber = 0; threadNumber < numberThreads; threadNumber++)
+    {
+      Thread t = threads[threadNumber];
+      if (t != null)
+      {
+        try
+        {
+          t.join();
+        } catch (InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          Logger.getLogger(Siqs.class.getName()).log(Level.SEVERE, null, ie);
+        }
+      }
+    }
+
+    if (sieveFailed)
+      throw new ArithmeticException();
+    matrixBlength = Relation.matrixB.length;
+    int[] biT = new int[20];
+    while (!LinearAlgebraPhase(biT, NumberLength));
+    factorSiqs = BigIntToBigNbr(biT, NumberLength);  // Factor found.
+    if (factorSiqs == null || factorSiqs.signum() == 0)
+      throw new ArithmeticException();
+    System.out.println("poly: " + polynomialsSieved.sum() + ", " + "trial: " + trialDivisions.sum() + ", " +
                                    "smooth: " + smoothsFound + ", " + "total: " + totalPartials + ", " +
-                                   "partial: " + partialsFound + ", " + "values: " + ValuesSieved);
+                                   "partial: " + partialsFound + ", " + "values: " + ValuesSieved.sum());
     return factorSiqs;
   }
 

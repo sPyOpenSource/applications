@@ -64,7 +64,7 @@ public class Sieve extends FirstPolynomial {
                            int biR[], int biU[], int biV[],
                            int indexFactorsA[], boolean oddPolynomial)
   {
-    trialDivisions++;
+    trialDivisions.increment();
 
     CalculateX(biQuadrCoeff, biLinearCoeff, biLinearDelta, index2, oddPolynomial,
                              biT, NumberLength);
@@ -161,22 +161,26 @@ public class Sieve extends FirstPolynomial {
           PrimeSieveData rowPrimeSieveData0 = Siqs.primeSieveData[i];
           rowPrimeSieveData.value = rowPrimeSieveData0.value;
           rowPrimeSieveData.modsqrt = rowPrimeSieveData0.modsqrt;
-          rowPrimeSieveData.Bainv2 = rowPrimeSieveData0.Bainv2;
+          // Bainv2 must be this thread's own array, not a shared reference:
+          // init() fills it with the coefficients of this thread's A, and
+          // sharing it would let the threads overwrite each other's
+          // polynomial and send the sieve to the wrong places.
+          rowPrimeSieveData.Bainv2 = new int[nbrFactorsA - 1];
         }
-        Siqs.threads[threadNumber] = Thread.currentThread();
+        // factor() registered this thread in Siqs.threads before starting it.
 
     try
     {
 nextpoly:
       for (int polySet = 1;;polySet++)
       { // For each polynomial set...
-          nbrThreadFinishedPolySet++;
+          nbrThreadFinishedPolySet.incrementAndGet();
 
           if (congruencesFound.get() >= matrixB.length)
           {
               synchronized(matrixB)
               {
-                matrixB.notify();
+                matrixB.notifyAll();
               }
             return;
           }
@@ -185,7 +189,7 @@ nextpoly:
 
         if (factorSiqs != null || congruencesFound.get() >= matrixB.length)
         {
-            nbrThreadFinishedPolySet++;
+            nbrThreadFinishedPolySet.incrementAndGet();
             return;
         }
 
@@ -264,18 +268,18 @@ nextpoly:
         {                       // For each polynomial...
           if (congruencesFound.get() >= matrixB.length || factorSiqs != null)
           {
-              nbrThreadFinishedPolySet++;
+              nbrThreadFinishedPolySet.incrementAndGet();
             return;             // Another thread finished factoring.
           }
           
-          polynomialsSieved += 2;
+          polynomialsSieved.add(2);
           
           /***************/
           /* Sieve stage */
           /***************/
           PrimeSieveData.PerformSiqsSieveStage(primeSieveData, SieveArray, biLinearCoeff, biLinearDelta,
                                 PolynomialIndex, NumberLength);
-          ValuesSieved += 2 * SieveLimit;
+          ValuesSieved.add(2L * SieveLimit);
 
           /************************/
           /* Trial division stage */
@@ -358,7 +362,8 @@ nextpoly:
       synchronized(matrixB)
       {
         factorSiqs = null;
-        matrixB.notify();
+        Siqs.sieveFailed = true;
+        matrixB.notifyAll();
       }
     }
   }

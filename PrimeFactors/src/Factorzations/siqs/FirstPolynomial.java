@@ -56,8 +56,9 @@ public abstract class FirstPolynomial implements Runnable {
      * for every factor-base prime, difsoln, Bainv2[] and Bainv2_0.
      */
     void init(int NumberLength, int biDividend[], PrimeSieveData primeSieveData[]){
-        seed = newSeed;
-        newSeed = Siqs.getFactorsOfA(seed, aindex);
+        // Take the next A, advancing the shared seed under a lock so that
+        // no two sieve threads work on the same polynomial family.
+        seed = Siqs.nextFactorsOfA(aindex);
         for (int index = 0; index < nbrFactorsA; index++)
         { // Get the values of the factors of A.
           afact[index] = primeSieveData[aindex[index]].value;

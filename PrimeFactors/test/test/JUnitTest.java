@@ -225,9 +225,12 @@ public class JUnitTest extends TestCase{
         assertEquals(Factorzations.siqs.StaticFunctions.isProbablePrime(22), false);
         assertEquals(Factorzations.siqs.StaticFunctions.isProbablePrime(121), false);
         assertEquals(Factorzations.siqs.StaticFunctions.isProbablePrime(111111111111111111L), false);
+        // 378773223823 = 288227 * 1314149. Either prime is a correct answer;
+        // which one comes out depends on the sieve threads' timing.
         Siqs SIQS = new Siqs(new AprtCleInteger("378773223823"));
         BigInteger NN = SIQS.factor();
-        assertEquals(NN, BigInteger.valueOf(288227));
+        assertTrue(NN.equals(BigInteger.valueOf(288227))
+                || NN.equals(BigInteger.valueOf(1314149)));
         // This number has more than two prime factors, and which divisor
         // SIQS finds depends on its random choices. Accept any proper one.
         BigInteger N2 = new BigInteger("24195636269526952453313164257425744993821052695269502757059");
