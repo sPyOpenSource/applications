@@ -20,7 +20,7 @@ public class IsaSimEsp32c3HooksTest {
         CPU sim = new CPU();
         Esp32c3MemoryMap map = new Esp32c3MemoryMap();
         sim.setMemoryMap(map);
-        assertSame(map, sim.memoryMap);
+        assertSame(map, sim.code);
     }
 
     @Test

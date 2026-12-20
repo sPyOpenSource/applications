@@ -36,7 +36,7 @@ public class Esp32c3RomTest {
         cpu.reg[2] = STACK;
         for (int i = 0; i < args.length; i++) {
             if (i < 8) cpu.reg[10 + i] = args[i];
-            else cpu.memoryMap.write32(STACK + 4 * (i - 8), args[i]);
+            else cpu.code.write32(STACK + 4 * (i - 8), args[i]);
         }
         cpu.reg[1] = RET;
         cpu.pc = addr;
@@ -76,13 +76,13 @@ public class Esp32c3RomTest {
 
     private void putString(int addr, String s) throws Exception {
         byte[] b = s.getBytes(StandardCharsets.ISO_8859_1);
-        for (int i = 0; i < b.length; i++) cpu.memoryMap.writeByte(addr + i, b[i]);
-        cpu.memoryMap.writeByte(addr + b.length, (byte) 0);
+        for (int i = 0; i < b.length; i++) cpu.code.writeByte(addr + i, b[i]);
+        cpu.code.writeByte(addr + b.length, (byte) 0);
     }
 
     private String getString(int addr) throws Exception {
         StringBuilder sb = new StringBuilder();
-        for (byte b; (b = cpu.memoryMap.readByte(addr)) != 0; addr++) sb.append((char) (b & 0xFF));
+        for (byte b; (b = cpu.code.readByte(addr)) != 0; addr++) sb.append((char) (b & 0xFF));
         return sb.toString();
     }
 
@@ -131,7 +131,7 @@ public class Esp32c3RomTest {
         putString(DATA, "0x1fZ");
         int endptr = DATA + 0x100;
         assertEquals(0x1f, call("strtoul", DATA, endptr, 0));
-        assertEquals(DATA + 4, cpu.memoryMap.read32(endptr));
+        assertEquals(DATA + 4, cpu.code.read32(endptr));
         putString(DATA, "777");
         assertEquals(0777, call("strtoul", DATA, 0, 8));
 
@@ -260,8 +260,8 @@ public class Esp32c3RomTest {
         long n = 1_000_000_000_007L;
         call("__udivmoddi4", lo(n), hi(n), 1000, 0, DATA);
         assertEquals(n / 1000, result64());
-        assertEquals(7, cpu.memoryMap.read32(DATA));
-        assertEquals(0, cpu.memoryMap.read32(DATA + 4));
+        assertEquals(7, cpu.code.read32(DATA));
+        assertEquals(0, cpu.code.read32(DATA + 4));
     }
 
     @Test
@@ -301,8 +301,8 @@ public class Esp32c3RomTest {
         // (-5 + 10i) / (3 + 4i) = 1 + 2i, as _Complex double through the pointer in a0;
         // the four doubles take a1:a2, a3:a4, a5:a6 and a7 + one stack word
         call("__divdc3", DATA, lo(-5.0), hi(-5.0), lo(10.0), hi(10.0), lo(3.0), hi(3.0), lo(4.0), hi(4.0));
-        long re = (cpu.memoryMap.read32(DATA) & 0xFFFFFFFFL) | ((long) cpu.memoryMap.read32(DATA + 4) << 32);
-        long im = (cpu.memoryMap.read32(DATA + 8) & 0xFFFFFFFFL) | ((long) cpu.memoryMap.read32(DATA + 12) << 32);
+        long re = (cpu.code.read32(DATA) & 0xFFFFFFFFL) | ((long) cpu.code.read32(DATA + 4) << 32);
+        long im = (cpu.code.read32(DATA + 8) & 0xFFFFFFFFL) | ((long) cpu.code.read32(DATA + 12) << 32);
         assertEquals(1.0, Double.longBitsToDouble(re), 1e-15);
         assertEquals(2.0, Double.longBitsToDouble(im), 1e-15);
     }
@@ -326,7 +326,7 @@ public class Esp32c3RomTest {
         call("MD5Update", ctx, DATA, 3);
         call("MD5Final", digest, ctx);
         StringBuilder hex = new StringBuilder();
-        for (int i = 0; i < 16; i++) hex.append(String.format("%02x", cpu.memoryMap.readByte(digest + i) & 0xFF));
+        for (int i = 0; i < 16; i++) hex.append(String.format("%02x", cpu.code.readByte(digest + i) & 0xFF));
         assertEquals("900150983cd24fb0d6963f7d28e17f72", hex.toString());
     }
 

@@ -106,16 +106,16 @@ public class Esp32c3TcpConsoleTest {
         System.setProperty("esp32c3.usb.port", "0");
         Esp32c3TcpConsole c;
         try {
-            c = ESP32C3.startTcpConsole(cpu.memoryMap);
+            c = ESP32C3.startTcpConsole(cpu.code);
         } finally {
             System.clearProperty("esp32c3.usb.port");
         }
         try (Socket s = new Socket(InetAddress.getLoopbackAddress(), c.port())) {
             s.setSoTimeout(2000);
-            Esp32c3UsbSerialJtag boardUsb = cpu.memoryMap.peripheral(Esp32c3UsbSerialJtag.class);
+            Esp32c3UsbSerialJtag boardUsb = cpu.code.peripheral(Esp32c3UsbSerialJtag.class);
             waitFor(boardUsb::attached);
-            cpu.memoryMap.write32(Esp32c3MemoryMap.USB_SERIAL_JTAG_BASE + Esp32c3UsbSerialJtag.EP1, 'Z');
-            cpu.memoryMap.write32(Esp32c3MemoryMap.USB_SERIAL_JTAG_BASE + Esp32c3UsbSerialJtag.EP1_CONF,
+            cpu.code.write32(Esp32c3MemoryMap.USB_SERIAL_JTAG_BASE + Esp32c3UsbSerialJtag.EP1, 'Z');
+            cpu.code.write32(Esp32c3MemoryMap.USB_SERIAL_JTAG_BASE + Esp32c3UsbSerialJtag.EP1_CONF,
                     Esp32c3UsbSerialJtag.WR_DONE);
             assertEquals("Z", read(s.getInputStream(), 1));
         } finally {
@@ -126,6 +126,6 @@ public class Esp32c3TcpConsoleTest {
     @Test
     public void noConsoleWithoutTheOption() throws Exception {
         CPU cpu = ESP32C3.loadFirmware(Esp32c3FirmwareLoaderTest.mergedImage());
-        assertNull(ESP32C3.startTcpConsole(cpu.memoryMap));
+        assertNull(ESP32C3.startTcpConsole(cpu.code));
     }
 }

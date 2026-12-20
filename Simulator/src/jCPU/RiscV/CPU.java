@@ -69,7 +69,7 @@ public class CPU implements iCPU {
     protected int pc;
     Esp32c3MemoryMap code;
     TimerPeripheral timer;
-    UartPeripheral uart = new UartPeripheral();
+    public UartPeripheral uart = new UartPeripheral();
     
     // When true, go()/step() fetch instructions only through memoryMap and do
     // not treat "not in code Memory" as the end of the program (firmware mode).

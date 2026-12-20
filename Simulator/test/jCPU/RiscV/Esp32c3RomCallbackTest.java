@@ -49,14 +49,14 @@ public class Esp32c3RomCallbackTest {
 
     private void putString(int addr, String s) throws Exception {
         byte[] b = s.getBytes(StandardCharsets.ISO_8859_1);
-        for (int i = 0; i < b.length; i++) cpu.memoryMap.writeByte(addr + i, b[i]);
-        cpu.memoryMap.writeByte(addr + b.length, (byte) 0);
+        for (int i = 0; i < b.length; i++) cpu.code.writeByte(addr + i, b[i]);
+        cpu.code.writeByte(addr + b.length, (byte) 0);
     }
 
     @Test
     public void callFirmwareRunsAFunctionAndRestoresState() throws Exception {
-        cpu.memoryMap.write32(DATA, 50);
-        cpu.memoryMap.write32(DATA + 4, 8);
+        cpu.code.write32(DATA, 50);
+        cpu.code.write32(DATA + 4, 8);
         cpu.pc = 0x40000123;
         cpu.reg[1] = 0x1111;
         cpu.reg[2] = STACK;
@@ -69,10 +69,10 @@ public class Esp32c3RomCallbackTest {
     @Test
     public void qsortIntegersWithFirmwareComparator() throws Exception {
         int[] values = {5, -3, 99, 0, 7, -3, 42};
-        for (int i = 0; i < values.length; i++) cpu.memoryMap.write32(DATA + 4 * i, values[i]);
+        for (int i = 0; i < values.length; i++) cpu.code.write32(DATA + 4 * i, values[i]);
         call("qsort", DATA, values.length, 4, CMP_INT);
         int[] expected = {-3, -3, 0, 5, 7, 42, 99};
-        for (int i = 0; i < expected.length; i++) assertEquals(expected[i], cpu.memoryMap.read32(DATA + 4 * i));
+        for (int i = 0; i < expected.length; i++) assertEquals(expected[i], cpu.code.read32(DATA + 4 * i));
     }
 
     @Test
@@ -80,36 +80,36 @@ public class Esp32c3RomCallbackTest {
         String[] words = {"ccc", "a", "dddd", "bb"};
         for (int i = 0; i < words.length; i++) {
             putString(DATA + 0x100 + 0x10 * i, words[i]);
-            cpu.memoryMap.write32(DATA + 4 * i, DATA + 0x100 + 0x10 * i);
+            cpu.code.write32(DATA + 4 * i, DATA + 0x100 + 0x10 * i);
         }
         call("qsort", DATA, words.length, 4, CMP_LEN);
         String[] expected = {"a", "bb", "ccc", "dddd"};
         for (int i = 0; i < expected.length; i++) {
-            int p = cpu.memoryMap.read32(DATA + 4 * i);
+            int p = cpu.code.read32(DATA + 4 * i);
             assertEquals(DATA + 0x100 + 0x10 * java.util.Arrays.asList(words).indexOf(expected[i]), p);
         }
     }
 
     @Test
     public void qsortOfFewerThanTwoElementsDoesNothing() throws Exception {
-        cpu.memoryMap.write32(DATA, 7);
+        cpu.code.write32(DATA, 7);
         call("qsort", DATA, 1, 4, CMP_INT);
-        assertEquals(7, cpu.memoryMap.read32(DATA));
+        assertEquals(7, cpu.code.read32(DATA));
     }
 
     @Test
     public void strdupMallocsThroughTheSyscallTable() throws Exception {
         int table = DATA + 0x300;
-        cpu.memoryMap.write32(table, GETREENT);
-        cpu.memoryMap.write32(table + 4, MALLOC_R);
-        cpu.memoryMap.write32(Esp32c3Rom.address("syscall_table_ptr"), table);
+        cpu.code.write32(table, GETREENT);
+        cpu.code.write32(table + 4, MALLOC_R);
+        cpu.code.write32(Esp32c3Rom.address("syscall_table_ptr"), table);
         putString(DATA, "hello");
 
         assertEquals(0x3fc83000, call("strdup", DATA));
-        assertEquals(0x12345000, cpu.memoryMap.read32(0x3fc82000)); // reent from __getreent
-        assertEquals(6, cpu.memoryMap.read32(0x3fc82004));          // strlen + 1
+        assertEquals(0x12345000, cpu.code.read32(0x3fc82000)); // reent from __getreent
+        assertEquals(6, cpu.code.read32(0x3fc82004));          // strlen + 1
         StringBuilder sb = new StringBuilder();
-        for (int p = 0x3fc83000; cpu.memoryMap.readByte(p) != 0; p++) sb.append((char) cpu.memoryMap.readByte(p));
+        for (int p = 0x3fc83000; cpu.code.readByte(p) != 0; p++) sb.append((char) cpu.code.readByte(p));
         assertEquals("hello", sb.toString());
     }
 

@@ -144,10 +144,10 @@ public class Esp32c3TimerTest {
     public void wordStoreReachesTimerAsOneWrite() throws Exception {
         CPU sim = ESP32C3.loadImage(new byte[4]);
         int base = Esp32c3MemoryMap.TIMG0_BASE;
-        sim.memoryMap.write32(base + Esp32c3Timg.RTCCALICFG, Esp32c3Timg.RTC_CALI_START | (100 << 16));
-        assertNotEquals(0, sim.memoryMap.read32(base + Esp32c3Timg.RTCCALICFG) & Esp32c3Timg.RTC_CALI_RDY);
+        sim.code.write32(base + Esp32c3Timg.RTCCALICFG, Esp32c3Timg.RTC_CALI_START | (100 << 16));
+        assertNotEquals(0, sim.code.read32(base + Esp32c3Timg.RTCCALICFG) & Esp32c3Timg.RTC_CALI_RDY);
         // byte reads see the same register
-        assertEquals((byte) 0x80, sim.memoryMap.readByte(base + Esp32c3Timg.RTCCALICFG + 1)); // bit 15
+        assertEquals((byte) 0x80, sim.code.readByte(base + Esp32c3Timg.RTCCALICFG + 1)); // bit 15
     }
 
     @Test
@@ -158,8 +158,8 @@ public class Esp32c3TimerTest {
         sim.reg[1] = Esp32c3MemoryMap.SRAM_BASE;
         sim.pc = Esp32c3Rom.address("ets_delay_us");
         sim.step();
-        sim.memoryMap.write32(op, Esp32c3Systimer.UPDATE);
-        long v = sim.memoryMap.read32(Esp32c3MemoryMap.SYSTIMER_BASE + Esp32c3Systimer.UNIT0_VALUE_LO);
+        sim.code.write32(op, Esp32c3Systimer.UPDATE);
+        long v = sim.code.read32(Esp32c3MemoryMap.SYSTIMER_BASE + Esp32c3Systimer.UNIT0_VALUE_LO);
         assertTrue("systimer moved ~1 ms: " + v, v >= 16_000 && v < 16_100);
     }
 }

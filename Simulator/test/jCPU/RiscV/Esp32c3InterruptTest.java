@@ -70,11 +70,11 @@ public class Esp32c3InterruptTest {
     public void thresholdMasksLowerPriorities() throws Exception {
         CPU cpu = load(IRQ_PROGRAM);
         run(cpu, 13);                              // up to the threshold write
-        cpu.memoryMap.write32(INTC + Esp32c3Intc.CPU_INT_THRESH, 2); // priority 1 < 2: masked
+        cpu.code.write32(INTC + Esp32c3Intc.CPU_INT_THRESH, 2); // priority 1 < 2: masked
         cpu.pc = BASE + 0x34;                      // continue after the threshold write
         run(cpu, 100);
         assertEquals(0, cpu.reg[8]);
-        cpu.memoryMap.write32(INTC + Esp32c3Intc.CPU_INT_THRESH, 1); // priority >= threshold: taken
+        cpu.code.write32(INTC + Esp32c3Intc.CPU_INT_THRESH, 1); // priority >= threshold: taken
         run(cpu, 50);
         assertEquals(0x123, cpu.reg[8]);
     }
@@ -124,7 +124,7 @@ public class Esp32c3InterruptTest {
     public void interruptsAreBlockedDuringFirmwareCallbacks() throws Exception {
         CPU cpu = load(IRQ_PROGRAM);
         run(cpu, 15);                // MIE on, interrupt routed, not yet raised
-        cpu.memoryMap.write32(Esp32c3MemoryMap.SYSTEM_BASE + Esp32c3System.CPU_INTR_FROM_CPU_0, 1);
+        cpu.code.write32(Esp32c3MemoryMap.SYSTEM_BASE + Esp32c3System.CPU_INTR_FROM_CPU_0, 1);
         cpu.interruptsBlocked++;
         run(cpu, 10);
         assertEquals(0, cpu.reg[8]);
@@ -182,11 +182,11 @@ public class Esp32c3InterruptTest {
         callRom(cpu, "esprv_intc_int_set_threshold", 2);
         callRom(cpu, "esprv_intc_int_enable", (1 << 5) | (1 << 6));
         callRom(cpu, "esprv_intc_int_disable", 1 << 6);
-        assertEquals(5, cpu.memoryMap.read32(INTC + 4 * 37));
-        assertEquals(3, cpu.memoryMap.read32(INTC + Esp32c3Intc.CPU_INT_PRI_0 + 4 * 5));
-        assertEquals(1 << 5, cpu.memoryMap.read32(INTC + Esp32c3Intc.CPU_INT_TYPE));
-        assertEquals(2, cpu.memoryMap.read32(INTC + Esp32c3Intc.CPU_INT_THRESH));
-        assertEquals(1 << 5, cpu.memoryMap.read32(INTC + Esp32c3Intc.CPU_INT_ENABLE));
+        assertEquals(5, cpu.code.read32(INTC + 4 * 37));
+        assertEquals(3, cpu.code.read32(INTC + Esp32c3Intc.CPU_INT_PRI_0 + 4 * 5));
+        assertEquals(1 << 5, cpu.code.read32(INTC + Esp32c3Intc.CPU_INT_TYPE));
+        assertEquals(2, cpu.code.read32(INTC + Esp32c3Intc.CPU_INT_THRESH));
+        assertEquals(1 << 5, cpu.code.read32(INTC + Esp32c3Intc.CPU_INT_ENABLE));
 
         cpu.csrWrite(CPU.MSTATUS, CPU.MSTATUS_MIE);
         callRom(cpu, "ets_intr_lock");
@@ -199,15 +199,15 @@ public class Esp32c3InterruptTest {
     public void systimerAlarmRaisesItsSource() throws Exception {
         CPU cpu = load(new int[] {0});
         int st = Esp32c3MemoryMap.SYSTIMER_BASE;
-        cpu.memoryMap.write32(st + Esp32c3Systimer.TARGET0_HI, 0);
-        cpu.memoryMap.write32(st + Esp32c3Systimer.TARGET0_HI + 4, 16);     // 1 us at 16 MHz
-        cpu.memoryMap.write32(st + Esp32c3Systimer.COMP0_LOAD, 1);
-        cpu.memoryMap.write32(st + Esp32c3Systimer.CONF, cpu.memoryMap.read32(st + Esp32c3Systimer.CONF) | (1 << 24));
-        cpu.memoryMap.write32(st + Esp32c3Systimer.INT_ENA, 1);
+        cpu.code.write32(st + Esp32c3Systimer.TARGET0_HI, 0);
+        cpu.code.write32(st + Esp32c3Systimer.TARGET0_HI + 4, 16);     // 1 us at 16 MHz
+        cpu.code.write32(st + Esp32c3Systimer.COMP0_LOAD, 1);
+        cpu.code.write32(st + Esp32c3Systimer.CONF, cpu.code.read32(st + Esp32c3Systimer.CONF) | (1 << 24));
+        cpu.code.write32(st + Esp32c3Systimer.INT_ENA, 1);
         int raw = INTC + Esp32c3Intc.INTR_STATUS_1;
-        assertEquals(0, cpu.memoryMap.read32(raw) & (1 << (37 - 32)));
+        assertEquals(0, cpu.code.read32(raw) & (1 << (37 - 32)));
         cpu.advanceClock(1000);
-        assertNotEquals(0, cpu.memoryMap.read32(raw) & (1 << (37 - 32)));
+        assertNotEquals(0, cpu.code.read32(raw) & (1 << (37 - 32)));
     }
 
     private static void callRom(CPU cpu, String name, int... args) throws Exception {

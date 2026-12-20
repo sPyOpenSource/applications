@@ -84,8 +84,8 @@ public class Esp32c3FirmwareHookTest {
         words[0x44 / 4] = 0x00a2a023;     // sw a0, 0(t0)
         words[0x48 / 4] = 0x00008067;     // ret
         CPU cpu = load(words);
-        cpu.memoryMap.write32(OSI_TABLE + ESP32C3.OSI_FREE, BASE + 0x40);
-        cpu.memoryMap.write32(CONFIG, OSI_TABLE);   // wifi_init_config_t.osi_funcs
+        cpu.code.write32(OSI_TABLE + ESP32C3.OSI_FREE, BASE + 0x40);
+        cpu.code.write32(CONFIG, OSI_TABLE);   // wifi_init_config_t.osi_funcs
         ESP32C3.applyFirmwareHooks(cpu, ESP32C3.FLINTJVM_0_8_1_C3);
         return cpu;
     }
@@ -105,9 +105,9 @@ public class Esp32c3FirmwareHookTest {
         CPU cpu = flintJvm();
         int gOsi = Esp32c3Rom.address("g_osi_funcs_p");
         assertEquals(ESP32C3.ESP_ERR_INVALID_ARG, call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, 0));
-        assertEquals(0, cpu.memoryMap.read32(gOsi));
+        assertEquals(0, cpu.code.read32(gOsi));
         assertEquals(ESP32C3.ESP_OK, call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, CONFIG));
-        assertEquals(OSI_TABLE, cpu.memoryMap.read32(gOsi));
+        assertEquals(OSI_TABLE, cpu.code.read32(gOsi));
         assertEquals(1, call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_WIFI_IS_INIT, 0));
     }
 
@@ -117,7 +117,7 @@ public class Esp32c3FirmwareHookTest {
         call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_ESP_WIFI_INIT, CONFIG);
         int msg = BASE + 0x600;
         assertEquals(ESP32C3.ESP_OK, call(cpu, ESP32C3.FLINTJVM_0_8_1_C3_WIFI_API_REQUEST, msg));
-        assertEquals("message freed with the firmware's _free", msg, cpu.memoryMap.read32(FREED));
+        assertEquals("message freed with the firmware's _free", msg, cpu.code.read32(FREED));
     }
 
     @Test
