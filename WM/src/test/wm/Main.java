@@ -515,7 +515,12 @@ class MainWindow extends WWindow
 			invalidate (m_cButton5);
 			Debug.out.println("TERMINATE");
 			DomainManager domainManager = (DomainManager) InitialNaming.getInitialNaming().lookup("DomainManager");
-			domainManager.terminateCaller();
+			try {
+			    domainManager.terminateCaller();
+			} catch (Throwable t) {
+			    // This domain also has the desktop and the browser in it
+			    Debug.out.println("MainWindow: cannot end the domain: " + t);
+			}
 		}
 	}
 }
