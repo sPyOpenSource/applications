@@ -52,6 +52,14 @@ final class DNSResolver {
     private byte[] lastGood;
 
     IPAddress resolve(String host, byte[][] servers) {
+        return resolve(host, servers, true);
+    }
+
+    /**
+     * @param report false: no message when no server answers, for callers that ask again and
+     *        again by themselves (the time client) and report a failure once
+     */
+    IPAddress resolve(String host, byte[][] servers, boolean report) {
         if (host == null) {
             return null;
         }
@@ -111,7 +119,9 @@ final class DNSResolver {
                 }
             }
         }
-        Debug.out.println("DNS: no answer for " + name);
+        if (report) {
+            Debug.out.println("DNS: no answer for " + name);
+        }
         return null;
     }
 

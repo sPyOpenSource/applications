@@ -37,8 +37,9 @@ final class NTPClient implements Runnable {
     private static final int TIMEOUT_MILLIS = 2000;
     private static final int SEND_ATTEMPTS = 4;
     private static final int ARP_WAIT_MILLIS = 300;
-    /** Until the first answer */
+    /** Until the first answer: the first wait, doubled after each failure up to the longest */
     private static final int RETRY_MILLIS = 30 * 1000;
+    private static final int MAX_RETRY_MILLIS = 10 * 60 * 1000;
     /** After an answer */
     private static final int RESYNC_MILLIS = 60 * 60 * 1000;
 
@@ -66,6 +67,10 @@ final class NTPClient implements Runnable {
     /** The longest single wait: a changed network is noticed this soon */
     private static final int SLICE_MILLIS = 30 * 1000;
     private int nextPort = 50123;
+    /** The wait after the next failure */
+    private int retryMillis = RETRY_MILLIS;
+    /** A failure was reported; the next one is not, until a server answers again */
+    private boolean failureReported;
 
     NTPClient(NetInit net, TimerManager timerManager) {
         final Naming naming = InitialNaming.getInitialNaming();
@@ -108,8 +113,20 @@ final class NTPClient implements Runnable {
         while (true) {
             pending = false;
             final boolean ok = net.getLocalAddress() != null && sync();
+            if (ok) {
+                retryMillis = RETRY_MILLIS;
+                failureReported = false;
+            }
             if (!pending) {
-                waitMillis(ok ? RESYNC_MILLIS : RETRY_MILLIS);
+                if (ok) {
+                    waitMillis(RESYNC_MILLIS);
+                } else {
+                    waitMillis(retryMillis);
+                    retryMillis = retryMillis >= MAX_RETRY_MILLIS / 2 ? MAX_RETRY_MILLIS : retryMillis * 2;
+                }
+            } else {
+                // a new network: ask soon again if it does not answer either
+                retryMillis = RETRY_MILLIS;
             }
         }
     }
@@ -117,7 +134,8 @@ final class NTPClient implements Runnable {
     /** Asks the servers one after the other until one answers. */
     private boolean sync() {
         for (int i = 0; i < SERVER_NAMES.length; i++) {
-            final IPAddress address = net.resolve(SERVER_NAMES[i]);
+            // Quietly: without a network this runs every few minutes and would fill the screen
+            final IPAddress address = net.resolveQuietly(SERVER_NAMES[i]);
             if (address != null && ask(address.getBytes())) {
                 return true;
             }
@@ -127,7 +145,10 @@ final class NTPClient implements Runnable {
                 return true;
             }
         }
-        Debug.out.println("NTP: no time server answered");
+        if (!failureReported) {
+            failureReported = true;
+            Debug.out.println("NTP: no time server answered; trying again in the background");
+        }
         return false;
     }
 
@@ -209,9 +230,16 @@ final class NTPClient implements Runnable {
 
     /** Waits for the time or for {@link #networkChanged()}, without using the CPU. */
     private void waitMillis(int millis) {
+        // The timer ticks at the real time; the clock runs fast or slow on most machines
+        final int micros = timerManager.getTimeBaseInMicros();
+        final int perSecond = micros > 0 && micros <= 1000000 ? 1000000 / micros : 4;
+        final int startTick = timerManager.getCurrentTime();
         final int start = clock.getTimeInMillis();
         while (!pending) {
-            final int left = millis - (clock.getTimeInMillis() - start);
+            final int elapsed = timerManager.getCurrentTime() != firstTick
+                ? (timerManager.getCurrentTime() - startTick) * 1000 / perSecond
+                : clock.getTimeInMillis() - start;
+            final int left = millis - elapsed;
             if (left <= 0) {
                 return;
             }

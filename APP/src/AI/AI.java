@@ -17,6 +17,7 @@ import jx.zero.timer.SleepManager;
 import org.jnode.driver.block.usb.storage.scsi.USBStorageMount;
 import org.jnode.driver.bus.usb.USBHotplugMonitor;
 import org.jnode.driver.bus.usb.USBHubMonitor;
+import org.jnode.driver.bus.usb.ehci.EHCIDriver;
 import org.jnode.driver.bus.usb.ehci.EHCIHandoff;
 import org.jnode.driver.bus.usb.uhci.UHCIDriver;
 import org.jnode.driver.input.usb.USBInputStarter;
@@ -32,6 +33,11 @@ public final class AI
 {
     // PCI class code (class, subclass, programming interface) of a UHCI controller
     private static final int CLASSCODE_UHCI = 0x0c0300;
+    private static final int CLASSCODE_XHCI = 0x0c0330;
+    private static final int VENDOR_INTEL = 0x8086;
+    /** Intel xHCI configuration registers, as DWORD numbers: USB 2.0 port routing, USB 3.0 enable */
+    private static final int XUSB2PR = 0xD0 >> 2;
+    private static final int USB3_PSSEN = 0xD8 >> 2;
 
     // instance variables
     private final AIIO IO;
@@ -58,15 +64,11 @@ public final class AI
         }
         PCIAccess pci = (PCIAccess)IO.getMemory().getInitialNaming().lookup("PCIAccess");
         SleepManager sleepManager = (SleepManager)IO.getMemory().getInitialNaming().lookup("SleepManager");
-        // There is no driver for EHCI: give the ports to the UHCI controllers before they start
+        // There is no driver for xHCI (USB 3.0): on Intel chipsets the USB 2.0 ports go to EHCI then
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
-            if(dev.getClassCode() == EHCIHandoff.CLASSCODE_EHCI){
-                try {
-                    EHCIHandoff.routePortsToCompanions(dev, sleepManager);
-                } catch (Throwable t) {
-                    Debug.out.println("AI: EHCI handoff failed: " + t.getMessage());
-                }
+            if(dev.getClassCode() == CLASSCODE_XHCI && (dev.getVendorID() & 0xFFFF) == VENDOR_INTEL){
+                routeIntelPortsToEHCI(dev);
             }
         }
         // The drivers for the devices at all controllers: keyboards and mice for the window manager,
@@ -78,6 +80,29 @@ public final class AI
         // The console output goes to bootlog.txt on the USB stick
         bootLog = new BootLogSaver(IO.getMemory().getInitialNaming(), storage,
             (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+        // EHCI (USB 2.0) first: it gives the full- and low-speed devices to its companion
+        // controllers, which find them when they start below
+        for(int i = 0; i < pci.getNumberOfDevices(); i++){
+            PCIDevice dev = pci.getDeviceAt(i);
+            if(dev.getClassCode() != EHCIHandoff.CLASSCODE_EHCI)
+                continue;
+            try {
+                EHCIDriver driver = new EHCIDriver(dev, sleepManager);
+                USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
+                monitor.addAttachListener(storage);
+                monitor.addAttachListener(network);
+                monitor.addAttachListener(input);
+                monitor.startMonitor();
+                hotplug.add(monitor);
+            } catch (Throwable t) {
+                Debug.out.println("AI: EHCI driver not started (" + t.getMessage() + "), ports go to the companions");
+                try {
+                    EHCIHandoff.routePortsToCompanions(dev, sleepManager);
+                } catch (Throwable t2) {
+                    Debug.out.println("AI: EHCI handoff failed: " + t2.getMessage());
+                }
+            }
+        }
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
             String name = PCICodes.lookupClass(dev.getClassCode());
@@ -106,6 +131,22 @@ public final class AI
         network.startWithoutAdapter();
     }
     
+    /**
+     * Intel chipsets from the 7 series on have xHCI and EHCI for the same connectors; the BIOS may
+     * give the ports to xHCI, which has no driver here. Routing them to EHCI makes USB 3.0 devices
+     * work at USB 2.0 speed.
+     */
+    private static void routeIntelPortsToEHCI(PCIDevice dev)
+    {
+        try {
+            dev.writeConfig(USB3_PSSEN, 0);
+            dev.writeConfig(XUSB2PR, 0);
+            Debug.out.println("AI: USB 3.0 controller (Intel xHCI): ports given to the USB 2.0 controllers");
+        } catch (Throwable t) {
+            Debug.out.println("AI: Intel xHCI port routing failed: " + t.getMessage());
+        }
+    }
+
     public void start()
     {
         try {

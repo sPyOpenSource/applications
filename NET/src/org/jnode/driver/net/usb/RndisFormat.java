@@ -1,5 +1,7 @@
 package org.jnode.driver.net.usb;
 
+import jx.zero.Clock;
+import jx.zero.Debug;
 import jx.zero.InitialNaming;
 import jx.zero.Memory;
 import jx.zero.MemoryManager;
@@ -24,6 +26,7 @@ final class RndisFormat extends FrameFormat {
 
     private static final int OID_PACKET_FILTER = 0x0001010E;
     private static final int OID_PERMANENT_ADDRESS = 0x01010101;
+    private static final int OID_CURRENT_ADDRESS = 0x01010102;
     private static final int FILTER_DIRECTED_AND_BROADCAST = 0x09;
 
     private static final int PACKET_HEADER = 44;
@@ -57,21 +60,55 @@ final class RndisFormat extends FrameFormat {
         put(20, RX_SIZE);
         command(control, MSG_INIT, 24);
 
-        clear(28 + ADDRESS_SPACE);
-        put(12, OID_PERMANENT_ADDRESS);
-        put(16, ADDRESS_SPACE);
-        put(20, 28 - OFFSET_BASE);
-        final int length = command(control, MSG_QUERY, 28 + ADDRESS_SPACE);
-        final int size = get(16);
-        final int offset = get(20) + OFFSET_BASE;
-        if (size != 6 || offset < 24 || offset > length - size) {
-            throw new USBException("RNDIS: no Ethernet address");
+        byte[] address = queryAddress(control, OID_PERMANENT_ADDRESS);
+        if (address == null) {
+            address = queryAddress(control, OID_CURRENT_ADDRESS);
         }
-        final byte[] address = new byte[6];
-        for (int i = 0; i < 6; i++) {
-            address[i] = message.get8(offset + i);
+        if (address == null) {
+            // Any address of our own will do: the phone sends to it, nobody else sees it
+            address = new byte[] {0x02, 0x4A, 0x58, 0x00, 0x00, 0x01};
+            final int t = ((Clock) InitialNaming.getInitialNaming().lookup("Clock")).getTimeInMillis();
+            address[3] = (byte) (t >> 16);
+            address[4] = (byte) (t >> 8);
+            address[5] = (byte) t;
+            Debug.out.println("RNDIS: the device has no Ethernet address for us ("
+                + addressProblem + "), using a local one");
         }
         return address;
+    }
+
+    /** Why the last query for an address gave none */
+    private String addressProblem;
+
+    /** The 6 bytes the device answers for this OID, or null */
+    private byte[] queryAddress(Control control, int oid) {
+        try {
+            clear(28 + ADDRESS_SPACE);
+            put(12, oid);
+            put(16, ADDRESS_SPACE);
+            put(20, 28 - OFFSET_BASE);
+            final int length = command(control, MSG_QUERY, 28 + ADDRESS_SPACE);
+            final int size = get(16);
+            final int offset = get(20) + OFFSET_BASE;
+            if (size < 6 || offset < 24 || offset > length - 6) {
+                addressProblem = "answer of " + length + " bytes, " + size + " at " + offset;
+                return null;
+            }
+            final byte[] address = new byte[6];
+            int any = 0;
+            for (int i = 0; i < 6; i++) {
+                address[i] = message.get8(offset + i);
+                any |= address[i];
+            }
+            if (any == 0 || (address[0] & 1) != 0) {
+                addressProblem = "not a unicast address";
+                return null;
+            }
+            return address;
+        } catch (USBException ex) {
+            addressProblem = ex.getMessage();
+            return null;
+        }
     }
 
     @Override

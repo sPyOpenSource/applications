@@ -217,6 +217,15 @@ public class NetInit implements jx.net.NetInit, Service {
      */
     @Override
     public IPAddress resolve(String name) {
+        return resolve(name, true);
+    }
+
+    /** As {@link #resolve(String)}, but without a message when no server answers. */
+    IPAddress resolveQuietly(String name) {
+        return resolve(name, false);
+    }
+
+    private IPAddress resolve(String name, boolean report) {
         // This host itself: its own address, which its sockets and server sockets use
         final IPAddress own = localAddress;
         final String n = name == null ? "" : name.trim().toLowerCase();
@@ -243,7 +252,7 @@ public class NetInit implements jx.net.NetInit, Service {
         for (int i = 0; i < found; i++) {
             servers[i] = all[i];
         }
-        return resolver.resolve(name, servers);
+        return resolver.resolve(name, servers, report);
     }
 
     /** Name servers on the internet, asked when the local ones do not answer. */
