@@ -5,6 +5,7 @@ import math.BigIntegers.AprtCleInteger;
 import static math.BigIntegers.ECMBigInteger.Moebius;
 import static math.BigIntegers.ECMBigInteger.Totient;
 import math.BigIntegers.LargeInteger;
+import math.primality.LucasLehmer;
 import Factorzations.Classical;
 import Factorzations.Lehman;
 import Factorzations.ecm.ECM;
@@ -272,10 +273,10 @@ public class JUnitTest extends TestCase{
         //System.out.println((System.nanoTime() - now) / 1000 / 1000);
         assertEquals(FFT.toString(), M.toString());
         
-        assertEquals(LargeInteger.isPrime(11), false);
-        assertEquals(LargeInteger.isPrime(3217), true);
+        assertEquals(LucasLehmer.isMersennePrime(11), false);
+        assertEquals(LucasLehmer.isMersennePrime(3217), true);
         now = System.nanoTime();
-        assertEquals(LargeInteger.isPrime(20611), false);
+        assertEquals(LucasLehmer.isMersennePrime(20611), false);
         //System.out.println((System.nanoTime() - now) / 1000 / 1000 / 1000);
     }
     

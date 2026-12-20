@@ -73,7 +73,7 @@ public class LucasLehmer extends Thread {
         try {
             List<Future<Boolean>> results = new ArrayList<>(candidates.size());
             for (int p : candidates) {
-                results.add(pool.submit(() -> isMersennePrime(p, null)));
+                results.add(pool.submit(() -> isMersennePrime(p)));
             }
             for (int i = 0; i < candidates.size(); i++) {
                 try {
@@ -96,13 +96,24 @@ public class LucasLehmer extends Thread {
      * shift, mask and add.
      *
      * <p>Makes no Swing calls, so worker threads may call it; the instance
-     * method {@link #isPrime()} wraps it to drive a progress bar. Keeping
-     * one copy of the algorithm is deliberate: a second copy in
-     * LargeInteger.isPrime(int) drifted out of step with this one.
+     * method {@link #isPrime()} wraps it to drive a progress bar. This is
+     * the only copy of the test, and should stay that way: the copy that
+     * used to sit in LargeInteger had drifted out of step with it.
+     *
+     * @param prime the exponent p
+     */
+    public static boolean isMersennePrime(int prime) {
+        return isMersennePrime(prime, null);
+    }
+
+    /**
+     * Runs the Lucas-Lehmer test on 2<sup>p</sup>-1, reporting progress as
+     * it goes.
      *
      * @param prime  the exponent p
      * @param onStep receives the loop counter after each squaring, for a
      *               progress display; may be null
+     * @see #isMersennePrime(int)
      */
     public static boolean isMersennePrime(int prime, IntConsumer onStep) {
         // The Lucas-Lehmer test only works for odd p; 2^2 - 1 = 3 is prime.

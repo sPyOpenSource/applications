@@ -719,47 +719,4 @@ public LargeInteger multiply(LargeInteger other) {
       }
       return new LargeInteger(result, 0, getEnd(result), 1, displayBase);
   }
-  
-  // p here is the same p as in 2^p-1
-    public static boolean isPrime(int prime){
-        // The Lucas-Lehmer test only works for odd p; 2^2 - 1 = 3 is prime.
-        if (prime == 2) {
-            return true;
-        }
-        //JProgressBar progressBar = new JProgressBar(0, prime - 2);
-        //newContentPane.add(progressBar);
-        //progressBar.setStringPainted(true);
-        //progressBar.setString("" + prime);
-        //progressBar.setValue(0);
-        LargeInteger s = new LargeInteger("4");
-        LargeInteger m = new LargeInteger("1").shiftLeft(prime).subtract(new LargeInteger("1")); // = (1 << p) - 1
-        for (int i = 1; i <= prime - 2; i++) {
-            // This is the slower but straightforward way
-            // s.Mod(s.Sub(s.Mul(s, s), two), m)
-            // Or, use this faster way
-            // s here is the same as k in this part of the wikipedia page:
-            // https://en.wikipedia.org/wiki/Lucas%E2%80%93Lehmer_primality_test#Time_complexity
-            s = s.squareNTT().subtract(new LargeInteger("2"));
-            while (s.compareTo(m) == 1) {
-                // And is big's logical and, Rsh is right shift
-                LargeInteger x = s.shiftRight(prime);
-                LargeInteger y = s.and(m);
-                s = y.add(x);
-            }
-            //progressBar.setValue(i);
-            if (s.compareTo(m) == 0) {
-                //progressBar.setForeground(Color.GREEN);
-                //progressBar.setString("p = " + p + " is prime");
-                return true;
-            }
-        }
-        boolean ret = s.compareTo(new LargeInteger("0")) == 0;
-        if(ret){
-            //progressBar.setForeground(Color.GREEN);
-            //progressBar.setString("p = " + p + " is prime");
-        } else {
-            //progressBar.setForeground(Color.LIGHT_GRAY);
-        }
-        return ret;
-    }
 }

@@ -3,7 +3,7 @@ package Factorzations;
 
 import math.BigIntegers.AprtCleInteger;
 import math.BigIntegers.LargeInteger;
-import static math.BigIntegers.LargeInteger.isPrime;
+import static math.primality.LucasLehmer.isMersennePrime;
 import Factorzations.ecm.ECM;
 import Factorzations.siqs.Siqs;
 import static Factorzations.siqs.StaticFunctions.isProbablePrime;
@@ -424,7 +424,7 @@ public class GUI extends javax.swing.JFrame {
             if(power.Check()){
                 if(N.Base == 2 && N.exp < 0 && isProbablePrime(Math.abs(N.exp))){
                     System.out.println(N.Base + "," + N.exp);
-                    N.isPrime = isPrime(Math.abs(N.exp));
+                    N.isPrime = isMersennePrime(Math.abs(N.exp));
                     System.out.println(N.isPrime);
                     if(N.isPrime) return;
                 }
