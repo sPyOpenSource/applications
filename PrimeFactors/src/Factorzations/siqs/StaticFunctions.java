@@ -6,10 +6,17 @@ import static Factorzations.siqs.Relation.matrixB;
 import static Factorzations.siqs.Siqs.primeTrialDivisionData;
 
 /**
+ * Small-number helpers for SIQS: factor-base lookup, Jacobi symbol,
+ * modular inverse, SQUFOF and a base-2 probable-prime test.
  *
  * @author spy
  */
 public class StaticFunctions {
+    /**
+     * Binary search for the prime Divid in the factor base.
+     *
+     * @return its index, or 0 if it is not in the factor base
+     */
     public static int getIndexFromDivisor(long Divid, int nbrPrimes){
         int left = -1;
         int median = nbrPrimes; 
@@ -39,6 +46,10 @@ public class StaticFunctions {
         return median;
     }
     
+    /**
+     * Jacobi symbol (M / Q) for odd Q &gt; 0, using quadratic reciprocity:
+     * 1 or -1, or 0 if gcd(M, Q) &gt; 1. For prime Q, 1 means M is a square mod Q.
+     */
     public static int JacobiSymbol(int M, int Q){
         // Calculate gcd(M,Q)
         int t1 = M % Q;
@@ -67,6 +78,7 @@ public class StaticFunctions {
         return 0;
     }
     
+    /** Returns NbrMod^-1 mod currentPrime, by the extended Euclidean algorithm. */
     public static int modInv(int NbrMod, int currentPrime)
   {
     int QQ, T1, T3;

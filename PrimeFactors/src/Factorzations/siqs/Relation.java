@@ -33,22 +33,49 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.JProgressBar;
 
 /**
- * congruence relation: x^2 = y^2 (mod n), x != +-y (mod n)
+ * Collects relations: congruences (Ax+B)^2 = Q(x) (mod kN) where Q(x)
+ * factors over the factor base. Enough of them, combined by
+ * the linear algebra, give x^2 = y^2 (mod n) with x != +-y (mod n).
+ *
+ * <p>Each relation is stored as
+ * <ul>
+ *   <li>a row of {@code matrixB}: the sorted factor-base indices with an
+ *       odd exponent (index 0 = the sign -1);</li>
+ *   <li>an entry of {@code vectLeftHandSide}: (Ax+B) divided by the
+ *       primes that appeared squared, mod kN. Those squares are then
+ *       already accounted for on both sides.</li>
+ * </ul>
+ *
+ * <p>Partial relations (one large prime P outside the factor base) are kept
+ * in {@code matrixPartial}. When a second partial with the same P turns up,
+ * the two are multiplied together: P^2 is a square, so the product is a
+ * full relation.
+ *
  * @author xuyi
  */
 public class Relation extends Matrix {
     static JProgressBar progressBar;
 
+    /** Large prime -> first row in matrixPartial with that prime. */
     public static Map<Integer,Integer> matrixPartialHashIndex = new HashMap<>();
     public static ArrayList<VectorData> bSmoothVectors = new ArrayList<>();
-    
+
+    /**
+     * matrixPartial row layout: [0] = large prime (negative if Q(x) &lt; 0),
+     * [1] = next row with the same prime (-1 = none), [2..] = Ax+B, and
+     * last = the seed of A.
+     */
     public static int vectLeftHandSide[][], matrixPartial[][], matrixB[][];
+    /** The Knuth-Schroeppel multiplier k. */
     public static int multiplier;
+    /** Number of rows filled in matrixB; sieving stops when it is full. */
     public static AtomicInteger congruencesFound;
     static int nbrPartials;
     static long smoothsFound, totalPartials, partialsFound;
+    /** nbrPrimes1 = size of the factor base; nbrPrimes2 = nbrPrimes1 - 4 (end of the 4-primes sieve loop). */
     public static int nbrPrimes1, nbrPrimes2;
-    
+
+    /** Records a fully smooth relation; A's primes are merged into the row. */
     static void SmoothRelationFound(
                            boolean positive,
                            int rowMatrixB[], int rowMatrixBbeforeMerge[],
@@ -80,6 +107,13 @@ public class Relation extends Matrix {
   }
     
     /* prime(s) outside the factor base */
+    /**
+     * Handles a relation with one large prime Divid. If an earlier partial
+     * has the same prime, the old relation is rebuilt (its A comes back from
+     * the stored seed, and its Q(x) is factored again), combined with the
+     * new one, and inserted as a full relation. Otherwise this partial is
+     * stored in matrixPartial for later.
+     */
     static void PartialRelationFound(
                            boolean positive,
                            int rowMatrixB[], int rowMatrixBbeforeMerge[],
@@ -266,7 +300,11 @@ public class Relation extends Matrix {
       }
   }
 
-    public static void CalculateX(int[] biQuadrCoeff, int[] biLinearCoeff, 
+    /**
+     * biT = |A*x + B| for the sieve index index2 (x = index2 - SieveLimit).
+     * For the odd polynomial, B - 2*B_0 is used instead of B.
+     */
+    public static void CalculateX(int[] biQuadrCoeff, int[] biLinearCoeff,
             int[][] biLinearDelta, int index2, boolean oddPolynomial, int[] biT, 
             int NumberLength) {
         MultBigNbrByLong(biQuadrCoeff, index2 - SieveLimit, biT,
@@ -283,6 +321,16 @@ public class Relation extends Matrix {
         }
     }
   
+    /**
+     * Adds a relation to matrixB, unless the same row is already there.
+     * Rows are kept sorted, so duplicates are easy to find.
+     *
+     * <p>biU holds the left side (Ax+B) and biR the product of the
+     * squared primes. The stored left side is biU / biR mod kN. A squared
+     * multiplier k is handled by dividing biU by k instead.
+     *
+     * @return false if the relation was a duplicate
+     */
     static boolean InsertNewRelation(
     int[] rowMatrixB, int[] rowSquares,
     int biT[], int biU[], int biR[],

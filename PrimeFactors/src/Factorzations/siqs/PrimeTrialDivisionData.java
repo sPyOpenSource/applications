@@ -8,14 +8,26 @@ import static Factorzations.siqs.StaticFunctions.getIndexFromDivisor;
 import static Factorzations.siqs.Siqs.primeTrialDivisionData;
 
 /**
- * primes called the factor base
+ * Trial-division data for one prime of the factor base, and the trial
+ * division routine.
+ *
+ * <p>To find a big number mod p quickly, the powers (2^31)^j mod p are
+ * precomputed ({@code exp1..exp6}). Then
+ * Dividend mod p = sum of Dividend[j] * (2^31)^j, reduced once at the end.
+ * This only works for numbers of up to 7 limbs.
+ *
+ * <p>Note: {@code primeTrialDivisionData[0].exp2} is reused as scratch by
+ * {@link Maths#EraseSingletons} to pass back the number of columns.
+ *
  * @author spy
  */
 
 public class PrimeTrialDivisionData
 {
+    /** The prime p, and (2^31)^j mod p for j = 1..6. */
     public int value, exp1, exp2, exp3, exp4, exp5, exp6;
-    
+
+    /** Sets the prime and precomputes its powers of 2^31. */
     public void set(int currentPrime){
         value = currentPrime;
         long E = (1L << 31) % currentPrime;
@@ -32,6 +44,13 @@ public class PrimeTrialDivisionData
         exp6 = (int)D; // (2^31)^6 mod currentPrime
     }
     
+    /**
+     * Divides biR (NumberLength limbs, at most 7) by a small Divisor in
+     * place. The switch cases fall through on purpose: they start at the top
+     * limb and carry the remainder downward.
+     *
+     * @return the new number of limbs (one less if the top limb became unused)
+     */
     public static int Divid(int[] biR, int NumberLength, int Divisor){
         // Perform division
         long Rem = 0;
@@ -100,6 +119,10 @@ public class PrimeTrialDivisionData
         return NumberLength;
     }
     
+    /**
+     * Returns a number congruent to Dividend mod p, not yet reduced: the
+     * caller takes {@code % value}. The switch cases fall through on purpose.
+     */
     public long getRem(int NumberLength, int[] Dividend){
         long DividLSDW = ((long)Dividend[1] * exp1) + Dividend[0];
         switch (NumberLength)
@@ -118,6 +141,23 @@ public class PrimeTrialDivisionData
         return DividLSDW;
     }
     
+   /**
+    * Factors Q(x)/A over the factor base.
+    *
+    * <p>To avoid dividing by every prime, it first checks whether the sieve
+    * index is one of the known roots of Q mod p (soln1, or soln1 - difsoln,
+    * adjusted for the odd polynomial). Only then does it divide. Small
+    * primes (index &lt; 3), primes of A, and very short numbers are always
+    * divided.
+    *
+    * <p>Primes with an odd exponent are appended to
+    * {@code rowMatrixBbeforeMerge} (a row of the matrix). Each time a prime
+    * divides twice, it is added to {@code rowSquares}, which will become part
+    * of the square root.
+    *
+    * @return 1 if Q(x) is smooth; the leftover cofactor if it is a single
+    *         prime (a partial relation); 0 if the value is not useful
+    */
    public static long PerformTrialDivision(PrimeSieveData primeSieveData[],
                             int rowMatrixBbeforeMerge[],
                             int index2, int aindex[],
@@ -173,12 +213,14 @@ public class PrimeTrialDivisionData
             {
                 iRem = index2 - rowPrimeSieveData.soln1;
             }
+            // Branch-free reduction of iRem into [0, p) (two conditional adds).
             iRem += ((iRem >> 31) & Divisor) - Divisor;
             iRem +=  (iRem >> 31) & Divisor;
             if (iRem >= Divisor)
             {
                 iRem %= Divisor;
             }
+            // Not on either root: p cannot divide Q(x), so skip the division.
             if((iRem != 0) && (iRem != (Divisor - rowPrimeSieveData.difsoln))){
                 if (expParity != 0)
                 {
@@ -201,6 +243,8 @@ public class PrimeTrialDivisionData
             rowMatrixBbeforeMerge[nbrColumns++] = index;
             expParity = 0;
         }
+        // Early exit: once the cofactor fits in a long and is below p^2, it
+        // is 1, a prime in the factor base, or a single large prime.
         if(NumberLength <= 2 && biR[1] < 0x40000000) {
             long Divid = ((long)biR[1] << 31) + biR[0];
             int sqrtDivid = (int)Math.sqrt(Divid);

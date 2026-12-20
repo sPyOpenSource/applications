@@ -10,6 +10,24 @@ import static Factorzations.siqs.Siqs.DosALa31_1;
  */
 public class Matrix extends Maths {
     /* finding the nullspace of a matrix over a finite field */
+    /**
+     * Montgomery's Block Lanczos algorithm over GF(2) ("A Block Lanczos
+     * Algorithm for Finding Dependencies over GF(2)", 1995), with a block
+     * size of 32.
+     *
+     * <p>It works on the symmetric matrix A = B^t * B, where B is the sparse
+     * relation matrix in {@code matrixB}. It never builds A; it only
+     * multiplies by it ({@link #MultiplyAByMatrix}). Starting from random
+     * blocks, it builds A-orthogonal blocks V(i) with a three-term
+     * recurrence, and collects X - Y with A(X - Y) = 0. At the end, Gaussian
+     * elimination on the 64 columns of [X-Y | V] gives combinations of
+     * rows of B that sum to zero.
+     *
+     * @param matrixBlength number of rows of matrixB in use
+     * @param seed          seed for the random starting blocks
+     * @return one int per relation; bit j set means that relation is part
+     *         of dependency j. Null if the iteration does not converge.
+     */
     public static int[] BlockLanczos(int matrixBlength, long seed)
   {
     int i, j, k;
@@ -71,6 +89,8 @@ public class Matrix extends Maths {
     MatrTranspMult(matrixV0, matrixV0, matrixVtV0);
     while (true)
     {
+      // Each step covers about 32 dimensions, so ~n/32 steps are expected;
+      // give up after about 5% more than that.
       if ((stepNbr * 3200 / matrixBlength) > 105)
       {
           System.out.println("here");
@@ -95,6 +115,9 @@ public class Matrix extends Maths {
       } /* End X-Y calculation loop */
 
       /* Selection of S(i) and W(i) */
+      // Gauss-Jordan on [Vt*A*V | I]: picks the largest set of columns S(i)
+      // whose submatrix is invertible, and its inverse Winv(i). Columns not
+      // chosen in the previous step get priority.
 
       matrixTemp  = matrixWinv2;
       matrixWinv2 = matrixWinv1;
@@ -262,6 +285,9 @@ public class Matrix extends Maths {
       matrixVtAV   = matrixTemp;
     } /* end while */
 
+    // The loop gives A*(X-Y) = 0 with A = Bt*B, which does not yet mean
+    // B*(X-Y) = 0. Compute B*(X-Y) and B*V, then use column operations
+    // (elimination) to find the combinations that B maps to 0.
     /* Find matrix V1:V2 = B * (X-Y:V) */
     for (row = matrixBlength - 1; row >= 0; row--)
       matrixV1[row] = matrixV2[row] = 0;

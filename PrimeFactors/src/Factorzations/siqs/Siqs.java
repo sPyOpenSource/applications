@@ -34,36 +34,91 @@ import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 
+/**
+ * Self-Initializing Quadratic Sieve: the entry point and set-up.
+ *
+ * <p>Overview of the method, for kN (N times a small multiplier k):
+ * <ol>
+ *   <li><b>Factor base</b> ({@link #Setup()}): the primes p for which kN
+ *       is a square mod p, each with a square root of kN mod p.</li>
+ *   <li><b>Polynomials</b> ({@link FirstPolynomial}): Q(x) = (Ax + B)^2 - kN,
+ *       where A is a product of {@code nbrFactorsA} factor-base primes.
+ *       One A gives 2^(nbrFactorsA-1) values of B, which the sieve walks
+ *       through in Gray-code order, so that each new B costs one addition.
+ *       That is the "self-initializing" part.</li>
+ *   <li><b>Sieve</b> ({@link Sieve}, {@link PrimeSieveData}): for x in
+ *       [-SieveLimit, SieveLimit), add log(p) wherever p divides Q(x).
+ *       Large totals mark x values where Q(x) is probably smooth.</li>
+ *   <li><b>Trial division</b> ({@link PrimeTrialDivisionData}): factor those
+ *       Q(x). Fully smooth ones are relations; ones with one prime left
+ *       over (a "partial") are kept until a second partial has the same
+ *       large prime ({@link Relation}).</li>
+ *   <li><b>Linear algebra</b> ({@link Matrix}, {@link Maths}): Block
+ *       Lanczos over GF(2) finds subsets of relations whose product is a
+ *       square, X^2 = Y^2 (mod N); then gcd(X - Y, N) is tried.</li>
+ * </ol>
+ *
+ * <p>Nearly all state is held in static fields, shared by the sieve
+ * threads, so only one factorization can run at a time.
+ *
+ * <p>Big numbers are {@code int[]} arrays of 31-bit limbs, least
+ * significant first. Bit 30 of the top limb is the sign.
+ */
 public class Siqs extends Relation
 {
     static JComponent newContentPane = new JPanel();
     private final int numberThreads = 1;
+    /** Number of primes in A; NbrPolynomials = 2^(nbrFactorsA-1) - 1 values of B per A. */
     public static int nbrFactorsA, NbrPolynomials, nbrThreadFinishedPolySet;
+    // Statistics, printed at the end.
     public static long trialDivisions, ValuesSieved, polynomialsSieved;
-    
+
+    /** TestNbr1 = k*N (the number actually sieved); TestNbr2 = N. */
     public final static int[] TestNbr1 = new int[20], TestNbr2 = new int[20];
+    /** Work array: exponent parities, or per-column counts in EraseSingletons. */
     public static int vectExpParity[];
-    
+
     public static Thread[] threads;
+    /** Sieve data for each factor-base prime; index 0 stands for -1. */
     public static PrimeSieveData primeSieveData[];
+    /**
+     * log2: sieve value for the prime 2. threshold: starting value of each
+     * sieve cell, chosen so that bit 7 gets set when the logs added reach
+     * the expected size of a smooth value. Logs are in base 3.
+     */
     public static byte log2, threshold;
+    /** Smallest factor-base index that may be a factor of A. */
     public static int indexMinFactorA;
+    /** The sieve runs over x in [-SieveLimit, SieveLimit); NumberLength is the size of kN in limbs. */
     public static int SieveLimit, NumberLength;
+    /**
+     * Index limits into the factor base. Primes are sieved with different
+     * loops depending on how their size compares to the sieve array (see
+     * {@link PrimeSieveData#PerformSiqsSieveStage}).
+     */
     public static int smallPrimeUpperLimit, firstLimit, secondLimit, thirdLimit;
+    /** Partials whose leftover prime is above this are thrown away. */
     public static long largePrimeUpperBound;
 
     static final long DosALa31_1 = DosALa31 - 1;
     //public static AtomicLong newSeed = new AtomicLong();
+    /** Seed of the random generator that picks the factors of the next A. */
     public static long newSeed = 0;
+    /** The factor found, or null while the work is still running. */
     public static BigInteger factorSiqs;
 
+    /** Width of the range of factor-base indices from which A's primes are chosen. */
     public static int span;
     private long Power2, SqrRootMod, fact, FactorBase;
+    // Scratch variables for the Tonelli-Shanks square root in Setup().
     private long D, E, Q, V, W, X, Y, T1, V1, W1, Y1;
     private double dNumberToFactor, Prod, bestadjust;
+    /** Candidate Knuth-Schroeppel multipliers k. */
     static int arrmult[] = {1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97};
+    /** Score of each multiplier: the expected log contribution of small primes. */
     private final double adjustment[] = new double[arrmult.length];
 
+  /** Prepares to factor the given number (read into TestNbr1). */
   public Siqs(AprtCleInteger ecm)
   {
     //this.numberThreads = numberThreads;
@@ -94,6 +149,17 @@ public class Siqs extends Relation
         System.out.println(NN);
     }
 
+  /**
+   * Picks the factor-base indices of the primes that make up A, using a
+   * linear congruential generator. The indices are drawn from
+   * [indexMinFactorA, indexMinFactorA + span), with no two equal or
+   * adjacent, and returned sorted in {@code aindex}.
+   *
+   * <p>The same seed always gives the same A. That is how a stored
+   * partial relation keeps only its seed and can rebuild its A later.
+   *
+   * @return the next seed
+   */
   public static long getFactorsOfA(long seed, int aindex[])
   {
     int index1, index2, i;
@@ -149,6 +215,9 @@ public class Siqs extends Relation
     nbrThreadFinishedPolySet = 0;
     congruencesFound = new AtomicInteger();
     
+    // Choose the parameters from ln(N): factor-base size (nbrPrimes1),
+    // sieve half-width, and number of primes in A. The constants are
+    // empirical (from the original applet).
     double Temp = Math.log(ecm.doubleValue());
     nbrPrimes1 = (int) Math.exp(Math.sqrt(Temp * Math.log(Temp)) * 0.363 - 1);
     SieveLimit = (int) Math.exp(8.5 + 0.015 * Temp) & 0xFFFFFFF8;
@@ -170,6 +239,7 @@ public class Siqs extends Relation
     primeSieveData = new PrimeSieveData[nbrPrimes1 + 3];
     primeTrialDivisionData = new PrimeTrialDivisionData[nbrPrimes1 + 3];
     
+    // Add a zero limb, leaving room for the multiplier; keep N in TestNbr2.
     TestNbr1[NumberLength++] = 0;
     System.arraycopy(TestNbr1, 0,         // Source
                      TestNbr2, 0,         // Destination
@@ -184,6 +254,9 @@ public class Siqs extends Relation
     {
       new Thread(new Sieve(threadNumber)).start(); // Start new thread.
     }
+    // Sleep until a sieve thread has filled matrixB with relations, then
+    // run the linear algebra. LinearAlgebraPhase() tries up to 32
+    // dependencies; if none gives a factor, it is run again.
     synchronized(matrixB)
     {
         try
@@ -220,6 +293,20 @@ public class Siqs extends Relation
     /************************
      * Compute startup data *
      ************************/
+    /**
+     * Builds everything the sieve needs:
+     * <ol>
+     *   <li>chooses the Knuth-Schroeppel multiplier k and sets
+     *       TestNbr1 = k*N;</li>
+     *   <li>collects the factor base (index 0 = -1, index 1 = 2, then k if
+     *       k &gt; 2, then the odd primes p with (kN / p) = 1) and a square
+     *       root of kN mod each p;</li>
+     *   <li>sets the sieve threshold and the index limits that pick the
+     *       sieve loop used for each prime;</li>
+     *   <li>chooses the range from which the primes of A are taken, so
+     *       that A is about sqrt(2kN) / SieveLimit.</li>
+     * </ol>
+     */
     private void Setup(){
     int i, j;
     for (int index = primeSieveData.length - 1; index >= 0; index--){
@@ -230,6 +317,10 @@ public class Siqs extends Relation
       primeTrialDivisionData[index] = new PrimeTrialDivisionData();
     
     /* search for best Knuth-Schroeppel multiplier */
+    // For each candidate k, add up the expected contribution of the small
+    // primes to log|Q(x)|: about 2*log(p)/p for each p with (kN / p) = 1,
+    // a term for p = 2 that depends on kN mod 8, and -log(k)/2 because a
+    // larger k makes Q(x) larger. The k with the highest score wins.
     bestadjust = -10.0e0;
     primeSieveData[0].value = 1;
     primeTrialDivisionData[0].value = 1;
@@ -296,7 +387,9 @@ public class Siqs extends Relation
       }
     } /* end while */
     
-    MultBigNbrByLong(TestNbr2, multiplier, TestNbr1, NumberLength);
+    MultBigNbrByLong(TestNbr2, multiplier, TestNbr1, NumberLength); // TestNbr1 = k*N
+    // Tables for partial relations and for the matrix. A few more relations
+    // than primes are collected (at least 50 more), so that dependencies exist.
     matrixPartial = new int[nbrPrimes1 * 8][NumberLength / 2 + 4];
     int length = nbrPrimes1 * 33 / 32;
     if(length < nbrPrimes1 + 50){
@@ -310,6 +403,7 @@ public class Siqs extends Relation
     vectLeftHandSide = new int[length][];
     vectExpParity = new int[length];
     
+    // The prime 2: how often 2 divides Q(x) depends on kN mod 8.
     rowPrimeSieveData.modsqrt = ecm.testBit(0) ? 1 : 0;
     switch ((int)TestNbr1[0] & 0x07)
     {
@@ -346,6 +440,10 @@ public class Siqs extends Relation
         rowPrimeSieveData = primeSieveData[j];
         primeTrialDivisionData[j].set(currentPrime);
         rowPrimeSieveData.value = currentPrime;
+        // Square root of kN mod p, by the case of p mod 8:
+        //   p = 3 (mod 4): r = n^((p+1)/4)
+        //   p = 5 (mod 8): Atkin's formula
+        //   p = 1 (mod 8): Tonelli-Shanks
         if ((currentPrime & 3) == 3)
         {
           SqrRootMod = modPow(NbrMod, (currentPrime + 1) / 4, currentPrime);
@@ -414,6 +512,7 @@ public class Siqs extends Relation
       }
     } /* End while */
 
+    // FactorBase is now just above the largest prime in the factor base.
     FactorBase = currentPrime;
     largePrimeUpperBound = 100 * FactorBase;
     dNumberToFactor = ecm.doubleValue();
@@ -425,7 +524,13 @@ public class Siqs extends Relation
         break;
     }
     dNumberToFactor *= multiplier;
+    // smallPrimeUpperLimit: the first primes, whose product is about the
+    // sieve size, are not sieved one by one. The sieve starts with a
+    // repeating pattern for them instead.
     smallPrimeUpperLimit = j + 1;
+    // Threshold: log3 of the typical |Q(x)| (about sqrt(kN) * SieveLimit),
+    // less an allowance for the large prime and for the unsieved small
+    // primes. Adding 0x80 puts the trigger at bit 7 of each sieve byte.
     threshold =
       (byte) (Math
         .log(
@@ -433,6 +538,12 @@ public class Siqs extends Relation
             (FactorBase * 64) /
             primeSieveData[j + 1].value)
         / Math.log(3) + 0x80);
+    // Limits between the sieve loops (firstLimit was only a scratch
+    // product above; here it gets its real value). Up to firstLimit, a
+    // 4x unrolled loop handles all four roots at once. Below secondLimit,
+    // p <= SieveLimit/2, so each root hits the 2*SieveLimit sieve at least
+    // four times. Below thirdLimit, p <= 2*SieveLimit, so each root hits
+    // at least once; above it, a root may miss the sieve entirely.
     firstLimit = (int) (Math.log(dNumberToFactor) / 3);
     for (secondLimit = firstLimit; secondLimit < nbrPrimes1; secondLimit++)
     {
@@ -446,6 +557,10 @@ public class Siqs extends Relation
     }
     nbrPrimes2 = nbrPrimes1 - 4;
 
+    // A should be about sqrt(2kN) / SieveLimit, so that |Q(x)| is as small
+    // as possible over the sieve. Each of its nbrFactorsA primes should
+    // then be about the nbrFactorsA-th root of that; the primes of A are
+    // drawn from a window of 'span' indices around that size.
     Prod = Math.sqrt(2 * dNumberToFactor) / (double) SieveLimit;
     fact = (long) Math.pow(Prod, 1 / (double) nbrFactorsA);
     for (i = 2;; i++)

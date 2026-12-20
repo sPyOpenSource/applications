@@ -15,6 +15,22 @@ import static calculator.largemodel.Remainder.RemDivBigNbrByLong;
 import static Factorzations.siqs.Siqs.primeTrialDivisionData;
 
 /**
+ * Builds a new polynomial family Q(x) = (Ax + B)^2 - kN for one sieve
+ * thread. This is the expensive "initialization" step of SIQS, done once
+ * per A.
+ *
+ * <p>With A = q_1 * ... * q_s (s = nbrFactorsA), the valid values of B are
+ * B = +/- B_1 +/- B_2 ... +/- B_s, where
+ * B_l = (A / q_l) * (sqrt(kN) * (A / q_l)^-1 mod q_l). The B_l are stored
+ * in {@code biLinearDelta}. Then B^2 = kN (mod A), so A divides Q(x).
+ *
+ * <p>For each factor-base prime p it precomputes
+ * <ul>
+ *   <li>{@code difsoln} = 2 * sqrt(kN) / A mod p: the distance between the
+ *       two roots of Q(x) mod p;</li>
+ *   <li>{@code Bainv2[l]} = 2 * B_l / A mod p: how the roots move when the
+ *       sign of B_l is flipped (the Gray-code step).</li>
+ * </ul>
  *
  * @author xuyi
  */
@@ -24,14 +40,21 @@ public abstract class FirstPolynomial implements Runnable {
     PrimeTrialDivisionData rowPrimeTrialDivisionData;
     PrimeSieveData rowPrimeSieveData;
     int[] Dividend;
-    final int aindex[] = new int[nbrFactorsA], tmodqq[] = new int[nbrFactorsA], 
+    /** aindex: factor-base indices of the primes q_l of A; afact: the primes. */
+    final int aindex[] = new int[nbrFactorsA], tmodqq[] = new int[nbrFactorsA],
             afact[] = new int[nbrFactorsA], amodq[] = new int[nbrFactorsA];
+    /** A (quadratic coefficient) and the current B (linear coefficient). */
     final int biQuadrCoeff[] = new int[20], biLinearCoeff[] = new int[20];
+    /** The values B_l; B is a signed sum of them. */
     final int biLinearDelta[][] = new int[20][20];
 
     /******************************************/
     /* Initialization of the first polynomial */
     /******************************************/
+    /**
+     * Chooses a new A (from the shared seed) and computes A, the B_l and,
+     * for every factor-base prime, difsoln, Bainv2[] and Bainv2_0.
+     */
     void init(int NumberLength, int biDividend[], PrimeSieveData primeSieveData[]){
         seed = newSeed;
         newSeed = Siqs.getFactorsOfA(seed, aindex);
@@ -53,6 +76,8 @@ public abstract class FirstPolynomial implements Runnable {
             break;
         }
 
+        // B_l = (A / q_l) * Q, where Q = sqrt(kN) * (A / q_l)^-1 mod q_l,
+        // taking the smaller of Q and q_l - Q.
         for (int index1 = 0; index1 < nbrFactorsA; index1++)
         {
           currentPrime = (int)afact[index1];
@@ -87,6 +112,10 @@ public abstract class FirstPolynomial implements Runnable {
 
           rowPrimeSieveData.difsoln = (int) ((long)twiceInverseA *
                    rowPrimeSieveData.modsqrt % currentPrime);
+          // Bainv2[l-1] = 2 * B_l / A mod p for l = 1..s-1, and
+          // Bainv2_0 = -2 * B_0 / A mod p. The cases differ only in the
+          // length passed to getRem(); they are written out separately
+          // because this loop is hot.
           switch (NumberLengthA)
           {
             case 7:
@@ -174,6 +203,8 @@ public abstract class FirstPolynomial implements Runnable {
                            currentPrime - rowPrimeSieveData.Bainv2_0;
           }
         }
+        // The primes of A divide every Q(x) once (A is divided out before
+        // trial division), so they are not sieved.
         for (int index = 0; index < nbrFactorsA; index++)
           primeSieveData[aindex[index]].difsoln = -1; // Do not sieve.
     } // End initializing first polynomial

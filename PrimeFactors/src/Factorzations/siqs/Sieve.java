@@ -29,16 +29,31 @@ import static calculator.largemodel.Multiply.MultBigNbr;
 import static calculator.largemodel.Subtract.SubtractBigNbr;
 
 /**
+ * A sieve thread. It loops over A values; for each A it sieves all the
+ * B values in Gray-code order, and trial-divides the promising x.
+ *
+ * <p>Two polynomials are sieved at the same time, in the two bytes of each
+ * {@code short} in the sieve array: the low byte for B (the "even"
+ * polynomial) and the high byte for B - 2*B_0 (the "odd" one). Bit 7 of
+ * either byte set means that location passed the threshold.
  *
  * @author xuyi
  */
 public class Sieve extends FirstPolynomial {
     private final int threadNumber;
-    
+
     Sieve(int threadNumber) {
         this.threadNumber = threadNumber;
     }
-    
+
+    /**
+     * Handles one sieve location that passed the threshold: computes
+     * Q(x) = (Ax+B)^2 - kN, divides out A, trial-divides by the factor base,
+     * and records a full or partial relation.
+     *
+     * @param index2        sieve index; x = index2 - SieveLimit
+     * @param oddPolynomial true for the high-byte polynomial (B - 2*B_0)
+     */
     private void SieveLocationHit(
                            int rowMatrixB[], int rowMatrixBbeforeMerge[],
                            int index2,
@@ -67,6 +82,8 @@ public class Sieve extends FirstPolynomial {
       positive = false;
       ChSignBigNbr(biDividend, NumberLengthDivid); // Convert to positive
     }
+    // rowSquares[0] is the count (+1) of primes found squared; reset it.
+    // Then divide out A, which divides every Q(x).
     rowSquares[0] = 1;
     for (int index = 0; index < nbrFactorsA; index++)
     {
@@ -82,6 +99,8 @@ public class Sieve extends FirstPolynomial {
       rowMatrixBbeforeMerge[nbrColumns++] = 0;
     }
     rowMatrixBbeforeMerge[0] = nbrColumns;
+    // Divid is what is left after trial division: 1 = smooth; a number
+    // below largePrimeUpperBound = one large prime (a partial); 0 = useless.
     long Divid = PrimeTrialDivisionData.PerformTrialDivision(primeSieveData, rowMatrixBbeforeMerge,
                                  index2, aindex, biDividend,
                                  rowSquares, NumberLengthDivid,
@@ -120,6 +139,8 @@ public class Sieve extends FirstPolynomial {
     int biAbsLinearCoeff[];
     int indexFactorsA[] = new int[50];
     int rowSquares[] = new int[200];
+    // Polynomials are numbered 1, 3, 5, ... (each covers an even/odd pair).
+    // grayCode gives the sign pattern of the B_l for the first one.
     int firstPolynomial = 0;
     int lastPolynomial = (NbrPolynomials - 1) & 0xFFFFFFFE;
     firstPolynomial |= 1;
@@ -131,6 +152,8 @@ public class Sieve extends FirstPolynomial {
     boolean positive;
     int NumberLengthB;
     int NumberLength = Siqs.NumberLength;
+        // Each thread gets its own copy of the per-prime sieve data, since
+        // the roots (soln1) change as it moves from polynomial to polynomial.
         primeSieveData = new PrimeSieveData[nbrPrimes1 + 3];
         for (i = 0; i < nbrPrimes1; i++)
         {
@@ -168,6 +191,7 @@ nextpoly:
 
         PolynomialIndex = firstPolynomial;
                       // Compute first polynomial parameters.
+        // B = B_0 +/- B_1 +/- ... with signs from grayCode.
         for (i = 0; i < NumberLength; i++)
         {
           biLinearCoeff[i] = biLinearDelta[0][i];
@@ -214,8 +238,11 @@ nextpoly:
           }
         }
  
+        // First root of Q(x) mod p, as a sieve index:
+        // soln1 = (sqrt(kN) - B) / A + SieveLimit (mod p).
+        // The other roots follow from difsoln and Bainv2_0.
         for (i = nbrPrimes1 - 1; i > 0; i--)
-        { 
+        {
           rowPrimeSieveData = primeSieveData[i];
           rowPrimeTrialDivisionData = primeTrialDivisionData[i];
           currentPrime = rowPrimeTrialDivisionData.value;   // Get current prime.
@@ -253,6 +280,9 @@ nextpoly:
           /************************/
           /* Trial division stage */
           /************************/
+          // Scan 16 cells at a time from the top. The 0x8080 mask tests
+          // bit 7 of both bytes, i.e. both polynomials, at once; only when
+          // some cell is set are the 16 cells checked one by one.
           int index = 2 * SieveLimit - 1;
           do
           {
@@ -288,7 +318,7 @@ nextpoly:
                     break;
                   }
                 }
-                if (SieveArray[index + i] < 0)
+                if (SieveArray[index + i] < 0) // high byte bit 7: odd polynomial
                 {
                   if (congruencesFound.get() >= matrixB.length)
                   {       // All congruences were found: stop sieving.

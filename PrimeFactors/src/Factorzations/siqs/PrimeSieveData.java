@@ -17,15 +17,51 @@ import static calculator.largemodel.Add.AddBigNbr;
 import static calculator.largemodel.Subtract.SubtractBigNbr;
 
 /**
+ * Sieve data for one factor-base prime p, plus the sieve itself.
+ *
+ * <p>Q(x) mod p has two roots per polynomial, and two polynomials are
+ * sieved at once, so each prime touches the sieve at four arithmetic
+ * progressions:
+ * <pre>
+ *   even polynomial (low byte):   soln1,             soln1 - difsoln
+ *   odd polynomial  (high byte):  soln1 - Bainv2_0,  soln1 - difsoln - Bainv2_0
+ * </pre>
+ * all mod p, as sieve indices.
  *
  * @author spy
  */
 public class PrimeSieveData
 {
+    /** The prime p, and sqrt(kN) mod p. */
     int value, modsqrt;
+    /** 2*B_l/A mod p for l = 1..s-1: change of the roots at a Gray-code step. */
     int Bainv2[];
+    /**
+     * Bainv2_0: offset between the even and the odd polynomial.
+     * soln1: current first root (sieve index).
+     * difsoln: distance between the two roots, 2*sqrt(kN)/A mod p,
+     * or -1 for a prime that is not sieved (a factor of A).
+     */
     int Bainv2_0, soln1, difsoln;
 
+   /**
+    * Moves to the next pair of polynomials and sieves them.
+    *
+    * <p>First B is updated by +/- 2*B_l, where l is the lowest set bit of
+    * PolynomialIndex (the Gray-code rule). Then the sieve array is filled:
+    * <ol>
+    *   <li>the prime 2 and the first few primes (up to
+    *       smallPrimeUpperLimit) are written as a repeating pattern, built
+    *       by doubling copies with System.arraycopy;</li>
+    *   <li>the other primes are added in groups (see the limits in
+    *       {@link Siqs}), each with a loop suited to how many times the
+    *       prime hits the sieve.</li>
+    * </ol>
+    * Each cell starts at -threshold, and log3(p) is added at every hit, in
+    * the low byte for the even polynomial and the high byte for the odd
+    * one. The {@code if (polyadd)} and {@code else} halves are the same
+    * code, except that the roots move by -Bainv2 or +Bainv2.
+    */
    public static void PerformSiqsSieveStage(PrimeSieveData primeSieveData[],
                              short SieveArray[], int biLinearCoeff[], int biLinearDelta[][],
                              int PolynomialIndex, int NumberLength)
@@ -39,6 +75,8 @@ public class PrimeSieveData
     int H0, H1, H2, H3, I0, I1, I2, I3;
     PrimeSieveData rowPrimeSieveData;
 
+    // Gray code: the lowest set bit of PolynomialIndex says which B_l
+    // changes sign; the next bit says in which direction.
     F1 = PolynomialIndex;
     indexFactorA = 0;
     while ((F1 & 1) == 0)
@@ -61,6 +99,8 @@ public class PrimeSieveData
                          biLinearCoeff, NumberLength);
     }
     indexFactorA--;
+    // X1 = 2*SieveLimit, the sieve length. Start with the prime 2 in the
+    // first two cells (log2 where Q(x) is even, otherwise nothing).
     X1 = SieveLimit << 1;
     rowPrimeSieveData = primeSieveData[1];
     F1 = polyadd ? -rowPrimeSieveData.Bainv2[indexFactorA]:
@@ -81,6 +121,9 @@ public class PrimeSieveData
       SieveArray[0] += (short) ((-threshold) << 8);
       SieveArray[1] += (short) ((log2 - threshold) << 8);
     }
+    // Small primes: build a pattern whose length is the product of the
+    // primes so far, and copy it until it fills the sieve. Each prime
+    // multiplies the pattern length (F2) by p.
     F2 = 2;
     index1 = 2;
     while (true)
@@ -137,6 +180,9 @@ public class PrimeSieveData
       F2 *= currentPrime;
     }
 
+    // logPrime = log3(p), rounded; it grows by one each time p passes the
+    // next power of 3 ('mask'). The odd-polynomial value is shifted
+    // into the high byte.
     F1 = primeSieveData[smallPrimeUpperLimit].value;
     logPrimeEvenPoly = 1;
     logPrimeOddPoly = 0x100;
@@ -150,6 +196,7 @@ public class PrimeSieveData
     }
     if (polyadd)
     {
+      // Primes already in the pattern: only move their roots.
       for (; index1 < smallPrimeUpperLimit; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -160,6 +207,7 @@ public class PrimeSieveData
         rowPrimeSieveData.soln1 = S1;
       }
 
+      // Small primes: unrolled loop, 16 hits (4 roots x 4 periods) per step.
       for (index1 = smallPrimeUpperLimit; index1 < firstLimit; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -217,6 +265,7 @@ public class PrimeSieveData
         while ((index2 -= F4) >= 0);
       }
 
+      // p <= SieveLimit/2: each root hits at least 4 times; 4x unrolled.
       for (; index1 < secondLimit; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -283,6 +332,7 @@ public class PrimeSieveData
         }
       }
 
+      // p <= 2*SieveLimit: each root hits at least once.
       for (; index1 < thirdLimit; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -319,6 +369,7 @@ public class PrimeSieveData
         } while ((F2 += currentPrime) <= X1);
       }
 
+      // Large primes: each root hits at most once; 4 primes per step.
       for (; index1 < nbrPrimes2; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -383,6 +434,7 @@ public class PrimeSieveData
           SieveArray[F2] += logPrimeOddPoly;
       }
 
+      // The last few primes, one at a time.
       for (; index1 < nbrPrimes1; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -408,6 +460,8 @@ public class PrimeSieveData
       }
 
     } else {
+      // Same as above, but the roots move by +Bainv2 instead of -Bainv2.
+      // Primes already in the pattern: only move their roots.
       for (; index1 < smallPrimeUpperLimit; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -418,6 +472,7 @@ public class PrimeSieveData
         rowPrimeSieveData.soln1 = S1;
       }
 
+      // Small primes: unrolled loop, 16 hits (4 roots x 4 periods) per step.
       for (index1 = smallPrimeUpperLimit; index1 < firstLimit; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -475,6 +530,7 @@ public class PrimeSieveData
         while ((index2 -= F4) >= 0);
       }
 
+      // p <= SieveLimit/2: each root hits at least 4 times; 4x unrolled.
       for (; index1 < secondLimit; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -541,6 +597,7 @@ public class PrimeSieveData
         }
       }
 
+      // p <= 2*SieveLimit: each root hits at least once.
       for (; index1 < thirdLimit; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -578,6 +635,7 @@ public class PrimeSieveData
         } while ((F1 += currentPrime) <= X1);
       }
 
+      // Large primes: each root hits at most once; 4 primes per step.
       for (; index1 < nbrPrimes2; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];
@@ -648,6 +706,7 @@ public class PrimeSieveData
           SieveArray[F2] += logPrimeOddPoly;
       }
 
+      // The last few primes, one at a time.
       for (; index1 < nbrPrimes1; index1++)
       {
         rowPrimeSieveData = primeSieveData[index1];

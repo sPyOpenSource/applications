@@ -19,10 +19,17 @@ import static math.BigIntegers.StaticFunctions.MultBigNbrModN;
 import static math.BigIntegers.ecm.GCD.GcdBigNbr;
 
 /**
+ * The linear-algebra phase of SIQS, and dense GF(2) matrix helpers for
+ * Block Lanczos.
+ *
+ * <p>Bit-matrix layout: an {@code int[]} of length m is an m x 32 matrix
+ * over GF(2), one row per int. In the helpers, the most significant bit is
+ * column 0. A 32 x 32 matrix is an {@code int[32]}.
  *
  * @author xuyi
  */
 public class Maths {
+    /** The number to factor. */
     AprtCleInteger ecm;
     int matrixBlength;
     public static PrimeTrialDivisionData[] primeTrialDivisionData;
@@ -31,6 +38,16 @@ public class Maths {
     /************************/
     /* Linear algebra phase */
     /************************/
+  /**
+   * Removes singleton columns, finds up to 32 dependencies with Block
+   * Lanczos, and tries each one: X = product of the left sides of the
+   * chosen relations, Y = square root of the product of their right sides
+   * (built from the primes whose exponents become even), and then
+   * gcd(X - Y, N).
+   *
+   * @param biT output: the factor found
+   * @return true if a proper factor was found
+   */
   boolean LinearAlgebraPhase(int biT[], int NumberLength)
   {
     int row, j;
@@ -49,8 +66,11 @@ public class Maths {
     int[] matrixV = BlockLanczos(matrixBlength, seed);
       // The rows of matrixV indicate which rows must be multiplied so no
       // primes are multiplied an odd number of times.
+    // Each bit of matrixV is one dependency.
     for (int mask = 1; mask != 0; mask *= 2)
     {
+      // biR = X (product of left sides), biT = Y (built up prime by prime:
+      // a prime is multiplied in each second time it is seen).
       LongToBigNbr(1, biT, NumberLength + 1);
       LongToBigNbr(1, biR, NumberLength + 1);
       
@@ -92,6 +112,7 @@ public class Maths {
 
       SubtractBigNbrModN(biR, biT, biR, TestNbr1, NumberLength);
 
+      // gcd(X - Y, N): a factor unless it is 1 or N.
       GcdBigNbr(biR, TestNbr2, biT, NumberLength);
       int index;
         for (index = 1; index < NumberLength; index++)
@@ -115,6 +136,12 @@ public class Maths {
     return false;
   }
   
+  /**
+   * Merges the sorted indices of A's primes into a sorted matrix row.
+   * A prime that is in both lists now has an even exponent: it is left out
+   * of the row and added to rowSquares instead. rowMatrixB[0] gets the new
+   * length (+1).
+   */
   public static void mergeArrays(int aindex[], int nbrFactorsA,
                            int rowMatrixB[], int rowMatrixBeforeMerge[],
                            int rowSquares[])
@@ -222,6 +249,7 @@ public class Maths {
       sumMatr[row] = leftMatr[row] ^ rightMatr[row];
   }
 
+  /** Prod = Matr * S * S^t, where S selects the columns set in diagS. */
   static void MatrMultBySSt(int[] Matr, int diagS, int[] Prod)
   {
     for (int row = Matr.length - 1; row >= 0; row--)
@@ -341,6 +369,14 @@ public class Maths {
     }
   }
   
+  /**
+   * Removes every relation that contains a prime found in no other
+   * relation (a singleton: such a row can never be part of a dependency),
+   * then renumbers the remaining columns. Repeats until nothing changes.
+   * The new number of columns is left in primeTrialDivisionData[0].exp2.
+   *
+   * @return the new number of rows
+   */
   int EraseSingletons(int nbrPrimes)
   {
     int row, column, delta;

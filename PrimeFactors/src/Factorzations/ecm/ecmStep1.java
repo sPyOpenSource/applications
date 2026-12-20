@@ -8,21 +8,40 @@ import static math.BigIntegers.StaticFunctions.BigNbrIsZero;
 import static math.BigIntegers.ecm.GCD.GcdBigNbr;
 
 /**
- * neutral element
+ * ECM stage 1: multiplies the starting point Q by every prime power up
+ * to B1 ({@code L1}). If the group order mod some p | N divides that
+ * product, Q becomes the point at infinity mod p (the neutral element),
+ * so p divides Z and gcd(Z, N) shows it.
+ *
+ * <p>It also holds the Montgomery curve point operations used by both
+ * stages: {@link #duplicate}, {@link #add3} and {@link #prac}.
+ *
  * @author X. Wang
  */
-public class ecmStep1 extends ecmStep0 
+public class ecmStep1 extends ecmStep0
 {
     protected int indexPrimes, indexM, u;
     private final int[] Aux4 = new int[NLen];
+    /** Copy of the starting point, so a stage can be redone in pass 1. */
     final int[] Xaux = new int[NLen];
     final int[] Zaux = new int[NLen];
+    /**
+     * Sieve over a window of 23100 odd numbers: entry i stands for
+     * (start + 2*i), and is 1 if that number is composite.
+     */
     final byte[] sieve = new byte[23100];
+    /**
+     * Repeating pattern of multiples of 3, 5, 7 and 11 (2310 = 2*3*5*7*11),
+     * copied into {@link #sieve} as its starting state.
+     */
     final byte[] sieve2310 = new byte[2310];
     final int[] W1 = new int[NLen];
     final int[] W2 = new int[NLen];
+    // Scratch points; duplicate() and add3() use them as temporaries.
     int[] TX = new int[NLen], TZ = new int[NLen], UX = new int[NLen], UZ = new int[NLen];
+    /** Running product of Z values, so that one gcd covers many steps. */
     final int GcdAccumulated[] = new int[NLen];
+    /** The constant 1 as a big number, to compare gcd results with. */
     final int BigNbr1[] = new int[NLen];
     private long P;
         
@@ -38,15 +57,35 @@ public class ecmStep1 extends ecmStep0
     /**************/
     /* First step */
     /**************/
+    /**
+     * Runs stage 1 on the point (X:Z) that {@code step0()} set up.
+     *
+     * <p>To save gcds, pass 0 only multiplies all the Z values together
+     * and takes one gcd at the end. If that product is 0 mod N, the
+     * factors of N were all found at the same moment. In that case pass 1
+     * starts again from the saved point and takes a gcd after every prime,
+     * to catch one factor before the others.
+     *
+     * <p>The primes are handled in three groups: 2 and 3 (their powers),
+     * the small primes up to LS (their powers), and the primes from LS to
+     * B1, which come from a sieve.
+     *
+     * @return 1 if a gcd other than 1 was found (it is in {@code GD}),
+     *         0 to continue with stage 2
+     */
     public int step1(){
         System.arraycopy(X, 0, Xaux, 0, N.size());
         System.arraycopy(Z, 0, Zaux, 0, N.size());
-        System.arraycopy(N.MontgomeryMultR1, 0, GcdAccumulated, 0, N.size());
+        System.arraycopy(N.MontgomeryMultR1, 0, GcdAccumulated, 0, N.size()); // = 1
         for (int Pass = 0; Pass < 2; Pass++){
+          // After each prime: pass 0 multiplies Z into GcdAccumulated;
+          // pass 1 checks gcd(Z, N) at once.
+
           /* For powers of 2 */
           indexPrimes = 0;
           for (long I = 1; I <= L1; I <<= 1)
             duplicate(X, Z, X, Z);
+          // Powers of 3: 3Q = 2Q + Q, where the difference 2Q - Q = Q.
           for (long I = 3; I <= L1; I *= 3){
             duplicate(W1, W2, X, Z);
             add3(X, Z, X, Z, W1, W2, X, Z);
@@ -62,6 +101,9 @@ public class ecmStep1 extends ecmStep0
           }
 
           /* for powers of odd primes */
+          // Small primes 3, 5, 7, ... up to LS, each with all its powers up
+          // to B1. (3 was already done above, so its powers go in twice;
+          // this does no harm.)
 
           indexM = 1;
           do {
@@ -80,6 +122,8 @@ public class ecmStep1 extends ecmStep0
             }
           }
           while (N.getSmallPrime(indexM - 1) <= LS);
+          // Primes from LS up to B1, found with a segmented sieve. Above
+          // sqrt(B1) no prime has a square below B1, so each is used once.
           P += 2;
 
           /* Initialize sieve2310[n]: 1 if gcd(P+2n,2310) > 1, 0 otherwise */
@@ -104,7 +148,7 @@ public class ecmStep1 extends ecmStep0
               if (P + 2 * i > L1)
                 break;
               indexPrimes++;
-              prac((int) (P + 2 * i), X, Z, W1, W2, W3, W4);
+              prac((int) (P + 2 * i), X, Z, W1, W2, W3, W4); // Q = p*Q
               if (Pass == 0){
                 N.MontgomeryMult(GcdAccumulated, Z, Aux1);
                 System.arraycopy(Aux1, 0, GcdAccumulated, 0, N.size());
@@ -114,8 +158,9 @@ public class ecmStep1 extends ecmStep0
                   return 1;
               }
             }
-            P += 46200;
+            P += 46200; // Next window: 23100 odd numbers span 46200.
           } while (P < L1);
+          // End of pass 0: one gcd for the whole stage.
           if (Pass == 0){
             if (BigNbrIsZero(GcdAccumulated, N.size()))
             { // If GcdAccumulated is
@@ -135,8 +180,8 @@ public class ecmStep1 extends ecmStep0
   /* computes 2P=(x2:z2) from P=(x1:z1), with 5 mul, 4 add/sub, 5 mod.
        Uses the following global variables:
        - n : number to factor
-       - b : (a+2)/4 mod n
-       - u, v, w : auxiliary variables
+       - b : (a+2)/4 mod n   (the field AA in this class)
+       - u, v, w : auxiliary variables (the fields UZ, TX, TZ)
   Modifies: x2, z2, u, v, w
   */
   void duplicate(int[] x2, int[] z2, int[] x1, int[] z1)
@@ -160,7 +205,9 @@ public class ecmStep1 extends ecmStep0
          Uses the following global variables:
          - n : number to factor
          - x, z : coordinates of P
-         - u, v, w : auxiliary variables
+         - u, v, w : auxiliary variables (with t: the fields TX, TZ, UX, UZ)
+    On a Montgomery curve, Q+R can only be computed when Q-R is known:
+    this is why the difference P is passed in.
     Modifies: x3, z3, u, v, w.
     (x3,z3) may be identical to (x2,z2) and to (x,z)
     */
@@ -202,6 +249,21 @@ public class ecmStep1 extends ecmStep0
     }
   
   /* computes nP from P=(x:z) and puts the result in (x:z). Assumes n>2. */
+  /*
+   * This is Montgomery's PRAC algorithm ("Evaluating recurrences of form
+   * X_{m+n} = f(X_m, X_n, X_{m-n}) via Lucas chains", 1983). Because add3()
+   * needs the difference of its two inputs, it keeps three points
+   * A, B, C with C = A - B, and follows a short Lucas chain for n.
+   *
+   * The chain starts by splitting n into d and e using a ratio v close to
+   * the golden ratio. The cheapest of the ten candidates in v[] is picked
+   * with lucas_cost(). Each loop step then applies the first of nine
+   * rules ("Table 4" of the paper) whose condition holds for (d, e).
+   *
+   * xT/zT and xT2/zT2 are scratch points supplied by the caller. The
+   * array variables are swapped around instead of copying data, so the
+   * names A, B, C, T may point to different arrays as the loop runs.
+   */
   void prac(
     int n,
     int[] x,
@@ -357,6 +419,6 @@ public class ecmStep1 extends ecmStep0
         duplicate(xB, zB, xB, zB); /* B = 2*B */
       }
     }
-    add3(x, z, xA, zA, xB, zB, xC, zC);
+    add3(x, z, xA, zA, xB, zB, xC, zC); /* final step: result = f(A,B,C) */
   }
 }
