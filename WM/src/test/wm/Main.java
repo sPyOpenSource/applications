@@ -285,6 +285,16 @@ class DrawWindow extends WWindow
 		}
 	}
         
+	/** The test domains are in the library of the window manager tests (wm.jll) */
+	private static void startDomain(String title, String mainClass)
+	{
+	    try {
+		DomainStarter.createDomain(title, "wm.jll", mainClass, 300000, 100000, 1000000, 100000, 3);
+	    } catch (Throwable t) {
+		Debug.out.println("MainWindow: cannot start the domain " + title + ": " + t);
+	    }
+	}
+
         @Override
 	public void mouseUp (PixelPoint cMousePos, int nButton)
 	{	
@@ -459,6 +469,16 @@ class MainWindow extends WWindow
 		}
 	}
         
+	/** The test domains are in the library of the window manager tests (wm.jll) */
+	private static void startDomain(String title, String mainClass)
+	{
+	    try {
+		DomainStarter.createDomain(title, "wm.jll", mainClass, 300000, 100000, 1000000, 100000, 3);
+	    } catch (Throwable t) {
+		Debug.out.println("MainWindow: cannot start the domain " + title + ": " + t);
+	    }
+	}
+
         @Override
 	public void mouseUp (PixelPoint cMousePos, int nButton)
 	{
@@ -481,13 +501,13 @@ class MainWindow extends WWindow
 		{
 			m_bButton3 = false;
 			invalidate (m_cButton3);
-			DomainStarter.createDomain("Good", "test_wm.jll", "test/wm/GDomain", 300000, 100000, 1000000, 100000, 3);
+			startDomain("Good", "test/wm/GDomain");
 		}
 		if (m_bButton4)
 		{
 			m_bButton4 = false;
 			invalidate (m_cButton4);
-			DomainStarter.createDomain("Malicious", "test_wm.jll", "test/wm/MDomain", 300000, 100000, 1000000, 100000, 3);
+			startDomain("Malicious", "test/wm/MDomain");
 		}
 		if (m_bButton5)
 		{
@@ -515,7 +535,7 @@ public class Main {
 		    } else if (args[0].equals("term")) {
 			new DrawWindow ("zeichen-test", new PixelRect (250, 50, 700, 200), new WindowFlags()).show (true);
 			for(int i=0; i<10; i++) Thread.yield();
-			DomainStarter.createDomain("Good", "test_wm.jll", "test/wm/GDomainTerm", 300000, 100000, 1000000, 100000, 3);
+			DomainStarter.createDomain("Good", "wm.jll", "test/wm/GDomainTerm", 300000, 100000, 1000000, 100000, 3);
 		    } else if (args[0].equals("gctest")) {
 			for(;;) {
 			    int[] x = new int[100000];

@@ -11,6 +11,8 @@ public class WWindow implements Runnable
 {
     static WindowManager s_cWindowManager = null;
     WWindowInterface m_cWindow;
+    /** Set by quit(): from then on the window manager may have destroyed the window */
+    private volatile boolean m_bClosed;
     Thread m_cThread;
     PixelRect m_cFrame = new PixelRect ();
 
@@ -163,7 +165,8 @@ public class WWindow implements Runnable
 				}
 			}
 		}
-		Debug.out.println ("MyWindow::run(" + m_cWindow + ") stopping");
+		// Not m_cWindow.toString(): the window manager may have destroyed the window already
+		Debug.out.println ("MyWindow::run(" + m_cThread.getName () + ") stopping");
 		m_cWindow = null;
 	}
         
@@ -256,13 +259,20 @@ public class WWindow implements Runnable
 	 */
 	public void quit ()
 	{
+            if (m_bClosed)
+                return;
+            m_bClosed = true;
             m_cWindow.quit ();
 	}
         
         // @ Marco Winter
 	public void postMessage (jx.wm.message.WMessage cMsg)
         {
-	    m_cWindow.postMessage(cMsg);
+	    // Other threads (a page loader) may post after the window has closed
+	    final WWindowInterface w = m_cWindow;
+	    if (w != null && !m_bClosed) {
+	        w.postMessage(cMsg);
+	    }
 	}
         
 	/**
