@@ -722,6 +722,10 @@ public LargeInteger multiply(LargeInteger other) {
   
   // p here is the same p as in 2^p-1
     public static boolean isPrime(int prime){
+        // The Lucas-Lehmer test only works for odd p; 2^2 - 1 = 3 is prime.
+        if (prime == 2) {
+            return true;
+        }
         //JProgressBar progressBar = new JProgressBar(0, prime - 2);
         //newContentPane.add(progressBar);
         //progressBar.setStringPainted(true);
