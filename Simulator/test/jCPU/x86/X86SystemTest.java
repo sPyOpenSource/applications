@@ -249,6 +249,104 @@ public class X86SystemTest
     }
 
     /**
+     * PicOS' BIOS trampoline leaves long mode with a far return to 16-bit code
+     * based at 0x9000, then comes back with "66 CB" while ESP is still above
+     * 1 MiB.  SS has D/B=1, so the second return must read a 32-bit stack
+     * frame and re-enter the L=1 code segment.
+     */
+    @Test
+    public void testBiosTrampolineFarReturns() throws Exception
+    {
+        X86Core core = new X86Core(1024 * 1024);
+        core.enterProtectedMode32();
+        core.setCr0(core.getCr0() | X86Core.CR0_PG);
+        core.setEfer(X86Core.EFER_LME | X86Core.EFER_LMA);
+        core.setCodeLong(true);
+        core.setActiveExecutor(new X86Amd64());
+        long[] gdt = {
+            0,
+            0x00AF9A000000FFFFL,                       // 0x08: 64-bit code
+            0x00CF92000000FFFFL,                       // 0x10: 32-bit data, D/B=1
+            0x008F9A009000FFFFL,                       // 0x18: 16-bit code, base 0x9000
+        };
+        for (int i = 0; i < gdt.length; i++) {
+            core.writeMem64(GDT + 8L * i, gdt[i]);
+        }
+        core.setGdt(GDT, 8 * gdt.length - 1);
+        core.setSegSelector(X86Core.SEG_CS, 0x08);
+        load(core, CODE,
+             0x66, 0xB8, 0x10, 0x00,                   // mov ax, 0x10
+             0x8E, 0xD0,                               // mov ss, ax
+             0x48, 0xCB);                              // retfq -> 0x18:0x9008
+        load(core, 0x9008,
+             0x66, 0xCB);                              // retf with a 32-bit offset
+        load(core, 0x10300, 0xEB, 0xFE);               // jmp $
+        core.writeMem64(0x90000, 8);                   // first return: offset in 0x18
+        core.writeMem64(0x90008, 0x18);                // first return: CS
+        core.writeMem32(0x90010, 0x10300);             // second return: offset
+        core.writeMem32(0x90014, 0x08);                // second return: CS
+        core.setReg64(X86Core.REG_RSP, 0x90000);
+        core.setPC64(CODE);
+
+        steps(core, 4);
+
+        assertEquals(0x08, core.getSegSelector(X86Core.SEG_CS));
+        assertTrue(core.isLongMode());
+        assertTrue(core.isCodeLong());
+        assertEquals(0x90018, core.getReg64(X86Core.REG_RSP));
+        assertEquals(0x10300, core.getPC64());
+    }
+
+    /**
+     * The same trampoline calls the real-mode BIOS through a far jump to a
+     * selector outside the GDT (0x9000:0x2000), which must drop PE and use the
+     * selector as a paragraph base.
+     */
+    @Test
+    public void testFarJumpOutsideGdtEntersRealMode() throws Exception
+    {
+        X86Core core = new X86Core(1024 * 1024);
+        core.enterProtectedMode32();
+        core.setCr0(core.getCr0() | X86Core.CR0_PG);
+        core.setEfer(X86Core.EFER_LME | X86Core.EFER_LMA);
+        core.setCodeLong(true);
+        core.setActiveExecutor(new X86Amd64());
+        long[] gdt = {
+            0,
+            0x00AF9A000000FFFFL,                       // 0x08: 64-bit code
+            0x00CF92000000FFFFL,                       // 0x10: 32-bit data, D/B=1
+            0x008F9A009000FFFFL,                       // 0x18: 16-bit code, base 0x9000
+        };
+        for (int i = 0; i < gdt.length; i++) {
+            core.writeMem64(GDT + 8L * i, gdt[i]);
+        }
+        core.setGdt(GDT, 8 * gdt.length - 1);
+        core.setSegSelector(X86Core.SEG_CS, 0x08);
+        load(core, CODE,
+             0x66, 0xB8, 0x10, 0x00,                   // mov ax, 0x10
+             0x8E, 0xD0,                               // mov ss, ax
+             0x48, 0xCB);                              // retfq -> 0x18:0x9008
+        load(core, 0x9008,
+             0xEA, 0x00, 0x20, 0x00, 0x90);            // jmp far 0x9000:0x2000
+        load(core, 0x92000,
+             0xB8, 0x34, 0x12,                         // mov ax, 0x1234
+             0xEB, 0xFE);                              // jmp $
+        core.writeMem64(0x90000, 8);
+        core.writeMem64(0x90008, 0x18);
+        core.setReg64(X86Core.REG_RSP, 0x90000);
+        core.setPC64(CODE);
+
+        steps(core, 5);
+
+        assertFalse(core.isProtectedMode());
+        assertFalse(core.isLongMode());
+        assertEquals(0x9000, core.getSegSelector(X86Core.SEG_CS));
+        assertEquals(0x90000, core.getSegBase(X86Core.SEG_CS));
+        assertEquals(0x1234, core.getReg64(X86Core.REG_RAX) & 0xFFFF);
+        assertEquals(0x92003, core.getPC64());
+    }
+
+    /**
      * GRUB's 16-bit relocator clears CR0.PE and reloads CS with a real-mode far
      * jump.  The executor must leave protected mode and keep executing the
      * 16-bit code after the jump.

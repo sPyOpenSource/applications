@@ -64,6 +64,11 @@ public class X86Amd64 implements X86Core.iExecutor
     /* 64-bit code, 32-bit code, or 16-bit code (the CS L/D bits). */
     private boolean code64;
     private boolean code16;
+    /* The D/B bit of SS: whether stack instructions use ESP rather than SP.
+     * It stays set across the protected-to-real-mode trampoline, where a MOV
+     * to SS in real mode cannot describe a descriptor but the kernel still
+     * uses a 32-bit stack pointer. */
+    private boolean stack32;
     /* Linear base of CS; nonzero in real mode. */
     private long codeBase;
     /* Segment override prefix (SEG_ES..SEG_GS), or -1. */
@@ -118,6 +123,7 @@ public class X86Amd64 implements X86Core.iExecutor
             regs = core.registerFile();
             mem = core.getMemory();
             xmm = core.xmmFile();
+            stack32 = core.isCodeSize32() || core.isLongMode();
         }
         code64 = core.isLongMode() && core.isCodeLong();
         code16 = !code64 && !core.isCodeSize32();
@@ -480,6 +486,12 @@ public class X86Amd64 implements X86Core.iExecutor
         return code16 && !addr32 ? 2 : 4;
     }
 
+    /* Width of the stack pointer: RSP in 64-bit code, otherwise ESP when SS
+     * is a 32-bit segment (also while a 16-bit trampoline runs on ESP). */
+    private int stackAddrSize() {
+        return code64 ? 8 : (!code16 || stack32) ? 4 : 2;
+    }
+
     /* The stack is 64 bits wide in 64-bit code; in 32-bit code SS is a 32-bit segment. */
     private void push(long v, int size) {
         if (code64) {
@@ -487,7 +499,7 @@ public class X86Amd64 implements X86Core.iExecutor
             writeMem(sp, size, v);
             setReg64(RSP, sp);
         } else {
-            int spSize = code16 ? 2 : 4;
+            int spSize = stackAddrSize();
             long sp = (reg64(RSP) - size) & mask(spSize);
             writeMem(linear(SEG_SS, sp), size, v);
             setReg(RSP, spSize, sp);
@@ -495,7 +507,7 @@ public class X86Amd64 implements X86Core.iExecutor
     }
 
     private long pop(int size) {
-        long sp = code64 ? reg64(RSP) : reg64(RSP) & mask(code16 ? 2 : 4);
+        long sp = reg64(RSP) & mask(stackAddrSize());
         long v = readMem(linear(SEG_SS, sp), size);
         addStack(size);
         return v;
@@ -503,18 +515,14 @@ public class X86Amd64 implements X86Core.iExecutor
 
     /* RSP += delta, or ESP/SP in non-64-bit code. */
     private void addStack(long delta) {
-        if (code64) {
-            setReg64(RSP, reg64(RSP) + delta);
-        } else {
-            int spSize = code16 ? 2 : 4;
-            setReg(RSP, spSize, reg64(RSP) + delta);
-        }
+        setReg(RSP, stackAddrSize(), reg64(RSP) + delta);
     }
 
-    /* PUSH and POP use the SS width: 8, 4 or 2 bytes.  In 16-bit code 0x66
-     * selects a 32-bit operand but leaves the stack pointer 16 bits wide. */
+    /* PUSH and POP use the operand width: 8, 4 or 2 bytes.  In 16-bit code
+     * 0x66 selects a 32-bit operand; the stack pointer width is independent
+     * of it and comes from SS (see stackAddrSize()). */
     private int stackSize() {
-        return code16 ? 2 : opSize == 2 ? 2 : code64 ? 8 : 4;
+        return opSize == 2 ? 2 : code64 ? 8 : 4;
     }
 
     /*
@@ -2104,6 +2112,9 @@ public class X86Amd64 implements X86Core.iExecutor
             // require it to be set in 32-bit code.  GRUB's relocator loads a
             // 16-bit data segment into SS just before leaving long mode.
             base = descriptorBase(d);
+            if (seg == SEG_SS) {
+                stack32 = (d & (1L << 54)) != 0;     // D/B bit
+            }
         }
         core.setSegSelector(seg, selector);
         core.setSegBase(seg, base);
@@ -2197,11 +2208,11 @@ public class X86Amd64 implements X86Core.iExecutor
             if (!core.isLongMode()) {
                 core.setEfer(efer | X86Core.EFER_LME | X86Core.EFER_LMA);
             }
-        } else if (core.isLongMode()) {
-            // A far branch to a 16- or 32-bit segment leaves long mode: LMA
-            // follows CR0.PG, and the guest clears PG itself right after
-            // (the PicOS trampoline does), then returns through an L=1
-            // segment which sets LMA again.
+        } else if (!code32Segment && core.isLongMode()) {
+            // Only a 16-bit segment leaves long mode here.  A 32-bit segment
+            // is compatibility mode and keeps LMA; GRUB clears LME itself
+            // later.  The PicOS trampoline clears PG right after its far
+            // return to a 16-bit segment and comes back through an L=1 one.
             core.setEfer(efer & ~X86Core.EFER_LMA);
         }
         core.setSegSelector(SEG_CS, selector);
