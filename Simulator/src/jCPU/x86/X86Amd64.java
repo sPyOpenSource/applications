@@ -546,7 +546,12 @@ public class X86Amd64 implements X86Core.iExecutor
      *                 RIP-relative addresses count from the end of the instruction
      */
     private void decodeModRm(int immBytes) {
-        int modrm = fetch8();
+        decodeModRm(fetch8(), immBytes);
+    }
+
+    /* Same decoding, for instructions (the x87 escapes) that fetched the
+     * ModR/M byte themselves before deciding how to use it. */
+    private void decodeModRm(int modrm, int immBytes) {
         mod = modrm >>> 6;
         reg = ((modrm >>> 3) & 7) | (rexR << 3);
         rm = modrm & 7;
@@ -706,6 +711,151 @@ public class X86Amd64 implements X86Core.iExecutor
         double b = core.getX87(1);
         core.setX87(0, a % b);
         core.setX87Status(core.getX87Status() | (1 << 10));       // C2 = 1
+    }
+
+    private static final double LOG2E = 1.4426950408889634;
+    private static final double LN2 = 0.6931471805599453;
+
+    /* FRNDINT honours the rounding-control bits of the x87 control word.
+     * java.lang.Math.exp changes them to round up while it splits the
+     * exponent, so ignoring them would give a different fractional part. */
+    private double roundX87(double v) {
+        switch ((core.getX87Control() >>> 10) & 3) {
+            case 1: return Math.floor(v);                          // toward -inf
+            case 2: return Math.ceil(v);                           // toward +inf
+            case 3: return v < 0 ? Math.ceil(v) : Math.floor(v);   // toward zero
+            default: return Math.rint(v);                          // nearest
+        }
+    }
+
+    /* FCOMIP compares ST(0) with ST(i) and pops.  Unlike FCOM it writes
+     * EFLAGS directly, which is what the compiler's float comparisons test.
+     * An unordered comparison sets all three condition bits. */
+    private void x87Comi(int i) {
+        double a = core.getX87(0);
+        double b = core.getX87(i);
+        core.popX87();
+        boolean unordered = Double.isNaN(a) || Double.isNaN(b);
+        boolean equal = !unordered && a == b;
+        core.setFlag(FLAG_CF, unordered || a < b);
+        core.setFlag(FLAG_ZF, equal || unordered);
+        core.setFlag(FLAG_PF, unordered);
+        core.setFlag(FLAG_OF, false);
+        core.setFlag(FLAG_SF, false);
+        core.setFlag(FLAG_AF, false);
+    }
+
+    /*
+     * x87 escape instructions D8..DF.  The ModR/M byte is fetched here;
+     * returning false lets executeOneByte report an unimplemented encoding.
+     */
+    private boolean x87(int opcode) {
+        int modrm = fetch8();
+        int mod = modrm >>> 6;
+        int sub = (modrm >>> 3) & 7;
+        int i = modrm & 7;
+
+        if (mod != 3) {
+            decodeModRm(modrm, 0);
+            switch (opcode) {
+                case 0xD8:                          // /0 FADD m32, /6 FDIV m32
+                    if (sub == 0) { core.setX87(0, core.getX87(0) + Float.intBitsToFloat((int) readMem(ea, 4))); return true; }
+                    if (sub == 6) { core.setX87(0, core.getX87(0) / Float.intBitsToFloat((int) readMem(ea, 4))); return true; }
+                    break;
+                case 0xD9:                          // /0 FLD m32, /3 FSTP m32, /5 FLDCW, /7 FNSTCW
+                    if (sub == 0) { core.pushX87(Float.intBitsToFloat((int) readMem(ea, 4))); return true; }
+                    if (sub == 3) { writeMem(ea, 4, Float.floatToRawIntBits((float) core.popX87()) & 0xFFFFFFFFL); return true; }
+                    if (sub == 5) { core.setX87Control((int) readMem(ea, 2)); return true; }
+                    if (sub == 7) { writeMem(ea, 2, core.getX87Control()); return true; }
+                    break;
+                case 0xDB:                          // /0 FILD m32, /1 FISTTP m32
+                    if (sub == 0) { core.pushX87((double) (int) readMem(ea, 4)); return true; }
+                    if (sub == 1) { writeMem(ea, 4, truncateToLong(core.popX87(), 4)); return true; }
+                    break;
+                case 0xDD:                          // /0 FLD m64, /1 FISTTP m64, /3 FSTP m64, /7 FNSTSW
+                    if (sub == 0) { core.pushX87(Double.longBitsToDouble(readMem(ea, 8))); return true; }
+                    if (sub == 1) { writeMem(ea, 8, truncateToLong(core.popX87(), 8)); return true; }
+                    if (sub == 3) { writeMem(ea, 8, Double.doubleToRawLongBits(core.popX87())); return true; }
+                    if (sub == 7) { writeMem(ea, 2, core.getX87Status()); return true; }
+                    break;
+                case 0xDF:                          // /5 FILD m64
+                    if (sub == 5) { core.pushX87((double) readMem(ea, 8)); return true; }
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        }
+
+        // Register-only forms are selected by the whole ModR/M byte.
+        switch ((opcode << 8) | modrm) {
+            case 0xD8E1:                            // FSUB ST(0), ST(1)
+                core.setX87(0, core.getX87(0) - core.getX87(1)); return true;
+            case 0xD9C0:                            // FLD ST(i)
+                core.pushX87(core.getX87(i)); return true;
+            case 0xD9C9:                            // FXCH ST(i)
+                core.swapX87(0, i); return true;
+            case 0xD9E0:                            // FCHS
+                core.setX87(0, -core.getX87(0)); return true;
+            case 0xD9E1:                            // FABS
+                core.setX87(0, Math.abs(core.getX87(0))); return true;
+            case 0xD9E8:                            // FLD1
+                core.pushX87(1.0); return true;
+            case 0xD9EA:                            // FLDL2E
+                core.pushX87(LOG2E); return true;
+            case 0xD9F0:                            // F2XM1: 2^ST(0) - 1
+                core.setX87(0, Math.pow(2.0, core.getX87(0)) - 1.0); return true;
+            case 0xD9F1: {                          // FYL2X: ST(1) *= log2(ST(0)), pop
+                double y = core.getX87(1);
+                core.popX87();
+                core.setX87(0, y * (Math.log(core.getX87(0)) / LN2));
+                return true;
+            }
+            case 0xD9F2: {                          // FPTAN: ST(0) = tan, push 1.0
+                core.setX87(0, Math.tan(core.getX87(0)));
+                core.pushX87(1.0);
+                return true;
+            }
+            case 0xD9F7:                            // FINCSTP: pop without storing
+                core.popX87(); return true;
+            case 0xD9F8:                            // FPREM
+                fprem(); return true;
+            case 0xD9FA:                            // FSQRT
+                core.setX87(0, Math.sqrt(core.getX87(0))); return true;
+            case 0xD9FC:                            // FRNDINT
+                core.setX87(0, roundX87(core.getX87(0))); return true;
+            case 0xD9FD:                            // FSCALE: ST(0) *= 2^trunc(ST(1))
+                core.setX87(0, core.getX87(0) * Math.scalb(1.0, (int) core.getX87(1)));
+                return true;
+            case 0xDBE3:                            // FINIT
+                core.resetX87(); return true;
+            case 0xDDC0:                            // FFREE ST(0): tag modeled as zero
+                core.setX87(i, 0.0); return true;
+            case 0xDDD9:                            // FSTP ST(i): store ST(0), pop
+                core.setX87(i, core.getX87(0)); core.popX87(); return true;
+            default:
+                break;
+        }
+
+        // DE /0, /1, /5, /7: FADDP/FMULP/FSUBP/FDIVP ST(i), ST(0), then pop.
+        if (opcode == 0xDE && (sub == 0 || sub == 1 || sub == 5 || sub == 7)) {
+            double st0 = core.getX87(0);
+            double st1 = core.getX87(i);
+            switch (sub) {
+                case 0: st1 += st0; break;
+                case 1: st1 *= st0; break;
+                case 5: st1 -= st0; break;
+                case 7: st1 /= st0; break;
+            }
+            core.setX87(i, st1);
+            core.popX87();
+            return true;
+        }
+        if (opcode == 0xDF && sub == 6) {           // FCOMIP ST(i), ST(0)
+            x87Comi(i);
+            return true;
+        }
+        return false;
     }
 
     /* ---------------- flags ---------------- */
@@ -1120,73 +1270,10 @@ public class X86Amd64 implements X86Core.iExecutor
                 return;
             }
 
-            case 0xDB: {                            // x87: FINIT (DB E3) resets the FPU
-                int modrm = core.readMem8(instructionAddress(ip));
-                if (modrm == 0xE3) {
-                    ip++;                           // the ModR/M byte names the instruction, no operand follows
-                    core.resetX87();
-                    return;
-                }
+            case 0xD8: case 0xD9: case 0xDA: case 0xDB:
+            case 0xDC: case 0xDD: case 0xDE: case 0xDF: // x87 escape
+                if (x87(opcode)) return;
                 break;
-            }
-            case 0xD9: case 0xDD: {                 // x87: FLD, FSTP, FPREM, FISTTP, FNSTSW
-                int modrm = core.readMem8(instructionAddress(ip));
-                if (opcode == 0xD9 && modrm == 0xF8) {
-                    ip++;                           // FPREM has no ModR/M byte
-                    fprem();
-                    return;
-                }
-                int sub = (modrm >>> 3) & 7;
-                if ((modrm >>> 6) == 3) {
-                    // DD D8+i: FSTP ST(i), stored as ST(0) into ST(i) and then
-                    // popped.  This is the form the jx compiler uses to discard
-                    // ST(1) after FPREM in its remainder sequence.
-                    if (opcode == 0xDD && sub == 3) {
-                        core.setX87(modrm & 7, core.getX87(0));
-                        core.popX87();
-                        return;
-                    }
-                    break;
-                }
-                decodeModRm(0);
-                if (mod == 3) break;                // these forms need a memory operand
-                if (opcode == 0xD9) {
-                    if (sub == 0) {                 // FLDS m32
-                        core.pushX87(Float.intBitsToFloat((int) readMem(ea, 4)));
-                        return;
-                    }
-                    if (sub == 3) {                 // FSTP m32
-                        writeMem(ea, 4, Float.floatToRawIntBits((float) core.popX87()) & 0xFFFFFFFFL);
-                        return;
-                    }
-                } else {
-                    if (sub == 0) {                 // FLD m64
-                        core.pushX87(Double.longBitsToDouble(readMem(ea, 8)));
-                        return;
-                    }
-                    if (sub == 1) {                 // FISTTP m64 (SSE3)
-                        writeMem(ea, 8, truncateToLong(core.popX87(), 8));
-                        return;
-                    }
-                    if (sub == 3) {                 // FSTP m64
-                        writeMem(ea, 8, Double.doubleToRawLongBits(core.popX87()));
-                        return;
-                    }
-                    if (sub == 7) {                 // FNSTSW m16
-                        writeMem(ea, 2, core.getX87Status());
-                        return;
-                    }
-                }
-                break;
-            }
-            case 0xDF: {                            // FILD m64
-                int modrm = core.readMem8(instructionAddress(ip));
-                if (((modrm >>> 3) & 7) != 5 || (modrm >>> 6) == 3) break;
-                decodeModRm(0);
-                if (mod == 3) break;
-                core.pushX87((double) readMem(ea, 8));
-                return;
-            }
 
             case 0xE0: case 0xE1: case 0xE2: {      // LOOPNE, LOOPE, LOOP
                 nearSize();

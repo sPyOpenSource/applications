@@ -83,6 +83,7 @@ public class X86Core implements iCPU
     private final double[] x87Regs = new double[8];
     private int x87Top;
     private int x87Status;                    // condition flags; TOP is derived from x87Top
+    private int x87Control = 0x037F;          // rounding control in bits 10..11
     private long rflags64 = 0;
     private final int memSize;
     private final byte[] memory;                // direct-mapped memory of memSize bytes
@@ -476,6 +477,7 @@ public class X86Core implements iCPU
         java.util.Arrays.fill(x87Regs, 0.0);
         x87Top = 0;
         x87Status = 0;
+        x87Control = 0x037F;
         rflags64 = 0;
         pc32 = 0;
         rip64 = 0;
@@ -575,13 +577,21 @@ public class X86Core implements iCPU
     void setX87(int index, double value) { x87Regs[(x87Top + index) & 7] = value; }
     void pushX87(double value) { x87Top = (x87Top - 1) & 7; x87Regs[x87Top] = value; }
     double popX87() { double v = x87Regs[x87Top]; x87Top = (x87Top + 1) & 7; return v; }
+    void swapX87(int a, int b) {
+        double v = x87Regs[(x87Top + a) & 7];
+        x87Regs[(x87Top + a) & 7] = x87Regs[(x87Top + b) & 7];
+        x87Regs[(x87Top + b) & 7] = v;
+    }
     int getX87Status() { return x87Status | (x87Top << 11); }
     void setX87Status(int value) { x87Status = value & ~(0x7 << 11) & ~0x8000; }
+    int getX87Control() { return x87Control; }
+    void setX87Control(int value) { x87Control = value; }
     /** FINIT (DB E3): empty the x87 stack and clear the status word. */
     void resetX87() {
         java.util.Arrays.fill(x87Regs, 0.0);
         x87Top = 0;
         x87Status = 0;
+        x87Control = 0x037F;
     }
 
     public void setFlag(int flag, boolean value) {
