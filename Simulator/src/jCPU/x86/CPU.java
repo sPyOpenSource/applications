@@ -335,7 +335,15 @@ public class CPU extends jx.disass.x86
 	 */
 	public boolean floppyBoot()
 	{
-		return bios.floppyBoot();
+		boolean ok = bios.floppyBoot();
+		if (ok) {
+			// A legacy boot runs through real mode, protected mode and into
+			// long mode; the x86-64 executor runs 16-, 32- and 64-bit code
+			// and implements the CPUID and MSR instructions the boot sector
+			// uses, which the i8086 executor does not.
+			core.setActiveExecutor(new X86Amd64());
+		}
+		return ok;
 	}
 
 	/**

@@ -49,8 +49,8 @@ public abstract class WindowDecorator
 	{
 /*
 		return new AmigaDecorator (cBorder, nFlags);
-		return new SimpleDecorator (cBorder, nFlags);
-*/
 		return new AmigaDecorator2 (cBorder, nFlags);
+*/
+		return new FlatDecorator (cBorder, nFlags);
 	}
 }

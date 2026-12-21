@@ -36,13 +36,17 @@ public class JXPopupMenuPeer
 	// a menu open
 	if (mh.isMenuOpen())
 	    return;
-	Point p = null;//((JXComponentPeer) comp.getPeer()).getLocationOnScreen();
+	Point p = ((JXComponentPeer) comp.getPeer()).getLocationOnScreen();
 	// tell MenuHandler to handle this menu
 	mh.setCurrentMenuBar(null);
 	mh.openMenu((Menu) parent, new Rectangle(p.x + x, p.y + y, 0, 0), false);
     }
 
     public void show(Event e) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	Object source = e.target;
+	if (source instanceof Component)
+	    show((Component) source, e.x, e.y);
+
     }
 }

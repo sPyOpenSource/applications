@@ -257,8 +257,8 @@ getMenu(int index)
 public void
 addNotify()
 {
-  /*if (getPeer() == null)
-    setPeer((MenuComponentPeer)getToolkit().createMenuBar(this));*/
+  if (getPeer() == null)
+    setPeer((MenuComponentPeer)getToolkit().createMenuBar(this));
 }
 
 /*************************************************************************/
@@ -338,7 +338,7 @@ deleteShortcut(MenuShortcut shortcut)
 }
 
     public Font getFont() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return null; // fonts are not supported by the JX AWT
     }
 
 } // class MenuBar

@@ -366,8 +366,8 @@ public void
 addNotify()
 {
     // @ Marco Winter
-  /*if (peer == null)
-    peer = getToolkit ().createMenuItem (this);*/
+  if (peer == null)
+    peer = getToolkit ().createMenuItem (this);
 }
 
 /*************************************************************************/

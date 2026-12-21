@@ -60,7 +60,15 @@ public class MultiComponentStart {
                     componentManager.setInheritThread(name);
                 }
             } catch(NameNotFoundException e) {}
-            //cpuManager.executeClassConstructors(componentID);
+            // Run the static initializers of the component's library (and the
+            // libraries it needs) now: compiled code runs a class's <clinit>
+            // only from its own constructors and static methods, so a static
+            // field read from another class (Color.black) would find null.
+            try {
+                cpuManager.executeClassConstructors(componentID);
+            } catch (Throwable e) {
+                Debug.out.println("Class initialization of " + initLib + " failed: " + e);
+            }
             VMClass cl = cpuManager.getClass(startClass);
             if (cl == null) {
                 throw new Error("Class " + startClass + " not found.");

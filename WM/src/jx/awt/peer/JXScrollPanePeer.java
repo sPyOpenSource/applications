@@ -228,12 +228,12 @@ public class JXScrollPanePeer
 
     /** Gets the vertical scroll bar peer. */
     private JXScrollbarPeer getVScrollPeer() {
-	return null;//(JXScrollbarPeer) ((Scrollbar) ((ScrollPane) parent).getVAdjustable()).getPeer();
+	return (JXScrollbarPeer) ((Scrollbar) ((ScrollPane) parent).getVAdjustable()).getPeer();
     }
 
     /** Gets the horizontal scroll bar peer. */
     private JXScrollbarPeer getHScrollPeer() {
-	return null;//(JXScrollbarPeer) ((Scrollbar) ((ScrollPane) parent).getHAdjustable()).getPeer();
+	return (JXScrollbarPeer) ((Scrollbar) ((ScrollPane) parent).getHAdjustable()).getPeer();
     }
 
     /** Gets the embedded child component. */
@@ -290,115 +290,167 @@ public class JXScrollPanePeer
 	// draw bars
 	if (viewPort.width != width) {
 	    getVScrollbar().setBounds(viewPort.width, 0, width - viewPort.width, viewPort.height);
-	    //((JXScrollbarPeer) getVScrollbar().getPeer()).redraw();
+	    ((JXScrollbarPeer) getVScrollbar().getPeer()).redraw();
 	}
 	if (viewPort.height != height) {
 	    getHScrollbar().setBounds(0, viewPort.height, viewPort.width, height - viewPort.height);
-	    //((JXScrollbarPeer) getHScrollbar().getPeer()).redraw();
+	    ((JXScrollbarPeer) getHScrollbar().getPeer()).redraw();
 	}
     }
 
     public void beginLayout() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void endLayout() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public boolean isObscured() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public boolean canDetermineObscurity() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public void setBounds(int x, int y, int width, int height, int op) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void coalescePaintEvent(PaintEvent e) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public ColorModel getColorModel() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public FontMetrics getFontMetrics(Font font) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public void setFont(Font f) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void updateCursorImmediately() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public boolean requestFocus(Component lightweightChild, boolean temporary, boolean focusedWindowChangeAllowed, long time, FocusEvent.Cause cause) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public boolean isFocusable() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public Image createImage(int width, int height) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public VolatileImage createVolatileImage(int width, int height) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public GraphicsConfiguration getGraphicsConfiguration() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public boolean handlesWheelScrolling() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public void createBuffers(int numBuffers, BufferCapabilities caps) throws AWTException {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public Image getBackBuffer() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return null;
+
     }
 
     public void flip(int x1, int y1, int x2, int y2, BufferCapabilities.FlipContents flipAction) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void destroyBuffers() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void reparent(ContainerPeer newContainer) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public boolean isReparentSupported() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 
     public void layout() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void applyShape(Region shape) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public void setZOrder(ComponentPeer above) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+        // nothing to do in JX
+
     }
 
     public boolean updateGraphicsData(GraphicsConfiguration gc) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+
+    	return false;
+
     }
 }

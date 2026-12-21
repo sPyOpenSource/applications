@@ -340,14 +340,14 @@ public abstract class JXComponentPeer {
 		// NOTE: supports only one ScrollPane in container hierarchy!!!
 		viewPort = ((ScrollPane) c.getParent()).getViewportSize();
 		// adjust scroll coords
-		Point p = null;//((JXScrollPanePeer) c.getParent().getPeer()).getScrollPosition();
+		Point p = ((JXScrollPanePeer) c.getParent().getPeer()).getScrollPosition();
 		sx -= p.x;
 		sy -= p.y;
 	    }
 	    c = c.getParent();
 	}
 	// get JXGraphics object from underlying Window
-	JXGraphics g = null;//(JXGraphics) ((JXFramePeer) c.getPeer()).getGraphics();
+	JXGraphics g = (JXGraphics) ((JXFramePeer) c.getPeer()).getGraphics();
 	// set viewport clip if necessary
 	if (viewPort != null) {
 	    Point p = g.getTranslationOrigin();
@@ -394,7 +394,7 @@ public abstract class JXComponentPeer {
 	JXComponentPeer peer;
 	Component fc = toolkit.getFocusHandler().getFocusedComponent();
 	if (fc != null)
-	    peer = null;//((JXComponentPeer) fc.getPeer());
+	    peer = ((JXComponentPeer) fc.getPeer());
 	else
 	    peer = null;
 	// set new focus

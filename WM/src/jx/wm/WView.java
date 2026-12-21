@@ -467,6 +467,21 @@ public class WView
      				break;
   		}      
 	}
+	/** The width in pixels of a string in this view's font */
+	public int getStringWidth (String cString)
+	{
+		if (m_cFont == null)
+			return 0;
+		int nWidth = 0;
+		for (int i = 0; i < cString.length(); i++)
+		{
+			Glyph cGlyph = m_cFont.getGlyph(((int) cString.charAt(i)) & 0xffff);
+			if (cGlyph != null)
+				nWidth += cGlyph.m_nAdvance;
+		}
+		return nWidth;
+	}
+
 	public void drawString (String cString, int nLength)
 	{
 		//Debug.out.println ("drawString(" + cString + ", " + nLength + "/" + cString.length() + ")");

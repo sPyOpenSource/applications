@@ -471,68 +471,42 @@ public class InternalScrollbar {
 	g.setClip(scrollArea);
 	g.translate(scrollArea.x, scrollArea.y);
 
-	if (currentArea == SLIDERTOP && !disabled)
-	    g.setColor(JXColors.hoverColor);
-	else
-	    g.setColor(JXColors.normalBgColor);
-	g.fillRect(sliderTop.x, sliderTop.y, sliderTop.width - 1, sliderTop.height - 1);
-	if (currentArea == SLIDERBOTTOM && !disabled)
-	    g.setColor(JXColors.hoverColor);
-	else
-	    g.setColor(JXColors.normalBgColor);
-	g.fillRect(sliderBottom.x, sliderBottom.y, sliderBottom.width - 1, sliderBottom.height - 1);
-	
-	g.setColor(JXColors.normalBgColor.darker());
-	g.drawRect(0, 0, scrollArea.width - 1, scrollArea.height - 1);
-	
-	if (currentArea == ARROWTOP && !disabled)
-	    g.setColor(JXColors.hoverColor);
-	else
-	    g.setColor(JXColors.normalBgColor);
-	g.fill3DRect(arrowTop.x, arrowTop.y, arrowTop.width, arrowTop.height, !(pressed && currentArea == ARROWTOP));
-	if (currentArea == ARROWBOTTOM && !disabled)
-	    g.setColor(JXColors.hoverColor);
-	else
-	    g.setColor(JXColors.normalBgColor);
-	g.fill3DRect(arrowBottom.x, arrowBottom.y, arrowBottom.width, arrowBottom.height, !(pressed && currentArea == ARROWBOTTOM));
-	
-	switch (orientation) {
-	case Scrollbar.HORIZONTAL:
-	    if (disabled)
-		g.setColor(JXColors.disabledArrowColor);
-	    else
-		g.setColor(JXColors.arrowColor);
-	    g.drawLine(2, scrollArea.height / 2, arrowTop.width / 2, 2);
-	    g.drawLine(arrowTop.width / 2, 2, arrowTop.width / 2, scrollArea.height - 3);
-	    g.drawLine(2, scrollArea.height / 2, arrowTop.width / 2, scrollArea.height - 3);
-	    g.drawLine(scrollArea.width - arrowBottom.width / 2, 2, scrollArea.width - arrowBottom.width / 2, scrollArea.height - 3);
-	    g.drawLine(scrollArea.width - arrowBottom.width / 2, 2, scrollArea.width - 3, scrollArea.height / 2);
-	    g.drawLine(scrollArea.width - arrowBottom.width / 2, scrollArea.height - 3, scrollArea.width - 3, scrollArea.height / 2);
-	    break;
-	case Scrollbar.VERTICAL:
-	    if (disabled)
-		g.setColor(JXColors.disabledArrowColor);
-	    else
-		g.setColor(JXColors.arrowColor);
-	    g.drawLine(scrollArea.width / 2, 2, 2, arrowTop.height / 2);
-	    g.drawLine(scrollArea.width / 2, 2, scrollArea.width - 3, arrowTop.height / 2);
-	    g.drawLine(2, arrowTop.height / 2, scrollArea.width - 3, arrowTop.height / 2);
-	    g.drawLine(scrollArea.width / 2, scrollArea.height - 3, 2, scrollArea.height - arrowBottom.height / 2);
-	    g.drawLine(scrollArea.width / 2, scrollArea.height - 3, scrollArea.width - 3, scrollArea.height - arrowBottom.height / 2);
-	    g.drawLine(2, scrollArea.height - arrowBottom.height / 2, scrollArea.width - 3, scrollArea.height - arrowBottom.height / 2);
-	    break;
+	// the track: one plain color, also under the arrows
+	FlatPainter.fill(g, 0, 0, scrollArea.width, scrollArea.height, JXColors.scrollTrackColor);
+
+	// the arrows: no box, only a darker background while the mouse is on one
+	paintArrow(g, arrowTop, ARROWTOP, pressed, disabled);
+	paintArrow(g, arrowBottom, ARROWBOTTOM, pressed, disabled);
+	Color arrow = disabled ? JXColors.disabledArrowColor : JXColors.arrowColor;
+	if (orientation == Scrollbar.HORIZONTAL) {
+	    FlatPainter.chevron(g, arrowTop.x + arrowTop.width / 2, arrowTop.y + arrowTop.height / 2,
+				FlatPainter.LEFT, arrow);
+	    FlatPainter.chevron(g, arrowBottom.x + arrowBottom.width / 2, arrowBottom.y + arrowBottom.height / 2,
+				FlatPainter.RIGHT, arrow);
+	} else {
+	    FlatPainter.chevron(g, arrowTop.x + arrowTop.width / 2, arrowTop.y + arrowTop.height / 2,
+				FlatPainter.UP, arrow);
+	    FlatPainter.chevron(g, arrowBottom.x + arrowBottom.width / 2, arrowBottom.y + arrowBottom.height / 2,
+				FlatPainter.DOWN, arrow);
 	}
 
-	if (currentArea == BUBBLE && !disabled)
-	    g.setColor(JXColors.hoverColor);
+	// the thumb: a rounded bar, a little narrower than the track
+	if (disabled)
+	    return;
+	Color thumb = (pressed && currentArea == BUBBLE) ? JXColors.thumbPressedColor
+	    : currentArea == BUBBLE ? JXColors.thumbHoverColor : JXColors.thumbColor;
+	if (orientation == Scrollbar.HORIZONTAL)
+	    FlatPainter.box(g, bubble.x, bubble.y + 3, bubble.width, bubble.height - 6, thumb, null);
 	else
-	    g.setColor(JXColors.normalBgColor);
-	if (disabled) {
-	    g.fillRect(bubble.x + 1, bubble.y + 1, bubble.width - 3, bubble.height - 3);
-	    g.setColor(JXColors.hoverColor);
-	    g.drawRect(bubble.x, bubble.y, bubble.width - 1, bubble.height - 1);
-	} else
-	    g.fill3DRect(bubble.x, bubble.y, bubble.width, bubble.height, !(pressed && currentArea == BUBBLE));
+	    FlatPainter.box(g, bubble.x + 3, bubble.y, bubble.width - 6, bubble.height, thumb, null);
+    }
+
+    /** The background of an arrow while the mouse is on it */
+    private void paintArrow(Graphics g, Rectangle r, int area, boolean pressed, boolean disabled) {
+	if (disabled || currentArea != area)
+	    return;
+	FlatPainter.fill(g, r.x, r.y, r.width, r.height,
+			 pressed ? JXColors.thumbHoverColor : JXColors.thumbColor);
     }
     
 }

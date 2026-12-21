@@ -31,6 +31,28 @@ public class JXGraphics
      * used by the JXScrollPane class.
      */
     private Rectangle viewClip;
+    /**
+     * The clip of this graphics in window coordinates, as the connector
+     * takes it; a width of 0 means no clip.
+     */
+    private int connClipX, connClipY, connClipWidth, connClipHeight;
+
+    /**
+     * The connector's clip and pen color are shared by every JXGraphics
+     * drawing into the same window, and the EventDispatchThread asks for
+     * graphics (setting a clip) while another thread paints. So each drawing
+     * call locks the connector and, when another JXGraphics drew last,
+     * restores this graphics' clip and color first.
+     */
+    private void claim() {
+	if (connector.graphicsOwner == this)
+	    return;
+	connector.graphicsOwner = this;
+	connector.setClip(connClipX, connClipY, connClipWidth, connClipHeight);
+	if (fgColor != null)
+	    connector.setFgColor(fgColor.getRed(), fgColor.getGreen(),
+				 fgColor.getBlue(), fgColor.getAlpha());
+    }
     
     
     
@@ -123,8 +145,11 @@ public class JXGraphics
     public void drawJXString(String string, int x, int y) {
 	x += transX;
 	y += transY;
-	connector.movePenTo(x, y);
-	connector.drawString(string);
+	synchronized (connector) {
+	    claim();
+	    connector.movePenTo(x, y);
+	    connector.drawString(string);
+	}
     }
 
     /*******************************************************
@@ -178,9 +203,20 @@ public class JXGraphics
 	    Rectangle r = (rold.isEmpty()) ? viewClip : viewClip.intersection(rold);
 	    //System.out.println("user clip is " + rold);
 	    //System.out.println("clipping at " + r);
-	    connector.setClip(r.x, r.y, r.width, r.height);
+	    setConnectorClip(r.x, r.y, r.width, r.height);
 	} else
-	    connector.setClip(x + transX, y + transY, width, height);
+	    setConnectorClip(x + transX, y + transY, width, height);
+    }
+
+    private void setConnectorClip(int x, int y, int width, int height) {
+	synchronized (connector) {
+	    connClipX = x;
+	    connClipY = y;
+	    connClipWidth = width;
+	    connClipHeight = height;
+	    connector.graphicsOwner = null;
+	    claim();
+	}
     }
 
     public void setClip(Shape clip) {
@@ -198,11 +234,11 @@ public class JXGraphics
     }
 
     public void setColor(Color color) {
-	fgColor = color;
-	connector.setFgColor(color.getRed(),
-			     color.getGreen(),
-			     color.getBlue(),
-			     color.getAlpha());
+	synchronized (connector) {
+	    fgColor = color;
+	    connector.graphicsOwner = null;
+	    claim();
+	}
     }
 
     public Color getColor() {
@@ -214,11 +250,14 @@ public class JXGraphics
 	y1 += transY;
 	x2 += transX;
 	y2 += transY;
-	connector.movePenTo(x1, y1);
-	if (invert)
-	    connector.invertLine(x2, y2);
-	else
-	    connector.drawLine(x2, y2);
+	synchronized (connector) {
+	    claim();
+	    connector.movePenTo(x1, y1);
+	    if (invert)
+		connector.invertLine(x2, y2);
+	    else
+		connector.drawLine(x2, y2);
+	}
     }
 
     public void fillRect(int x, int y, int width, int height) {
@@ -227,8 +266,11 @@ public class JXGraphics
 	  ", height=" + height);*/
 	x += transX;
 	y += transY;
-	connector.fillRect(new PixelRect(x, y, x + width, y + height),
-			   ((invert) ? DrawingMode.INVERT : DrawingMode.COPY));
+	synchronized (connector) {
+	    claim();
+	    connector.fillRect(new PixelRect(x, y, x + width, y + height),
+			       ((invert) ? DrawingMode.INVERT : DrawingMode.COPY));
+	}
     }
 
     public void drawPolyline(int xPoints[], int yPoints[], int npoints) {
@@ -238,12 +280,15 @@ public class JXGraphics
 	    xPoints[i] += transX;
 	    yPoints[i] += transY;
 	}
-	connector.movePenTo(xPoints[0], yPoints[0]);
-	for (int i = 1; i < npoints; i++)
-	    if (invert)
-		connector.invertLine(xPoints[i], yPoints[i]);
-	    else
-		connector.drawLine(xPoints[i], yPoints[i]);
+	synchronized (connector) {
+	    claim();
+	    connector.movePenTo(xPoints[0], yPoints[0]);
+	    for (int i = 1; i < npoints; i++)
+		if (invert)
+		    connector.invertLine(xPoints[i], yPoints[i]);
+		else
+		    connector.drawLine(xPoints[i], yPoints[i]);
+	}
     }
 
     public void drawPolygon(int xPoints[], int yPoints[], int npoints) {
@@ -257,11 +302,14 @@ public class JXGraphics
     public boolean drawImage(Image image, int x, int y, ImageObserver observer) {
 	x += transX;
 	y += transY;
-	if (invert)
-	    connector.drawBitmap(((JXImage) image).getBitmap(), new PixelPoint(x, y),
-				 DrawingMode.INVERT);
-	else
-	    connector.drawBitmap(((JXImage) image).getBitmap(), x, y);
+	synchronized (connector) {
+	    claim();
+	    if (invert)
+		connector.drawBitmap(((JXImage) image).getBitmap(), new PixelPoint(x, y),
+				     DrawingMode.INVERT);
+	    else
+		connector.drawBitmap(((JXImage) image).getBitmap(), x, y);
+	}
 	return true;
     }
 
@@ -271,8 +319,11 @@ public class JXGraphics
 	y += transY;
 	PixelRect src = new PixelRect(0, 0, image.getWidth(observer) - 1, image.getHeight(observer) - 1);
 	PixelRect dst = new PixelRect(x, y, x + width - 1, y + height - 1);
-	connector.drawBitmap(((JXImage) image).getBitmap(), src, dst,
-			     ((invert) ? DrawingMode.INVERT : DrawingMode.SCALEDCOPY));
+	synchronized (connector) {
+	    claim();
+	    connector.drawBitmap(((JXImage) image).getBitmap(), src, dst,
+				 ((invert) ? DrawingMode.INVERT : DrawingMode.SCALEDCOPY));
+	}
 	return true;
     }
     

@@ -35,6 +35,16 @@ final class BrowserWindow extends WWindow {
     private static final int MARGIN = 8;
     private static final int BUTTON_W = 26;
 
+    // the flat look's colors (FlatLaf light), as 0xRRGGBB
+    private static final int PANEL = 0xF2F2F2;
+    private static final int WHITE = 0xFFFFFF;
+    private static final int BORDER = 0xC2C2C2;
+    private static final int FOCUS = 0x89B0D4;
+    private static final int ACCENT = 0x2675BF;
+    private static final int SEPARATOR = 0xD1D1D1;
+    private static final int TRACK = 0xF5F5F5;
+    private static final int THUMB = 0xDBDBDB;
+
     /** Messages from the loader thread */
     private static final int MSG_LOADED = 0x1001;
     private static final int MSG_STATUS = 0x1002;
@@ -280,15 +290,14 @@ final class BrowserWindow extends WWindow {
 
     private void paintToolbar() {
         final int w = width();
-        fill(0, 0, w, TOOLBAR_H, 212, 208, 200);
+        fill(0, 0, w, TOOLBAR_H, PANEL);
         button(4, "<", !history.isEmpty());
         button(4 + BUTTON_W + 4, "R", true);
         button(4 + 2 * (BUTTON_W + 4), "H", true);
         // The address field
         final int x = addressX();
         final int fw = w - x - 4;
-        fill(x, 3, fw, TOOLBAR_H - 6, 255, 255, 255);
-        frame(x, 3, fw, TOOLBAR_H - 6, editing ? 0 : 128, editing ? 0 : 128, editing ? 160 : 128);
+        box(x, 3, fw, TOOLBAR_H - 6, WHITE, editing ? FOCUS : BORDER);
         final int chars = Math.max(1, (fw - 8) / CHAR_W);
         int first = 0;
         if (editing && cursor > chars - 1) {
@@ -299,22 +308,21 @@ final class BrowserWindow extends WWindow {
             shown = shown.substring(0, chars);
         }
         if (selectAll && shown.length() > 0) {
-            fill(x + 3, 5, shown.length() * CHAR_W + 2, CHAR_H + 2, 0, 0, 160);
-            text(x + 4, 6, shown, 255, 255, 255, 0, 0, 160);
+            fill(x + 3, 5, shown.length() * CHAR_W + 2, CHAR_H + 2, ACCENT);
+            text(x + 4, 6, shown, 255, 255, 255, 38, 117, 191);
         } else {
             text(x + 4, 6, shown, 0, 0, 0, 255, 255, 255);
         }
         if (editing && !selectAll) {
             final int cx = x + 4 + (cursor - first) * CHAR_W;
-            fill(cx, 5, 2, CHAR_H + 2, 0, 0, 160);
+            fill(cx, 5, 1, CHAR_H + 2, 0x000000);
         }
     }
 
     private void button(int x, String label, boolean enabled) {
-        fill(x, 3, BUTTON_W, TOOLBAR_H - 6, 236, 233, 226);
-        frame(x, 3, BUTTON_W, TOOLBAR_H - 6, 128, 128, 128);
-        final int c = enabled ? 0 : 150;
-        text(x + (BUTTON_W - label.length() * CHAR_W) / 2, 6, label, c, c, c, 236, 233, 226);
+        box(x, 3, BUTTON_W, TOOLBAR_H - 6, WHITE, BORDER);
+        final int c = enabled ? 0 : 140;
+        text(x + (BUTTON_W - label.length() * CHAR_W) / 2, 6, label, c, c, c, 255, 255, 255);
     }
 
     private void paintContent() {
@@ -331,8 +339,7 @@ final class BrowserWindow extends WWindow {
             }
             final HtmlDocument.Line line = lines[i];
             if (line.rule) {
-                fill(MARGIN, y + LINE_H / 2 - 1, w - 2 * MARGIN, 1, 160, 160, 160);
-                fill(MARGIN, y + LINE_H / 2, w - 2 * MARGIN, 1, 230, 230, 230);
+                fill(MARGIN, y + LINE_H / 2, w - 2 * MARGIN, 1, SEPARATOR);
                 continue;
             }
             for (HtmlDocument.Run run : line.runs) {
@@ -443,15 +450,14 @@ final class BrowserWindow extends WWindow {
         final int x = scrollX();
         final int y0 = contentTop();
         final int h = contentBottom() - y0;
-        fill(x, y0, SCROLL_W, h, 230, 230, 230);
-        fill(x, y0, 1, h, 190, 190, 190);
+        fill(x, y0, SCROLL_W, h, TRACK);
         final int total = Math.max(lines.length, 1);
         final int visible = visibleLines();
         if (lines.length <= visible) {
             return;
         }
         final int[] thumb = thumb();
-        fill(x + 2, thumb[0], SCROLL_W - 3, thumb[1], 150, 150, 160);
+        box(x + 3, thumb[0], SCROLL_W - 6, thumb[1], THUMB, THUMB);
         if (total < 0) {
             return;
         }
@@ -472,14 +478,14 @@ final class BrowserWindow extends WWindow {
     private void paintStatus() {
         final int y = height() - STATUS_H;
         final int w = width();
-        fill(0, y, w, STATUS_H, 212, 208, 200);
-        fill(0, y, w, 1, 160, 160, 160);
+        fill(0, y, w, STATUS_H, PANEL);
+        fill(0, y, w, 1, SEPARATOR);
         String s = hoverLink != null ? Url.resolve(current, hoverLink) : status;
         final int chars = Math.max(1, (w - 8) / CHAR_W);
         if (s.length() > chars) {
             s = s.substring(0, chars);
         }
-        text(4, y + 3, visible(s), 0, 0, 0, 212, 208, 200);
+        text(4, y + 3, visible(s), 0, 0, 0, 242, 242, 242);
     }
 
     private void fill(int x, int y, int w, int h, int r, int g, int b) {
@@ -490,11 +496,18 @@ final class BrowserWindow extends WWindow {
         fillRect(x, y, w, h);
     }
 
-    private void frame(int x, int y, int w, int h, int r, int g, int b) {
-        fill(x, y, w, 1, r, g, b);
-        fill(x, y + h - 1, w, 1, r, g, b);
-        fill(x, y, 1, h, r, g, b);
-        fill(x + w - 1, y, 1, h, r, g, b);
+    /** fill() with a color as 0xRRGGBB */
+    private void fill(int x, int y, int w, int h, int rgb) {
+        fill(x, y, w, h, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
+    }
+
+    /** A box with rounded corners; the corner pixels are left as they are */
+    private void box(int x, int y, int w, int h, int fill, int border) {
+        fill(x + 1, y + 1, w - 2, h - 2, fill);
+        fill(x + 1, y, w - 2, 1, border);
+        fill(x + 1, y + h - 1, w - 2, 1, border);
+        fill(x, y + 1, 1, h - 2, border);
+        fill(x + w - 1, y + 1, 1, h - 2, border);
     }
 
     private void text(int x, int y, String s, int r, int g, int b, int br, int bg, int bb) {

@@ -335,7 +335,7 @@ minimumSize()
 public Dimension
 getMinimumSize(int rows)
 {
-  ListPeer lp = null;//(ListPeer)getPeer();
+  ListPeer lp = (ListPeer)getPeer();
   if (lp != null)
     return(lp.getMinimumSize(rows));
   else
@@ -403,7 +403,7 @@ preferredSize()
 public Dimension
 getPreferredSize(int rows)
 {
-  ListPeer lp = null;//(ListPeer)getPeer();
+  ListPeer lp = (ListPeer)getPeer();
   if (lp != null)
     return(lp.getPreferredSize(rows));
   else
@@ -826,7 +826,7 @@ getVisibleIndex()
 public synchronized void
 select(int index)
 {
-  ListPeer lp = null;//(ListPeer)getPeer();
+  ListPeer lp = (ListPeer)getPeer();
   if (lp != null)
     lp.select(index);
 }
@@ -841,7 +841,7 @@ select(int index)
 public synchronized void
 deselect(int index)
 {
-  ListPeer lp = null;//(ListPeer)getPeer();
+  ListPeer lp = (ListPeer)getPeer();
   if (lp != null)
     lp.deselect(index);
 }
@@ -854,8 +854,8 @@ deselect(int index)
 public void
 addNotify()
 {
-  /*if (peer == null)
-    peer = getToolkit ().createList (this);*/
+  if (peer == null)
+    peer = getToolkit ().createList (this);
   super.addNotify ();
 }
 
@@ -1016,7 +1016,7 @@ paramString()
 }
 
     public Font getFont() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+	return null; // fonts are not supported by the JX AWT
     }
 
 } // class List
