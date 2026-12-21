@@ -577,6 +577,12 @@ public class X86Core implements iCPU
     double popX87() { double v = x87Regs[x87Top]; x87Top = (x87Top + 1) & 7; return v; }
     int getX87Status() { return x87Status | (x87Top << 11); }
     void setX87Status(int value) { x87Status = value & ~(0x7 << 11) & ~0x8000; }
+    /** FINIT (DB E3): empty the x87 stack and clear the status word. */
+    void resetX87() {
+        java.util.Arrays.fill(x87Regs, 0.0);
+        x87Top = 0;
+        x87Status = 0;
+    }
 
     public void setFlag(int flag, boolean value) {
         if (value) {

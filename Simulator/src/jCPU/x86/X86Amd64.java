@@ -83,7 +83,8 @@ public class X86Amd64 implements X86Core.iExecutor
     private int opSize;
     /* Address size override (prefix 67): addresses are 32 bits wide. */
     private boolean addr32;
-    /* Repeat prefix: 0, 0xF2 (REPNE) or 0xF3 (REP/REPE). */
+    /* Repeat prefix: 0, 0xF2 (REPNE) or 0xF3 (REP/REPE).  With a 0F opcode
+     * F2 and F3 select the SSE scalar single and double forms. */
     private int rep;
     /* Operand-size toggle prefix (0x66), independent of the resulting opSize:
      * in 16-bit code 0x66 selects 32-bit operands, elsewhere 16-bit ones.
@@ -1010,6 +1011,8 @@ public class X86Amd64 implements X86Core.iExecutor
             case 0x99:                              // CWD, CDQ, CQO
                 setReg(RDX, opSize, (getReg(RAX, opSize) & signBit(opSize)) != 0 ? -1 : 0);
                 return;
+            case 0x9B:                              // FWAIT: no FPU is modeled, so there is no pending exception to wait for
+                return;
             case 0x9C:                              // PUSHFQ
                 push(flags(), stackSize());
                 return;
@@ -1109,6 +1112,15 @@ public class X86Amd64 implements X86Core.iExecutor
                 return;
             }
 
+            case 0xDB: {                            // x87: FINIT (DB E3) resets the FPU
+                int modrm = core.readMem8(instructionAddress(ip));
+                if (modrm == 0xE3) {
+                    ip++;                           // the ModR/M byte names the instruction, no operand follows
+                    core.resetX87();
+                    return;
+                }
+                break;
+            }
             case 0xD9: case 0xDD: {                 // x87: FLD, FSTP, FPREM, FISTTP, FNSTSW
                 int modrm = core.readMem8(instructionAddress(ip));
                 if (opcode == 0xD9 && modrm == 0xF8) {
@@ -1683,7 +1695,7 @@ public class X86Amd64 implements X86Core.iExecutor
             }
             case 0x6E: case 0x7E: {   // MOVD r32, mm/m64 / MOVD mm, r32/m64
                 decodeModRm(0);
-                if (opSize == 2) {                   // 66 prefix: SSE2 MOVD xmm <-> GPR
+                if (prefix66) {                      // SSE2 MOVD xmm <-> GPR
                     if (rep != 0) break;
                     if (op2 == 0x6E) {               // MOVD xmm, r/m32: the upper bits are zeroed
                         setXmm(reg, readRm(4), 0);
@@ -1706,8 +1718,8 @@ public class X86Amd64 implements X86Core.iExecutor
 
             case 0x10: case 0x11: {                  // MOVUPS, MOVSS, MOVSD, MOVUPD
                 int size;
-                if (rep == 0xF3) size = opSize == 2 ? 0 : 4;     // MOVSS
-                else if (rep == 0xF2) size = opSize == 2 ? 0 : 8; // MOVSD
+                if (rep == 0xF3) size = prefix66 ? 0 : 4;        // MOVSS
+                else if (rep == 0xF2) size = prefix66 ? 0 : 8;   // MOVSD
                 else size = 16;                                  // MOVUPS, MOVUPD
                 if (size == 0) break;                           // 66 with F2 or F3
                 boolean load = op2 == 0x10;
@@ -1736,11 +1748,11 @@ public class X86Amd64 implements X86Core.iExecutor
             }
             case 0x2A: {                             // CVTSI2SS, CVTSI2SD
                 if (rep != 0xF3 && rep != 0xF2) break;
-                if (!code64 && opSize == 2) break;   // 66 only means something in 64-bit code
+                if (!code64 && prefix66) break;      // 66 only means something in 64-bit code
                 boolean dbl = rep == 0xF2;
                 decodeModRm(0);
                 // In 64-bit code the source is 64 bits, unless 66 selects 32.
-                int srcSize = code64 && opSize != 2 ? 8 : 4;
+                int srcSize = code64 && !prefix66 ? 8 : 4;
                 long v = readRm(srcSize);
                 if (dbl) setXmmDouble(reg, (double) v);
                 else setXmmFloat(reg, (float) v);
@@ -1748,17 +1760,17 @@ public class X86Amd64 implements X86Core.iExecutor
             }
             case 0x2C: {                             // CVTTSS2SI, CVTTSD2SI
                 if (rep != 0xF3 && rep != 0xF2) break;
-                if (!code64 && opSize == 2) break;
+                if (!code64 && prefix66) break;
                 boolean dbl = rep == 0xF2;
                 decodeModRm(0);
-                int destSize = code64 && opSize != 2 ? 8 : 4;
+                int destSize = code64 && !prefix66 ? 8 : 4;
                 setReg(reg, destSize,
                         truncateToLong(dbl ? xmmDouble(rm) : xmmFloat(rm), destSize));
                 return;
             }
             case 0x2E: {                             // UCOMISS, UCOMISD
                 if (rep != 0) break;                 // 66 selects the double form
-                boolean dbl = opSize == 2;
+                boolean dbl = prefix66;
                 decodeModRm(0);
                 double a = dbl ? xmmDouble(reg) : xmmFloat(reg);
                 double b = sseSrcValue(dbl ? 8 : 4);
@@ -1781,7 +1793,7 @@ public class X86Amd64 implements X86Core.iExecutor
                 int r = ((modrm >>> 3) & 7) | (rexR << 3);
                 int x = (modrm & 7) | (rexB << 3);
                 int msk = 0;
-                if (opSize == 2) {                   // MOVMSKPD: the sign bits of two doubles
+                if (prefix66) {                      // MOVMSKPD: the sign bits of two doubles
                     for (int i = 0; i < 2; i++) {
                         if ((xmm[2 * x + i] >>> 63) != 0) msk |= 1 << i;
                     }
@@ -1829,7 +1841,7 @@ public class X86Amd64 implements X86Core.iExecutor
                 return;
             }
             case 0x72: case 0x73: {                  // PSLLD, PSLLQ by imm8
-                if (rep != 0 || opSize != 2) break;
+                if (rep != 0 || !prefix66) break;
                 decodeModRm(1);
                 int count = fetch8();
                 long lo = mod == 3 ? xmmLo(rm) : readMem(ea, 8);
@@ -1845,7 +1857,7 @@ public class X86Amd64 implements X86Core.iExecutor
                 return;
             }
             case 0x76: {                             // PCMPEQD
-                if (rep != 0 || opSize != 2) break;
+                if (rep != 0 || !prefix66) break;
                 decodeModRm(0);
                 long aLo = xmmLo(reg), aHi = xmmHi(reg);
                 long bLo = mod == 3 ? xmmLo(rm) : readMem(ea, 8);
@@ -2142,26 +2154,56 @@ public class X86Amd64 implements X86Core.iExecutor
         if ((selector & ~3) == 0) {
             throw unknownOpcode(what + ": null selector");
         }
+        if ((selector & ~7) + 7 > core.getGdtLimit()) {
+            // A selector outside the GDT addresses real mode: the PicOS BIOS
+            // trampoline jumps through 0x0900 to run 16-bit BIOS code, then
+            // returns through a GDT segment again.
+            return 0;
+        }
         long d = descriptor(selector, what);
         if ((d & (1L << 43)) == 0) {
             throw unknownOpcode(String.format("%s: segment 0x%X is not a code segment", what, selector));
         }
-        if (descriptorBase(d) != 0) {
-            throw unknownOpcode(String.format("%s: code segment 0x%X has a base", what, selector));
+        if ((d & (1L << 53)) != 0 && descriptorBase(d) != 0) {
+            // 64-bit code always starts at 0; 16- and 32-bit segments may
+            // have one (the PicOS trampoline segment is based at 0x9000).
+            throw unknownOpcode(String.format("%s: 64-bit code segment 0x%X has a base", what, selector));
         }
         return d;
     }
 
     /*
-     * Continue at target in the code segment.  In protected mode its L and D
-     * bits decide between 64-, 32- and 16-bit code; in real mode the selector
-     * itself supplies a paragraph base and code is always 16-bit.
+     * Continue at target in the code segment.  A descriptor's L and D bits
+     * decide between 64-, 32- and 16-bit code, and its base is used; a zero
+     * descriptor means real mode, where the selector itself supplies the
+     * paragraph base, code is always 16-bit and protected mode ends.
      */
     private void enterCode(int selector, long d, long target) {
-        boolean realMode = !core.isProtectedMode();
-        boolean longSegment = core.isLongMode() && (d & (1L << 53)) != 0;
-        boolean code32Segment = !longSegment && !realMode && (d & (1L << 54)) != 0;
-        long base = realMode ? (selector << 4) & 0xFFFFFFFFL : 0;
+        boolean realMode = d == 0;
+        boolean longSegment = !realMode && (d & (1L << 53)) != 0;
+        boolean code32Segment = !realMode && !longSegment && (d & (1L << 54)) != 0;
+        long base = realMode ? (selector << 4) & 0xFFFFFFFFL
+                  : longSegment ? 0 : descriptorBase(d) & 0xFFFFFFFFL;
+        long efer = core.getEfer();
+        if (realMode) {
+            // Entering real mode through a far branch.  The PicOS BIOS
+            // trampoline gets here after it turned paging off itself; drop
+            // PE and LMA, but keep LME set for the way back into long mode.
+            if (core.isProtectedMode()) {
+                core.setCr0(core.getCr0() & ~X86Core.CR0_PE);
+            }
+            core.setEfer(efer & ~X86Core.EFER_LMA);
+        } else if (longSegment) {
+            if (!core.isLongMode()) {
+                core.setEfer(efer | X86Core.EFER_LME | X86Core.EFER_LMA);
+            }
+        } else if (core.isLongMode()) {
+            // A far branch to a 16- or 32-bit segment leaves long mode: LMA
+            // follows CR0.PG, and the guest clears PG itself right after
+            // (the PicOS trampoline does), then returns through an L=1
+            // segment which sets LMA again.
+            core.setEfer(efer & ~X86Core.EFER_LMA);
+        }
         core.setSegSelector(SEG_CS, selector);
         core.setSegBase(SEG_CS, (int) base);
         core.setCodeLong(longSegment);
