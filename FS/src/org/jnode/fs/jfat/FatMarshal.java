@@ -82,7 +82,7 @@ public class FatMarshal {
 
     public int getUInt8(int offset) {
         checkOffset(offset, 1);
-        return array[offset];
+        return array[offset] & 0xFF; // unsigned: a deleted entry starts with 0xE5
     }
 
     public void setUInt8(int offset, int value) {
@@ -93,7 +93,9 @@ public class FatMarshal {
 
     public int getUInt16(int offset) {
         checkOffset(offset, 2);
-        return (short) ((array[offset] & 0xFF) | ((array[offset + 1] & 0xFF) << 8));
+        // unsigned: a DOS time from 16:00 on, or a cluster number from 0x8000
+        // on, has the top bit set and must not become negative
+        return (array[offset] & 0xFF) | ((array[offset + 1] & 0xFF) << 8);
     }
 
     public void setUInt16(int offset, int value) {
