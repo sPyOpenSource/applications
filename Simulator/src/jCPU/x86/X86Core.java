@@ -77,6 +77,12 @@ public class X86Core implements iCPU
     private final long[] regs64 = new long[REG_COUNT_64];
     private final int[] regsVirtual = new int[REG_VIRTUAL_COUNT];
     private final long[] mmRegs = new long[8];
+    /* XMM0..XMM15 as 16 pairs of 64-bit halves: the low half at even indices.
+     * The x87 stack holds eight reals; x87Top names the register on top. */
+    private final long[] xmmRegs = new long[32];
+    private final double[] x87Regs = new double[8];
+    private int x87Top;
+    private int x87Status;                    // condition flags; TOP is derived from x87Top
     private long rflags64 = 0;
     private final int memSize;
     private final byte[] memory;                // direct-mapped memory of memSize bytes
@@ -466,6 +472,10 @@ public class X86Core implements iCPU
         for (int i = 0; i < mmRegs.length; i++) {
             mmRegs[i] = 0;
         }
+        java.util.Arrays.fill(xmmRegs, 0L);
+        java.util.Arrays.fill(x87Regs, 0.0);
+        x87Top = 0;
+        x87Status = 0;
         rflags64 = 0;
         pc32 = 0;
         rip64 = 0;
@@ -548,6 +558,25 @@ public class X86Core implements iCPU
 
     public long getMmReg(int index) { return mmRegs[index]; }
     public void setMmReg(int index, long value) { mmRegs[index] = value; }
+
+    /* XMM state for the executor and the tests: each register is a low and a
+     * high 64-bit half, the two halves of one 128-bit value. */
+    long[] xmmFile() { return xmmRegs; }
+    public long getXmmLow(int index) { return xmmRegs[2 * index]; }
+    public long getXmmHigh(int index) { return xmmRegs[2 * index + 1]; }
+    public void setXmmReg(int index, long low, long high) {
+        xmmRegs[2 * index] = low;
+        xmmRegs[2 * index + 1] = high;
+    }
+
+    /* The x87 stack: getX87(0) is the register on top of it.  The status word
+     * keeps the condition flags; its TOP field follows x87Top. */
+    double getX87(int index) { return x87Regs[(x87Top + index) & 7]; }
+    void setX87(int index, double value) { x87Regs[(x87Top + index) & 7] = value; }
+    void pushX87(double value) { x87Top = (x87Top - 1) & 7; x87Regs[x87Top] = value; }
+    double popX87() { double v = x87Regs[x87Top]; x87Top = (x87Top + 1) & 7; return v; }
+    int getX87Status() { return x87Status | (x87Top << 11); }
+    void setX87Status(int value) { x87Status = value & ~(0x7 << 11) & ~0x8000; }
 
     public void setFlag(int flag, boolean value) {
         if (value) {
