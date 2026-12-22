@@ -7,6 +7,7 @@ import java.util.Vector;
 
 import jx.fs.FS;
 import jx.net.tls.Bytes;
+import jx.net.tls.Entropy;
 import jx.net.tls.TlsClient;
 import jx.net.IPAddress;
 import jx.net.IPv4Address;
@@ -565,9 +566,10 @@ final class PageLoader implements Runnable {
     }
 
     /**
-     * Bytes for the keys of a TLS connection. There is no hardware random source: the cycle
-     * counter read between thread switches (when exactly they happen depends on interrupts and
-     * the network), the time of day and a counter, hashed by the TLS client.
+     * Bytes for the keys of a TLS connection: from the processor's random number generator, if
+     * it has one, and the cycle counter read between thread switches (when exactly they happen
+     * depends on interrupts and the network), the time of day and a counter, hashed by the TLS
+     * client.
      */
     private static int connections;
 
@@ -584,7 +586,8 @@ final class PageLoader implements Runnable {
             Bytes.put32(seed, at, clock.getTicks_low() ^ (clock.getTicks_high() << 13));
             at += 4;
         }
-        return seed;
+        Entropy.add(seed);
+        return Entropy.next();
     }
 
     /** Has the whole answer arrived, as its Content-Length says? */
