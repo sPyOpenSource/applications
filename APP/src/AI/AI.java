@@ -4,6 +4,7 @@ import jx.devices.pci.PCIAccess;
 import jx.devices.pci.PCICodes;
 import jx.devices.pci.PCIDevice;
 import jx.netmanager.NetInit;
+import jx.netmanager.NetworkService;
 
 import jx.timer.TimerManager;
 
@@ -143,6 +144,12 @@ public final class AI
                 storage.isMounted() ? storage.getFileSystem() : null, "NET");
         } catch (Throwable t) {
             Debug.out.println("AI: continuing without WiFi: " + t);
+        }
+        try {
+            NetworkService.start(wifi,
+                (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+        } catch (Throwable t) {
+            Debug.out.println("AI: continuing without the network manager: " + t);
         }
         network.startWithoutAdapter();
         try {

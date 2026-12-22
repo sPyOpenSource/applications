@@ -294,6 +294,7 @@ final class Wmi extends MessageHandler {
                 return;
             }
             step(start, 60000, "scan");
+            receiver.whileScanning();
         }
         if (scanFailed) {
             platform.log("the firmware has refused to scan");

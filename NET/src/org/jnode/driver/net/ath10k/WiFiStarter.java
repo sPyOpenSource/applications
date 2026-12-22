@@ -3,6 +3,7 @@ package org.jnode.driver.net.ath10k;
 import jx.devices.pci.PCIAccess;
 import jx.devices.pci.PCIDevice;
 import jx.fs.FS;
+import jx.fs.InodeImpl;
 import jx.fs.Node;
 import jx.netmanager.NetInit;
 import jx.timer.TimerManager;
@@ -28,6 +29,14 @@ public final class WiFiStarter implements Runnable {
     private static final int PIECE = 4096;
 
     private final TimerManager timerManager;
+    private static final int MODE = InodeImpl.S_IWUSR | InodeImpl.S_IRUSR;
+
+    private static volatile String problem;
+    private FS files;
+    /** To be written to the stick, null if there is nothing to write */
+    private volatile WiFiConfig toSave;
+    /** The wish of the user that is to be saved when it has worked */
+    private volatile WiFiConfig saveWanted;
     private NetInit net;
     private WiFiDriver driver;
     private volatile boolean setupWanted;
@@ -58,44 +67,47 @@ public final class WiFiStarter implements Runnable {
         }
         log("card found: QCA6174");
         if (InitialNaming.getInitialNaming().lookup(portalName) != null) {
-            log("not used, there is another network");
-            return null;
+            return refuse("not used, there is another network");
         }
         if (fs == null) {
-            log("not used, no USB stick with the directory " + DIRECTORY);
-            return null;
+            return refuse("not used, no USB stick with the directory " + DIRECTORY);
         }
         final Node directory = getNode(fs.getCwdNode(), DIRECTORY);
         final Memory text = directory == null ? null : read(directory, CONFIG, MAX_CONFIG);
         if (text == null) {
-            log("not used, no file " + DIRECTORY + "/" + CONFIG);
-            return null;
+            return refuse("not used, no file " + DIRECTORY + "/" + CONFIG);
         }
         final byte[] bytes = new byte[getLength(directory, CONFIG)];
         text.copyToByteArray(bytes, 0, 0, bytes.length);
         final WiFiConfig config = new WiFiConfig(bytes);
-        if (config.getProblem() != null) {
-            log("not used, " + config.getProblem());
-            return null;
-        }
         final Memory firmware = read(directory, FIRMWARE, MAX_FILE);
         final Memory board = read(directory, BOARD, MAX_FILE);
         if (firmware == null || board == null) {
-            log("not used, no file " + DIRECTORY + "/" + (firmware == null ? FIRMWARE : BOARD));
-            return null;
+            return refuse("not used, no file " + DIRECTORY + "/" + (firmware == null ? FIRMWARE : BOARD));
         }
         final FirmwareFiles files;
         try {
             files = new FirmwareFiles(firmware, getLength(directory, FIRMWARE), board, getLength(directory, BOARD));
         } catch (RuntimeException ex) {
-            log("not used, " + ex.getMessage());
-            return null;
+            return refuse("not used, " + ex.getMessage());
         }
         final WiFiStarter starter = new WiFiStarter((TimerManager) naming.lookup("TimerManager"));
+        starter.files = fs;
         starter.driver = new WiFiDriver(device, files, config, starter);
         // The programs that use the network look for it when they start, long before it is joined
         starter.net = NetInit.start(naming, starter.driver.getAdapter(), portalName, false);
         return starter;
+    }
+
+    /** Why prepare() has found a card but does not use it, or null */
+    public static String getProblem() {
+        return problem;
+    }
+
+    private static WiFiStarter refuse(String reason) {
+        problem = reason;
+        log(reason);
+        return null;
     }
 
     private static void log(String message) {
@@ -145,6 +157,85 @@ public final class WiFiStarter implements Runnable {
         }
     }
 
+    // ---------------------------------------------------------------- the network manager
+
+    /** @return one line of text for the user */
+    public String getState() {
+        return driver.getState();
+    }
+
+    public boolean isConnected() {
+        return driver.isConnected();
+    }
+
+    public void scan() {
+        driver.scan();
+    }
+
+    /** Counts the lists that getNetworks() has given */
+    public int getScanCount() {
+        return driver.getScanCount();
+    }
+
+    /** @return see NetworkControl.getNetworks() */
+    public String getNetworks() {
+        return driver.getNetworks();
+    }
+
+    /** @return see NetworkControl.connect() */
+    public String connect(String name, String password, boolean save) {
+        final WiFiConfig config = new WiFiConfig(getBytes(name), getBytes(password));
+        if (config.getProblem() == null) {
+            saveWanted = save ? config : null;
+            driver.setWish(config);
+        }
+        return config.getProblem();
+    }
+
+    public void disconnect() {
+        saveWanted = null;
+        driver.setWish(new WiFiConfig(new byte[0], new byte[0]));
+    }
+
+    private static byte[] getBytes(String text) {
+        final byte[] bytes = new byte[text.length()];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = (byte) text.charAt(i);
+        }
+        return bytes;
+    }
+
+    /** Write the network to the settings on the stick, for the next start. */
+    private void save() {
+        final WiFiConfig config = toSave;
+        toSave = null;
+        if (config == null) {
+            return;
+        }
+        boolean good = false;
+        try {
+            final Node directory = files.getCwdNode().getNode(DIRECTORY);
+            final int length = getLength(directory, CONFIG);
+            final Memory old = read(directory, CONFIG, MAX_CONFIG);
+            if (old != null || length == 0) {
+                final byte[] before = new byte[length];
+                if (length > 0) {
+                    old.copyToByteArray(before, 0, 0, length);
+                }
+                final byte[] text = config.toFile(before);
+                final Memory data = ((MemoryManager) InitialNaming.getInitialNaming().lookup("MemoryManager"))
+                    .alloc(text.length);
+                data.copyFromByteArray(text, 0, 0, text.length);
+                good = text.length <= MAX_CONFIG
+                    && directory.create(CONFIG, MODE).write(data, 0, text.length) == text.length;
+            }
+        } catch (Throwable t) { // an Error if the stick is gone
+            log("cannot write the settings: " + t);
+            return;
+        }
+        log(good ? "network saved in " + DIRECTORY + "/" + CONFIG : "cannot write " + DIRECTORY + "/" + CONFIG);
+    }
+
     TimerManager getTimerManager() {
         return timerManager;
     }
@@ -155,7 +246,11 @@ public final class WiFiStarter implements Runnable {
     }
 
     /** The driver is in the network: get an address there, in another thread. */
-    void networkJoined() {
+    void networkJoined(WiFiConfig config) {
+        if (saveWanted == config) {
+            saveWanted = null;
+            toSave = config;
+        }
         setupWanted = true;
         if (!setupRunning) {
             setupRunning = true;
@@ -169,6 +264,7 @@ public final class WiFiStarter implements Runnable {
             setupRunning = true;
             while (setupWanted) {
                 setupWanted = false;
+                save();
                 try {
                     net.configure();
                 } catch (Throwable t) {

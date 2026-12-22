@@ -43,14 +43,21 @@ final class Station extends FrameReceiver {
     private final FrameReceiver network;
     private Wmi wmi;
     private Htt htt;
-    private final byte[] ssid;
-    private final byte[] pmk;
+    private byte[] ssid;
+    private byte[] pmk;
     private byte[] address;
 
     private boolean scanning;
     private AccessPoint best;
     private String bestProblem;
     private int seen;
+    private String problem;
+
+    private static final int MAX_NETWORKS = 40;
+    /** All networks in the neighbourhood, null if this is not wanted */
+    private AccessPoint[] found;
+    private byte[][] foundNames;
+    private int foundCount;
 
     /** The access point of the network, null if not joined */
     private AccessPoint current;
@@ -69,9 +76,13 @@ final class Station extends FrameReceiver {
     private int eapolCount;
 
     /** @param network gets the received frames */
-    Station(Platform platform, FrameReceiver network, byte[] ssid, byte[] pmk) {
+    Station(Platform platform, FrameReceiver network) {
         this.platform = platform;
         this.network = network;
+    }
+
+    /** For the next join(), not while a network is joined */
+    void setNetwork(byte[] ssid, byte[] pmk) {
         this.ssid = ssid;
         this.pmk = pmk;
     }
@@ -87,6 +98,85 @@ final class Station extends FrameReceiver {
         supplicant = null;
         eapolCount = 0;
         scanning = false;
+        found = null;
+    }
+
+    // ---------------------------------------------------------------- look for networks
+
+    /**
+     * Look for all networks, also while one is joined.
+     *
+     * @return see NetworkControl.getNetworks()
+     */
+    String findNetworks() {
+        foundNames = new byte[MAX_NETWORKS][];
+        foundCount = 0;
+        found = new AccessPoint[MAX_NETWORKS];
+        // A probe request without a name is for all
+        wmi.scan(new byte[0], createScanElements());
+        final AccessPoint[] all = found;
+        found = null;
+        final StringBuffer s = new StringBuffer();
+        for (int n = 0; n < foundCount; n++) {
+            int strongest = -1;
+            for (int i = 0; i < foundCount; i++) {
+                if (all[i] != null && (strongest < 0 || all[i].signal > all[strongest].signal)) {
+                    strongest = i;
+                }
+            }
+            final String reason = all[strongest].getProblem();
+            s.append(all[strongest].signal).append('\t').append(reason == null ? "" : reason).append('\t');
+            final byte[] name = foundNames[strongest];
+            for (int i = 0; i < name.length; i++) {
+                s.append((char) (name[i] & 0xFF));
+            }
+            s.append('\n');
+            all[strongest] = null;
+        }
+        return s.toString();
+    }
+
+    private void addNetwork(byte[] name, AccessPoint ap) {
+        // Hidden networks have no name, or zeros; a list of lines has no place for control characters
+        for (int i = 0; i < name.length; i++) {
+            if ((name[i] & 0xFF) < ' ') {
+                return;
+            }
+        }
+        if (name.length == 0 || name.length > 32) {
+            return;
+        }
+        for (int i = 0; i < foundCount; i++) {
+            if (foundNames[i].length == name.length && Le.equal(foundNames[i], 0, name, 0, name.length)) {
+                // The best one that can be used counts
+                final boolean usable = ap.getProblem() == null;
+                final boolean before = found[i].getProblem() == null;
+                if (usable != before ? usable : ap.signal > found[i].signal) {
+                    found[i] = ap;
+                }
+                return;
+            }
+        }
+        if (foundCount < MAX_NETWORKS) {
+            found[foundCount] = ap;
+            foundNames[foundCount] = name;
+            foundCount++;
+        }
+    }
+
+    @Override
+    void whileScanning() {
+        handleKeyMessages();
+    }
+
+    /** The access point, null if not joined */
+    AccessPoint getAccessPoint() {
+        return current;
+    }
+
+    /** Why join() has failed */
+    String getProblem() {
+        return problem;
     }
 
     // ---------------------------------------------------------------- join
@@ -101,6 +191,7 @@ final class Station extends FrameReceiver {
         wmi.scan(ssid, createScanElements());
         scanning = false;
         if (best == null) {
+            problem = bestProblem != null ? bestProblem : "the network was not found";
             platform.log(bestProblem != null ? "the network cannot be used: " + bestProblem
                 : "the network was not found (" + seen + " signals of other networks)");
             return false;
@@ -113,7 +204,7 @@ final class Station extends FrameReceiver {
         wmi.clearLost();
         eapolCount = 0;
         supplicant = new WpaSupplicant(pmk, ap.bssid, address, ap.rsn);
-        final String problem = connect(ap);
+        problem = connect(ap);
         if (problem != null) {
             platform.log("not joined: " + problem);
             leave(true);
@@ -490,6 +581,12 @@ final class Station extends FrameReceiver {
     }
 
     void receiveManagement(byte[] data, int offset, int length, int channel, int signal) {
+        if (found != null) {
+            final byte[] name = AccessPoint.getName(data, offset, length);
+            if (name != null) {
+                addNetwork(name, new AccessPoint(data, offset, length, channel, signal));
+            }
+        }
         if (scanning) {
             if (AccessPoint.hasName(data, offset, length, ssid)) {
                 final AccessPoint ap = new AccessPoint(data, offset, length, channel, signal);

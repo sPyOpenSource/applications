@@ -17,6 +17,12 @@ final class WiFiConfig {
     private byte[] password;
     private String problem;
 
+    WiFiConfig(byte[] ssid, byte[] password) {
+        this.ssid = ssid;
+        this.password = password;
+        check();
+    }
+
     WiFiConfig(byte[] file) {
         int start = file.length >= 3 && (file[0] & 0xFF) == 0xEF && (file[1] & 0xFF) == 0xBB
             && (file[2] & 0xFF) == 0xBF ? 3 : 0;
@@ -28,15 +34,19 @@ final class WiFiConfig {
             readLine(file, start, end);
             start = end + 1;
         }
+        check();
+    }
+
+    private void check() {
         if (ssid == null || ssid.length == 0) {
-            problem = "wifi.txt has no line \"ssid=...\"";
+            problem = "no network is chosen";
         } else if (ssid.length > 32) {
-            problem = "the name of the network in wifi.txt is longer than 32 bytes";
+            problem = "the name of the network is longer than 32 bytes";
         } else if (password == null || password.length == 0) {
-            problem = "wifi.txt has no line \"password=...\"";
+            problem = "the password is missing";
         } else if (password.length < 8 || password.length > 64
             || password.length == 64 && parseHex(password) == null) {
-            problem = "the password in wifi.txt must have 8 to 63 characters";
+            problem = "the password must have 8 to 63 characters";
         }
     }
 
@@ -74,9 +84,52 @@ final class WiFiConfig {
         return position < end && file[position] == '=' ? position + 1 : -1;
     }
 
-    /** What is wrong with the file, null if it is good */
+    /** The file with this network; the other lines, such as comments, stay as they are. */
+    byte[] toFile(byte[] old) {
+        final byte[] all = new byte[old.length + ssid.length + password.length + 32];
+        int length = 0;
+        int start = 0;
+        while (start < old.length) {
+            int end = start;
+            while (end < old.length && old[end] != '\n') {
+                end++;
+            }
+            final WiFiConfig line = new WiFiConfig(Le.copy(old, start, end - start));
+            if (line.ssid == null && line.password == null) {
+                System.arraycopy(old, start, all, length, end - start);
+                length += end - start;
+                all[length++] = '\n';
+            }
+            start = end + 1;
+        }
+        length = append(all, length, "ssid=", ssid);
+        length = append(all, length, "password=", password);
+        return Le.copy(all, 0, length);
+    }
+
+    private static int append(byte[] all, int length, String name, byte[] value) {
+        for (int i = 0; i < name.length(); i++) {
+            all[length++] = (byte) name.charAt(i);
+        }
+        System.arraycopy(value, 0, all, length, value.length);
+        length += value.length;
+        all[length++] = '\r';
+        all[length++] = '\n';
+        return length;
+    }
+
+    /** What is wrong with the network or the password, null if both are good */
     String getProblem() {
         return problem;
+    }
+
+    /** Each character is one byte. This is for the user, not for the log. */
+    String getName() {
+        final StringBuffer s = new StringBuffer();
+        for (int i = 0; i < ssid.length; i++) {
+            s.append((char) (ssid[i] & 0xFF));
+        }
+        return s.toString();
     }
 
     byte[] getSsid() {

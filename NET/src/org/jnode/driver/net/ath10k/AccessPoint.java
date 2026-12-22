@@ -101,23 +101,29 @@ final class AccessPoint {
 
     /** Is this a beacon or probe response of the network with this name? */
     static boolean hasName(byte[] frame, int offset, int length, byte[] ssid) {
+        final byte[] name = getName(frame, offset, length);
+        return name != null && name.length == ssid.length && Le.equal(name, 0, ssid, 0, ssid.length);
+    }
+
+    /** @return null if this is no beacon or probe response, or a damaged one */
+    static byte[] getName(byte[] frame, int offset, int length) {
         final int type = frame[offset] & 0xFF;
         if (type != 0x80 && type != 0x50 || length < FIXED) {
-            return false;
+            return null;
         }
         final int end = offset + length;
         int position = offset + FIXED;
         while (end - position >= 2) {
             final int size = frame[position + 1] & 0xFF;
             if (end - position - 2 < size) {
-                return false;
+                return null;
             }
             if (frame[position] == 0) {
-                return size == ssid.length && Le.equal(frame, position + 2, ssid, 0, size);
+                return Le.copy(frame, position + 2, size);
             }
             position += 2 + size;
         }
-        return false;
+        return null;
     }
 
     /** @return why this computer cannot join, null if it can */

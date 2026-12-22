@@ -147,11 +147,16 @@ public class Main    implements ActionListener {
 	bluetoothItem.setActionCommand("Bluetooth");
 	bluetoothItem.addActionListener(this);
 
+	MenuItem networkItem = new MenuItem("Network...");
+	networkItem.setActionCommand("Network");
+	networkItem.addActionListener(this);
+
 	demosItem.addSeparator();
 	demosItem.add(demosExtItem);
 	demosItem.add(enableExtItem);
 
 	tb.add(browserItem);
+	tb.add(networkItem);
 	tb.add(applItem);
 	tb.add(demosItem);
 	tb.addSeparator();
@@ -197,6 +202,10 @@ public class Main    implements ActionListener {
 	}
 	if (s.equals("Bluetooth")) {
 	    BluetoothWindow.open();
+	    return;
+	}
+	if (s.equals("Network")) {
+	    NetworkWindow.open();
 	    return;
 	}
 	if (isDemo(s))

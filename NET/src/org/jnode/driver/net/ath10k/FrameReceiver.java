@@ -38,4 +38,9 @@ abstract class FrameReceiver {
 
     /** A management frame; frequency in MHz and strength in dBm */
     abstract void receiveManagement(byte[] data, int offset, int length, int channel, int signal);
+
+    /** Called again and again while the card looks for networks. This may wait. */
+    void whileScanning() {
+        // nothing to do
+    }
 }

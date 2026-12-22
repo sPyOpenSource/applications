@@ -72,7 +72,17 @@ final class WiFiDriver implements Runnable {
 
     private final PCIDevice device;
     private final FirmwareFiles files;
-    private final WiFiConfig config;
+    /** What the user wants: another one is a new wish; without a name it means to leave the network */
+    private volatile WiFiConfig wish;
+    private volatile int scanWishes;
+    /** The wish that the driver works on */
+    private WiFiConfig config;
+    private int scans;
+    private boolean hasNetwork;
+    private volatile String state = "the card has not started yet";
+    private volatile boolean connected;
+    private volatile String networks = "";
+    private volatile int scanCount;
     private final WiFiAdapter adapter;
     private final WiFiStarter starter;
     private final TimerManager timerManager;
@@ -94,7 +104,8 @@ final class WiFiDriver implements Runnable {
         final CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
         this.device = device;
         this.files = files;
-        this.config = config;
+        this.wish = config;
+        this.scanWishes = config.getProblem() == null ? 0 : 1;
         this.starter = starter;
         this.memoryManager = (MemoryManager) naming.lookup("MemoryManager");
         this.irq = (IRQ) naming.lookup("IRQ");
@@ -120,27 +131,101 @@ final class WiFiDriver implements Runnable {
     public void run() {
         firstTick = timerManager.getCurrentTime();
         try {
-            final int start = platform.now();
-            final byte[] pmk = config.createPmk(platform);
-            platform.log("key derived in " + (platform.now() - start) + " ms");
-            station = new Station(platform, adapter, config.getSsid(), pmk);
-            while (starts < MAX_STARTS) {
-                starts++;
-                try {
-                    startCard();
-                    stayInNetwork();
-                } catch (Throwable t) {
-                    platform.log("card stopped: " + t);
+            station = new Station(platform, adapter);
+            while (true) {
+                acceptWish();
+                starts = 0;
+                while (starts < MAX_STARTS) {
+                    starts++;
+                    try {
+                        state = "starting the card...";
+                        startCard();
+                        stayInNetwork();
+                    } catch (Throwable t) {
+                        state = "the card has stopped: " + t.getMessage();
+                        platform.log("card stopped: " + t);
+                    }
+                    connected = false;
+                    adapter.disconnect();
+                    stopCard();
+                    platform.sleep(2000);
                 }
-                adapter.disconnect();
-                stopCard();
-                platform.sleep(2000);
+                platform.log("the card stays off");
+                // Until the user wants something
+                while (!isWishNew() && scans == scanWishes) {
+                    waitForWork();
+                }
             }
-            platform.log("the card stays off");
         } catch (Throwable t) {
+            connected = false;
+            state = "the driver has stopped: " + t.getMessage();
             platform.log("driver stopped: " + t);
         }
     }
+
+    // ---------------------------------------------------------------- what the user wants
+
+    /** @param config without a name to leave the network */
+    void setWish(WiFiConfig config) {
+        wish = config;
+        wakeup.atomicUpdateUnblock(SIGNAL, null);
+    }
+
+    void scan() {
+        scanWishes++;
+        wakeup.atomicUpdateUnblock(SIGNAL, null);
+    }
+
+    String getState() {
+        return state;
+    }
+
+    boolean isConnected() {
+        return connected;
+    }
+
+    String getNetworks() {
+        return networks;
+    }
+
+    int getScanCount() {
+        return scanCount;
+    }
+
+    private boolean isWishNew() {
+        return wish != config;
+    }
+
+    /** @return is there a new one? */
+    private boolean acceptWish() {
+        final WiFiConfig next = wish;
+        if (next == config) {
+            return false;
+        }
+        config = next;
+        hasNetwork = next.getProblem() == null;
+        if (hasNetwork) {
+            state = "preparing the key...";
+            final int start = platform.now();
+            final byte[] pmk = next.createPmk(platform);
+            platform.log("key derived in " + (platform.now() - start) + " ms");
+            station.setNetwork(next.getSsid(), pmk);
+        } else {
+            platform.log("no network: " + next.getProblem());
+        }
+        return true;
+    }
+
+    private void findNetworks() {
+        final String before = state;
+        state = connected ? before + ", looking for networks..." : "looking for networks...";
+        scans = scanWishes;
+        networks = station.findNetworks();
+        state = before;
+        scanCount++;
+    }
+
+    // ---------------------------------------------------------------- start and join
 
     private void startCard() {
         hardware = new Hardware(platform, enableDevice());
@@ -172,27 +257,53 @@ final class WiFiDriver implements Runnable {
     private void stayInNetwork() {
         int failures = 0;
         while (true) {
+            if (acceptWish()) {
+                failures = 0;
+                starts = 1;
+            }
+            if (scans != scanWishes) {
+                findNetworks();
+            }
+            if (!hasNetwork) {
+                state = "not connected; " + config.getProblem();
+                while (!isWishNew() && scans == scanWishes) {
+                    idle();
+                }
+                continue;
+            }
+            state = "connecting to " + config.getName() + "...";
             if (station.join()) {
                 failures = 0;
                 starts = 0;
+                final AccessPoint ap = station.getAccessPoint();
+                state = "connected to " + config.getName() + ", " + ap.signal + " dBm, channel " + ap.channel;
+                connected = true;
                 adapter.connect(htt, wmi.getAddress());
-                starter.networkJoined();
+                starter.networkJoined(config);
                 serve();
+                connected = false;
                 adapter.disconnect();
-                platform.log("network lost: " + station.getLost() + "; received " + htt.receivedFrames
+                platform.log("network left: " + (station.getLost() == null ? "the user wants it" : station.getLost()) + "; received " + htt.receivedFrames
                     + ", dropped " + htt.droppedFrames + ", sent " + htt.sentFrames + ", not sent "
                     + htt.failedFrames);
-                station.leave(false);
+                state = "connection lost: " + station.getLost();
+                station.leave(station.getLost() == null);
+            } else {
+                state = "not connected to " + config.getName() + ": " + station.getProblem();
             }
             final int delay = RETRY_DELAYS[Math.min(failures, RETRY_DELAYS.length - 1)];
             failures++;
             final int start = platform.now();
-            while (platform.now() - start < delay) {
-                wmi.poll();
-                check();
-                waitForWork();
+            while (platform.now() - start < delay && !isWishNew() && scans == scanWishes) {
+                idle();
             }
         }
+    }
+
+    private void idle() {
+        wmi.poll();
+        check();
+        waitForWork();
     }
 
     /** @throws RuntimeException if the card must be started again */
@@ -208,7 +319,10 @@ final class WiFiDriver implements Runnable {
         int lastWork = platform.now();
         int lastCheck = lastWork;
         int seconds = 0;
-        while (station.getLost() == null) {
+        while (station.getLost() == null && !isWishNew()) {
+            if (scans != scanWishes) {
+                findNetworks();
+            }
             final boolean busy = wmi.poll();
             station.handleKeyMessages();
             final int now = platform.now();
@@ -242,7 +356,7 @@ final class WiFiDriver implements Runnable {
             return;
         }
         wakeup.set(WAITING);
-        if (wmi.poll()) {
+        if (wmi != null && wmi.poll() || isWishNew() || scans != scanWishes) {
             wakeup.set(SIGNAL);
         } else {
             wakeup.blockIfEqual(WAITING);
