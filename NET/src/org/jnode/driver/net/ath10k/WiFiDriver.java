@@ -151,10 +151,12 @@ final class WiFiDriver implements Runnable {
                     platform.sleep(2000);
                 }
                 platform.log("the card stays off");
-                // Until the user wants something
+                // Until the user wants something: a scan that the card could not do is no reason to start it
+                scans = scanWishes;
                 while (!isWishNew() && scans == scanWishes) {
                     waitForWork();
                 }
+                scans = scanWishes - 1; // the list is empty or old
             }
         } catch (Throwable t) {
             connected = false;

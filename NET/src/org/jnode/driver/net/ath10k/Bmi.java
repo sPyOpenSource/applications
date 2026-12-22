@@ -99,8 +99,13 @@ final class Bmi {
 
     /** @return version and type of the chip */
     int[] getTargetInfo() {
-        final int version = command(TARGET_INFO, 0, 0, 4, 8);
-        return new int[] {version, response.getLittleEndian32(responseOffset + 4)};
+        // The first word is the length of the answer
+        final int length = command(TARGET_INFO, 0, 0, 4, 12);
+        if (length != 12) {
+            throw new RuntimeException("unexpected length of the version: " + length);
+        }
+        return new int[] {response.getLittleEndian32(responseOffset + 4),
+            response.getLittleEndian32(responseOffset + 8)};
     }
 
     int read32(int address) {
