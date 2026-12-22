@@ -25,13 +25,12 @@ public class Main
 
 	WindowManager m_cWindowManager =
 	    (WindowManager)LookupHelper.waitUntilPortalAvailable(naming, wmName);
+	// Both at the same time: nearly every PC has a PS/2 controller, also when its mouse is a USB one
+	if (usb != null)
+	    new USBInputListener (m_cWindowManager, usb);
 	if (ps2) {
-	    // PS/2 takes priority over USB for both keyboard and mouse.
 	    new KeyboardListener (m_cWindowManager, keyboard);
 	    new MouseListener (m_cWindowManager, keyboard);
-	} else if (usb != null) {
-	    // Fall back to USB input only when PS/2 is not available.
-	    new USBInputListener (m_cWindowManager, usb);
 	}
     }
 }

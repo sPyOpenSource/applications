@@ -6,8 +6,8 @@ import java.net.Socket;
 import java.util.Vector;
 
 import jx.fs.FS;
-import jx.tls.Bytes;
-import jx.tls.TlsClient;
+import jx.net.tls.Bytes;
+import jx.net.tls.TlsClient;
 import jx.net.IPAddress;
 import jx.net.IPv4Address;
 import jx.net.NetInit;
@@ -28,7 +28,7 @@ import jx.zero.Debug;
  * file: reads the USB stick through the USBFS portal, the file system the web
  * server uses as well; before the stick is mounted it waits for it.
  * http:// talks HTTP/1.0 to a web server, https:// the same over TLS 1.3
- * (jx.tls.TlsClient): encrypted, but the certificate is not checked yet.
+ * (jx.net.tls.TlsClient): encrypted, but the certificate is not checked yet.
  */
 final class PageLoader implements Runnable {
 
