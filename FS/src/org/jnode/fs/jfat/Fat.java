@@ -185,6 +185,21 @@ public abstract class Fat {
         clearCluster(cluster, 0, getClusterSize());
     }
 
+    /**
+     * Fills a cluster with zeros. A directory needs that: whatever is in its clusters is taken
+     * for entries.
+     */
+    public void zeroCluster(int cluster) throws IOException {
+        final int bytesPerSector = getBootSector().getBytesPerSector();
+        final MemoryManager memoryManager = (MemoryManager) InitialNaming.getInitialNaming().lookup("MemoryManager");
+        final Memory zeros = memoryManager.allocAligned(bytesPerSector, 8);
+        zeros.copyFromByteArray(new byte[bytesPerSector], 0, 0, bytesPerSector);
+        final int first = getClusterPosition(cluster) / bytesPerSector;
+        for (int i = 0; i < getBootSector().getSectorsPerCluster(); i++) {
+            getApi().writeSectors(first + i, 1, zeros, true);
+        }
+    }
+
     public final int firstCluster() {
         return 2;
     }

@@ -80,7 +80,7 @@ public class FatShortDirEntry extends FatDirEntry {
     }
 
     /**
-     * Writes fixed FAT timestamps without using {@link System#currentTimeMillis()}.
+     * The present time for a new entry, without {@link System#currentTimeMillis()}:
      * The JCore compiler cannot execute long arithmetic in domain code.
      */
     private void setInitialTimestamps() {
@@ -89,12 +89,62 @@ public class FatShortDirEntry extends FatDirEntry {
         modified = 0;
 
         lCrtTimeTenth = 0;
-        lCrtTime = 0;
-        lCrtDate = 0x0021;       // 1980-01-01
-        lLstAccDate = 0x0021;
-        lWrtTime = 0;
-        lWrtDate = 0x0021;
+        lCrtTime = FatClock.time();
+        lCrtDate = FatClock.date();
+        lLstAccDate = lCrtDate;
+        lWrtTime = lCrtTime;
+        lWrtDate = lCrtDate;
+        storeTimes();
+    }
 
+    /** The times of another entry */
+    protected void copyTimes(FatShortDirEntry from) {
+        lCrtTimeTenth = from.lCrtTimeTenth;
+        lCrtTime = from.lCrtTime;
+        lCrtDate = from.lCrtDate;
+        lLstAccDate = from.lLstAccDate;
+        lWrtTime = from.lWrtTime;
+        lWrtDate = from.lWrtDate;
+        storeTimes();
+    }
+
+    /** The content has changed just now */
+    void touch() {
+        setModifiedTime(FatClock.date(), FatClock.time());
+        setAccessedDate(FatClock.date());
+    }
+
+    /** Date and time in the format of FAT. The entry only gets dirty if they are new. */
+    void setModifiedTime(int date, int time) {
+        if (date != lWrtDate || time != lWrtTime) {
+            lWrtDate = date;
+            lWrtTime = time;
+            entry.setUInt16(22, lWrtTime);
+            entry.setUInt16(24, lWrtDate);
+        }
+    }
+
+    void setAccessedDate(int date) {
+        if (date != lLstAccDate) {
+            lLstAccDate = date;
+            entry.setUInt16(18, lLstAccDate);
+        }
+    }
+
+    /** Seconds since 1970, in the time zone of the PC's clock; 0 if the entry has no date */
+    int modifiedSeconds() {
+        return FatClock.toSeconds(lWrtDate, lWrtTime);
+    }
+
+    int accessedSeconds() {
+        return FatClock.toSeconds(lLstAccDate, 0);
+    }
+
+    int createdSeconds() {
+        return FatClock.toSeconds(lCrtDate, lCrtTime);
+    }
+
+    private void storeTimes() {
         entry.setUInt8(13, lCrtTimeTenth);
         entry.setUInt16(14, lCrtTime);
         entry.setUInt16(16, lCrtDate);

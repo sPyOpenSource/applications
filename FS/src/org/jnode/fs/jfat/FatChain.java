@@ -106,7 +106,7 @@ MemoryManager MemManager;
         return new ChainIterator(index);
     }
 
-    private int getEndCluster() throws IOException {
+    int getEndCluster() throws IOException {
         int last = 0;
         /*
          * not cheap: we have to follow the whole chain to get the last cluster

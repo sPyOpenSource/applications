@@ -82,6 +82,7 @@ public class FatDirectory extends FatEntry
         FatChain chain = getChain();
 
         chain.allocateAndClear(1);
+        getFatFileSystem().getFat().zeroCluster(chain.getEndCluster());
 
         int parentCluster = parent.isRoot() ? 0 : parent.getEntry().getStartCluster();
         int thisCluster = chain.getStartCluster();
@@ -239,6 +240,7 @@ public class FatDirectory extends FatEntry
                 if (index > MAXENTRIES)
                     throw new IOException("Directory is full");
                 getChain().allocateAndClear(1);
+                getFatFileSystem().getFat().zeroCluster(getChain().getEndCluster());
                 // restart the search, fixes infinite loop
                 i = 0;
                 index = 0;
@@ -247,6 +249,7 @@ public class FatDirectory extends FatEntry
                 // Reading past the end of the directory chain: allocate another
                 // cluster and restart the scan from the beginning of the new chain.
                 getChain().allocateAndClear(1);
+                getFatFileSystem().getFat().zeroCluster(getChain().getEndCluster());
                 i = 0;
                 index = 0;
                 continue;
@@ -487,18 +490,45 @@ public class FatDirectory extends FatEntry
 
     @Override
     public Node create(String name, int mode) throws IOException {
-        FatEntry existing = (FatEntry) getEntryByName(name);
-        if (existing != null) {
-            if (!existing.isFile())
-                throw new IOException("Entry [" + name + "] is a directory");
-            ((FatFile) existing).truncate();
-            return existing;
+        FatLock.lock();
+        try {
+            FatEntry existing = (FatEntry) getEntryByName(name);
+            if (existing != null) {
+                if (!existing.isFile())
+                    throw new IOException("Entry [" + name + "] is a directory");
+                ((FatFile) existing).truncate();
+                return existing;
+            }
+            return addFile(name);
+        } finally {
+            FatLock.unlock();
         }
-        return addFile(name);
+    }
+
+    /** @return the new directory */
+    @Override
+    public Node mkdir(String name, int mode) {
+        FatLock.lock();
+        try {
+            return addDirectory(name);
+        } catch (IOException ex) {
+            throw new Error("FatDirectory.mkdir failed: " + ex);
+        } finally {
+            FatLock.unlock();
+        }
     }
 
     @Override
     public void unlink(String name) throws IOException {
+        FatLock.lock();
+        try {
+            unlinkLocked(name);
+        } finally {
+            FatLock.unlock();
+        }
+    }
+
+    private void unlinkLocked(String name) throws IOException {
         FatEntry entry = (FatEntry) getEntryByName(name);
         if (entry == null)
             throw new FileNotFoundException(name);

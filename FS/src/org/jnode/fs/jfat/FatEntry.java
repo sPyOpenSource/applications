@@ -407,34 +407,51 @@ public abstract class FatEntry extends FatObject implements Node
         throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 
+    private void store() {
+        FatLock.lock();
+        try {
+            flush();
+        } catch (IOException ex) {
+            throw new Error("FatEntry: can not write the times: " + ex);
+        } finally {
+            FatLock.unlock();
+        }
+    }
+
     @Override
     public int lastModified()// throws NotExistException 
     {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+        return entry == null ? 0 : entry.modifiedSeconds();
     }
 
     @Override
     public int lastAccessed()// throws NotExistException 
     {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+        return entry == null ? 0 : entry.accessedSeconds();
     }
 
     @Override
     public int lastChanged()// throws NotExistException 
     {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+        return lastModified(); // FAT has no time for changes of the entry itself
     }
 
     @Override
     public void setLastModified(int time)// throws NotExistException 
     {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+        if (entry != null) {
+            entry.setModifiedTime(FatClock.dateOf(time), FatClock.timeOf(time));
+            store();
+        }
     }
 
     @Override
     public void setLastAccessed(int time)// throws NotExistException 
     {
-        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+        if (entry != null) {
+            entry.setAccessedDate(FatClock.dateOf(time));
+            store();
+        }
     }
 
     @Override

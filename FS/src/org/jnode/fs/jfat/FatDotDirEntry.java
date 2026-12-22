@@ -52,11 +52,9 @@ public class FatDotDirEntry extends FatShortDirEntry {
         setNameCase(new FatCase());
         setAttr(new FatAttr());
         setDirectory();
-        setCreated(parent.getCreated());
         clearName();
         lName[0] = dot;
-        setLastAccessed(parent.getLastAccessed());
-        setLastModified(parent.getLastModified());
+        copyTimes(parent);
         setStartCluster(startCluster);
         setLength(0);
     }
