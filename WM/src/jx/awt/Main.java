@@ -143,6 +143,10 @@ public class Main    implements ActionListener {
 	browserItem.setActionCommand("Browser");
 	browserItem.addActionListener(this);
 
+	MenuItem bluetoothItem = new MenuItem("Bluetooth mouse...");
+	bluetoothItem.setActionCommand("Bluetooth");
+	bluetoothItem.addActionListener(this);
+
 	demosItem.addSeparator();
 	demosItem.add(demosExtItem);
 	demosItem.add(enableExtItem);
@@ -151,6 +155,7 @@ public class Main    implements ActionListener {
 	tb.add(applItem);
 	tb.add(demosItem);
 	tb.addSeparator();
+	tb.add(bluetoothItem);
 	tb.add(infoItem);
 	tb.addSeparator();
 	tb.add(rebootItem);
@@ -188,6 +193,10 @@ public class Main    implements ActionListener {
 	}
 	if (s.equals("Browser")) {
 	    jx.browser.WebBrowser.main(null);
+	    return;
+	}
+	if (s.equals("Bluetooth")) {
+	    BluetoothWindow.open();
 	    return;
 	}
 	if (isDemo(s))
