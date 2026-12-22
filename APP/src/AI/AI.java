@@ -15,6 +15,7 @@ import jx.zero.debug.DebugPrintStream;
 import jx.zero.timer.SleepManager;
 
 import org.jnode.driver.block.usb.storage.scsi.USBStorageMount;
+import org.jnode.driver.bluetooth.BluetoothStarter;
 import org.jnode.driver.bus.usb.USBHotplugMonitor;
 import org.jnode.driver.bus.usb.USBHubMonitor;
 import org.jnode.driver.bus.usb.ehci.EHCIDriver;
@@ -80,6 +81,8 @@ public final class AI
         USBInputStarter input = new USBInputStarter("USBInput");
         USBStorageMount storage = new USBStorageMount();
         USBNetworkStarter network = new USBNetworkStarter(IO.getMemory().getInitialNaming(), "NET");
+        BluetoothStarter bluetooth = new BluetoothStarter(input, storage,
+            (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
         hotplug = new USBHotplugMonitor((TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
         // The console output goes to bootlog.txt on the USB stick
         bootLog = new BootLogSaver(IO.getMemory().getInitialNaming(), storage,
@@ -96,6 +99,7 @@ public final class AI
                 monitor.addAttachListener(storage);
                 monitor.addAttachListener(network);
                 monitor.addAttachListener(input);
+                monitor.addAttachListener(bluetooth);
                 monitor.startMonitor();
                 hotplug.add(monitor);
             } catch (Throwable t) {
@@ -125,6 +129,7 @@ public final class AI
                     monitor.addAttachListener(storage);
                     monitor.addAttachListener(network);
                     monitor.addAttachListener(input);
+                    monitor.addAttachListener(bluetooth);
                     monitor.startMonitor();
                     hotplug.add(monitor);
                 } catch (Throwable t) {
