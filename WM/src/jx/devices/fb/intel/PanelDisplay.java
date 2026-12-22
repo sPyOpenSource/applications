@@ -249,7 +249,10 @@ final class PanelDisplay extends Display {
         hw.write(IntelRegisters.PP_CONTROL, power | IntelRegisters.PP_CONTROL_ON);
         hw.write(IntelRegisters.CURCNTR + cursor, 0);
         hw.write(IntelRegisters.CURBASE + cursor, 0);
-        planeOff();
+        // It may show the other display by now
+        if (isShowing(hw.read(IntelRegisters.DSPCNTR + plane), pipe != 0 ? 1 : 0)) {
+            planeOff();
+        }
         hw.write(IntelRegisters.PP_CONTROL, power);
         if (waitFor(IntelRegisters.PP_STATUS, IntelRegisters.PP_STATUS_ON, 0, POWER_OFF_MILLIS)) {
             hw.write(IntelRegisters.PIPECONF + pipe,

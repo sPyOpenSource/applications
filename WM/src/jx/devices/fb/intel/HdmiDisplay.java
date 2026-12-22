@@ -205,7 +205,8 @@ final class HdmiDisplay extends Display {
         }
         for (int i = 0; i < PORTS.length; i++) {
             final int value = hw.read(PORTS[i]);
-            if ((value & IntelRegisters.PORT_ENABLE) != 0) {
+            // The own port in any case: a broken one may read as off
+            if ((value & IntelRegisters.PORT_ENABLE) != 0 || PORTS[i] == port) {
                 hw.write(PORTS[i], value & ~IntelRegisters.PORT_ENABLE
                     & ~(PORTS[i] == IntelRegisters.ADPA ? 0 : IntelRegisters.HDMI_AUDIO));
             }
