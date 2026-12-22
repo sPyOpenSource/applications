@@ -60,6 +60,8 @@ public final class BluetoothStarter implements USBHubMonitor.USBDeviceAttachList
 
     @Override
     public void deviceAttached(USBDevice device) {
+        // Also the other devices: the log shows whether an adapter is not there or not recognized
+        Debug.out.println("USB device: " + device.getDescriptor());
         if (adapter != null) {
             return;
         }
