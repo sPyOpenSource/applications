@@ -1,7 +1,6 @@
 package AI;
 
 import jx.devices.pci.PCIAccess;
-import jx.devices.pci.PCICodes;
 import jx.devices.pci.PCIDevice;
 import jx.netmanager.NetInit;
 import jx.netmanager.NetworkService;
