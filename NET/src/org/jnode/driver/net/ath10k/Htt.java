@@ -121,6 +121,8 @@ final class Htt extends MessageHandler {
     private final Memory txBuffers;
     private final int[] txState = new int[TX_SLOTS];
     private final int[] txLength = new int[TX_SLOTS];
+    private final int[] txFrameLength = new int[TX_SLOTS];
+    private final int[] txFlags = new int[TX_SLOTS];
     private final int[] txTime = new int[TX_SLOTS];
     private final int[] txResult = new int[TX_SLOTS];
     /** The slot for the next frame, and the one that goes to the card next */
@@ -152,10 +154,23 @@ final class Htt extends MessageHandler {
     private int rxMessages;
     private int rxMsdus;
 
+    /** Diagnostics for the sent frames and their completions, so many lines at most per join */
+    private static final int TX_DEBUG = 40;
+    private int txDebug;
+    private int txSent;
+    private int txCompleted;
+
     private void debug(String message) {
         if (rxDebug < RX_DEBUG) {
             rxDebug++;
             platform.log("rx: " + message);
+        }
+    }
+
+    private void txDebug(String message) {
+        if (txDebug < TX_DEBUG) {
+            txDebug++;
+            platform.log("tx: " + message);
         }
     }
 
@@ -239,6 +254,9 @@ final class Htt extends MessageHandler {
         rxDebug = 0;
         rxMessages = 0;
         rxMsdus = 0;
+        txDebug = 0;
+        txSent = 0;
+        txCompleted = 0;
     }
 
     /** From now on: is everything encrypted? */
@@ -304,7 +322,10 @@ final class Htt extends MessageHandler {
         }
         for (int i = 0; i < TX_SLOTS; i++) {
             if (txState[i] == SENT && platform.now() - txTime[i] > TX_STUCK) {
-                throw new RuntimeException("the card does not send any more");
+                throw new RuntimeException("the card does not send any more (slot " + i + ", age "
+                    + (platform.now() - txTime[i]) + " ms, flags0=0x" + Platform.hex(txFlags[i])
+                    + ", len=" + txFrameLength[i] + ", " + txSent + " sent, "
+                    + txCompleted + " completed)");
             }
         }
     }
@@ -333,20 +354,23 @@ final class Htt extends MessageHandler {
             rxList[i] = buffer;
         }
         if ((info & IN_ORDER_OFFLOAD) == 0) {
+            debug("in-order message, info=" + Platform.hex(info) + ", count=" + count);
             int first = 0;
             for (int i = 0; i < count; i++) {
                 final int descriptor = rxList[i] << RX_SHIFT;
-                if ((rxBuffers.getLittleEndian32(descriptor + RX_ATTENTION) & ATTENTION_DONE) == 0) {
+                final int attention = rxBuffers.getLittleEndian32(descriptor + RX_ATTENTION);
+                if ((attention & ATTENTION_DONE) == 0) {
                     failure = "the card reports a frame that is not complete";
                     return;
                 }
-                if ((rxBuffers.getLittleEndian32(descriptor + RX_MSDU_END_INFO0) & LAST_FRAME) != 0) {
+                final int msduEnd = rxBuffers.getLittleEndian32(descriptor + RX_MSDU_END_INFO0);
+                if ((msduEnd & LAST_FRAME) != 0) {
                     receiveGroup(data, offset + 8, first, i, (info & IN_ORDER_FRAGMENT) != 0);
                     first = i + 1;
+                } else if (i == count - 1) {
+                    debug("message without last frame: attention=" + Platform.hex(attention)
+                        + ", msdu end=" + Platform.hex(msduEnd));
                 }
-            }
-            if (first < count) {
-                debug("message without last frame: " + (count - first) + " of " + count);
             }
             droppedFrames += count - first;
         } else {
@@ -576,6 +600,8 @@ final class Htt extends MessageHandler {
         txBuffers.setLittleEndian32(message + 16, mode == MODE_MANAGEMENT ? address + TX_FRAME : address);
         txBuffers.setLittleEndian32(message + 20, 0xFFFF);
         txLength[slot] = prefetch;
+        txFrameLength[slot] = length;
+        txFlags[slot] = flags0;
         txResult[slot] = -1;
         txState[slot] = READY;
     }
@@ -589,6 +615,12 @@ final class Htt extends MessageHandler {
             final int address = txBuffers.getStartAddress() + slot * TX_SIZE;
             txTime[slot] = platform.now();
             txState[slot] = SENT;
+            txSent++;
+            txDebug("send slot " + slot + ", id=" + txBuffers.getLittleEndian16(address + TX_MESSAGE + 14)
+                + ", flags0=0x" + Platform.hex(txBuffers.get8(address + TX_MESSAGE + 9))
+                + ", flags1=0x" + Platform.hex(txBuffers.getLittleEndian16(address + TX_MESSAGE + 10))
+                + ", len=" + txBuffers.getLittleEndian32(address + 4)
+                + ", prefetch=" + txLength[slot]);
             engine.send(address + TX_MESSAGE, TX_MESSAGE_LENGTH, 0, true);
             engine.send(address + TX_FRAME, txLength[slot], 0, false);
             txNext = slot + 1 & TX_SLOTS - 1;
@@ -605,8 +637,10 @@ final class Htt extends MessageHandler {
     private void complete(byte[] data, int offset, int length) {
         final int status = data[offset + 1] & 7;
         final int count = data[offset + 2] & 0xFF;
+        final StringBuffer slots = new StringBuffer();
         for (int i = 0; i < count && 6 + 2 * i <= length; i++) {
             final int slot = Le.get16(data, offset + 4 + 2 * i);
+            slots.append(' ').append(slot);
             if (slot < TX_SLOTS && txState[slot] == SENT) {
                 if (status == 0) {
                     sentFrames++;
@@ -615,7 +649,9 @@ final class Htt extends MessageHandler {
                 }
                 txResult[slot] = status;
                 txState[slot] = FREE;
+                txCompleted++;
             }
         }
+        txDebug("complete status=" + status + ", count=" + count + ", slots=" + slots);
     }
 }
