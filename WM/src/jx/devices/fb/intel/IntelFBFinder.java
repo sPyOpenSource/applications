@@ -102,10 +102,9 @@ public class IntelFBFinder implements DeviceFinder {
             log("the frame buffer stays as it is: " + reason);
             return null;
         }
-        // Until now the text console was drawing; its messages are still recorded
-        if (!emulation.open(VESA_MODE)) {
-            return null;
-        }
+        // Until now the text console was drawing; its messages are still recorded.
+        // It fails if there is no graphics mode yet, which does not matter here.
+        emulation.open(VESA_MODE);
         if (!graphics.start()) {
             return null;
         }
