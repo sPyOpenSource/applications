@@ -22,6 +22,7 @@ import org.jnode.driver.bus.usb.ehci.EHCIHandoff;
 import org.jnode.driver.bus.usb.uhci.UHCIDriver;
 import org.jnode.driver.input.usb.USBInputStarter;
 import org.jnode.driver.net.usb.USBNetworkStarter;
+import org.jnode.driver.sound.IntelSoundDevices;
 
 /**
  * This is a class initialize an artificial intelligence service.
@@ -45,6 +46,7 @@ public final class AI
     private final Thread logThread;
     private final USBHotplugMonitor hotplug;
     private final BootLogSaver bootLog;
+    private IntelSoundDevices sound;
 
     /**
      * Constructor for objects of class AI
@@ -129,6 +131,11 @@ public final class AI
             }
         }
         network.startWithoutAdapter();
+        try {
+            sound = new IntelSoundDevices(pci, sleepManager, IO.getMemory().getInitialNaming());
+        } catch (Throwable t) {
+            Debug.out.println("AI: continuing without sound: " + t.getMessage());
+        }
     }
     
     /**
@@ -154,6 +161,9 @@ public final class AI
             IO.start();
             hotplug.start();
             bootLog.start();
+            if (sound != null) {
+                sound.start();
+            }
             // Verify the USB mass storage mount (waits for the USBFS portal)
             /*new Thread(new Runnable() {
             @Override
