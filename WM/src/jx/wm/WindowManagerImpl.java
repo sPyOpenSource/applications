@@ -93,8 +93,12 @@ public class WindowManagerImpl implements WindowManager
 		if (fb == null) {
 		    ; // Debug.out.println("FB portal not found; initializing emulated framebuffer.");
 		    try {
-			DeviceFinder finder = (DeviceFinder)Class.forName("jx.devices.fb.emulation.EmulFBFinder").newInstance();
-			Device[] devices = finder.find(cNaming);
+			// a driver for the graphics hardware, else the frame buffer from GRUB
+			Device[] devices = new jx.devices.fb.intel.IntelFBFinder().find(cNaming);
+			if (devices == null) {
+			    DeviceFinder finder = (DeviceFinder)Class.forName("jx.devices.fb.emulation.EmulFBFinder").newInstance();
+			    devices = finder.find(cNaming);
+			}
 			if (devices != null && devices.length > 0 && devices[0] instanceof FramebufferDevice) {
 			    fb = (FramebufferDevice)devices[0];
 			    cNaming.registerPortal(fb, fbName);

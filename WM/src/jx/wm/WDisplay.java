@@ -11,6 +11,8 @@ class WDisplay
     FramebufferDevice 	m_cDisplayDriver;
     WBitmap		m_cScreen;
     WSprite		m_cMouseSprite = null;
+    /** The hardware shows the mouse pointer; there is no m_cMouseSprite then */
+    private HardwareCursor	m_cHardwareCursor = null;
     PixelPoint		m_cMousePos = new PixelPoint (0, 0);
 	
     int nWidth;
@@ -58,8 +60,36 @@ class WDisplay
 			cBitmap = convertToScreenColorSpace(cBitmap);
 		}
 
+		if (startHardwareCursor (cBitmap))
+			return;
+
 		m_cMouseSprite = new WSprite (cBitmap.getBounds (), new PixelPoint (0, 0), new PixelPoint (0, 0),
 			m_cScreen, cBitmap);
+	}
+
+	/** @return false if the pointer has to be drawn as a sprite */
+	private boolean startHardwareCursor (WBitmap cBitmap)
+	{
+		if (!(m_cDisplayDriver instanceof HardwareCursor)
+			|| cBitmap.getColorSpace().getValue() != ColorSpace.CS_RGB32)
+			return false;
+		HardwareCursor cCursor = (HardwareCursor) m_cDisplayDriver;
+		int nW = cBitmap.getWidth();
+		int nH = cBitmap.getHeight();
+		int[] anImage = new int[nW * nH];
+		for (int y = 0; y < nH; y++)
+		{
+			for (int x = 0; x < nW; x++)
+			{
+				int nPixel = cBitmap.get32 (y * cBitmap.bytesPerLine() + x * 4);
+				anImage[y * nW + x] = nPixel == PixelColor.TRANSPARENT_RGB32 ? 0 : nPixel | 0xff000000;
+			}
+		}
+		if (!cCursor.setCursorImage (anImage, nW, nH))
+			return false;
+		cCursor.moveCursor (m_cMousePos.m_nX, m_cMousePos.m_nY);
+		m_cHardwareCursor = cCursor;
+		return true;
 	}
 
 	/** @return null if the file is missing or cannot be decoded */
@@ -219,6 +249,17 @@ class WDisplay
 	{
 		return new PixelPoint (m_cMousePos);
 	}
+	private void movePointer ()
+	{
+		if (m_cHardwareCursor != null)
+		{
+			m_cHardwareCursor.moveCursor (m_cMousePos.m_nX, m_cMousePos.m_nY);
+			return;
+		}
+		startUpdate ();
+		m_cMouseSprite.moveTo (m_cMousePos);
+		endUpdate ();
+	}
 	void moveMouseBy (int nDeltaX, int nDeltaY)
 	{
 		m_cMousePos.m_nX += nDeltaX;
@@ -231,9 +272,7 @@ class WDisplay
 			m_cMousePos.m_nX = m_cScreen.width() - 1;
 		if (m_cMousePos.m_nY >= m_cScreen.height())
 			m_cMousePos.m_nY = m_cScreen.height() - 1;
-		startUpdate ();			
-		m_cMouseSprite.moveTo (m_cMousePos);
-		endUpdate ();
+		movePointer ();
 	}
     void moveMouseTo (int nPosX, int nPosY)
     {
@@ -247,9 +286,7 @@ class WDisplay
 			m_cMousePos.m_nX = m_cScreen.width() - 1;
 		if (m_cMousePos.m_nY >= m_cScreen.height())
 			m_cMousePos.m_nY = m_cScreen.height() - 1;
-		startUpdate ();			
-		m_cMouseSprite.moveTo (m_cMousePos);
-		endUpdate ();
+		movePointer ();
     }
 
 	static byte s_anMouseShape[] = {
