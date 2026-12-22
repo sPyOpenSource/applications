@@ -117,6 +117,9 @@ public class TCPWebWorker {
 	sock.close();
     }
 
+    /** The keys of the paired Bluetooth mice, see org.jnode.driver.bluetooth.StickFiles */
+    private static final String BLUETOOTH_KEYS = "btkeys";
+
     /** The directories with the private keys and with the WiFi password are not for visitors, in whatever way they spell it */
     static boolean isPrivate(String path) {
         StringTokenizer parts = new StringTokenizer(path, "/\\");
@@ -127,7 +130,8 @@ public class TCPWebWorker {
                 end--;
             }
             String name = part.substring(0, end);
-            if (name.equals(CertStore.DIRECTORY) || name.equals(WiFiStarter.DIRECTORY)) {
+            if (name.equals(CertStore.DIRECTORY) || name.equals(WiFiStarter.DIRECTORY)
+                || name.equals(BLUETOOTH_KEYS)) {
                 return true;
             }
         }
