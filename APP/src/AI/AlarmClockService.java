@@ -25,8 +25,9 @@ final class AlarmClockService implements AlarmClock, Service {
 
     static void start(TimerManager timerManager) {
         final Naming naming = InitialNaming.getInitialNaming();
-        naming.registerPortal(new AlarmClockService(timerManager,
-            (CPUManager) naming.lookup("CPUManager")), PORTAL_NAME);
+        final CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
+        naming.registerPortal(new AlarmClockService(timerManager, cpuManager), PORTAL_NAME);
+        naming.registerPortal(new AlarmClockService(timerManager, cpuManager), CERTBOT_NAME);
     }
 
     @Override
