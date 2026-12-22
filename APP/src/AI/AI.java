@@ -157,6 +157,8 @@ public final class AI
     public void start()
     {
         try {
+            AlarmClockService.start(
+                (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
             logThread.start();
             IO.start();
             hotplug.start();
