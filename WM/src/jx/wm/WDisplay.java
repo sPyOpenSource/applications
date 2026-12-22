@@ -96,10 +96,18 @@ class WDisplay
 				else if (srcType == ColorSpace.CS_RGB16 && dstType == ColorSpace.CS_CMAP8)
 				{
 					short rgb16 = source.get16(srcOff);
-					PixelColor c = PixelColor.fromRGB16(rgb16);
-					int gray = (((c.m_nRed & 0xff) * 30) + ((c.m_nGreen & 0xff) * 59) +
-							((c.m_nBlue & 0xff) * 11)) / 100;
-					target.set8(dstOff, (byte) gray);
+					if (rgb16 == (short) PixelColor.TRANSPARENT_RGB15)
+					{
+						// transparency sentinel: pure white -> TRANSPARENT_CMAP8
+						target.set8(dstOff, (byte) PixelColor.TRANSPARENT_CMAP8);
+					}
+					else
+					{
+						PixelColor c = PixelColor.fromRGB16(rgb16);
+						int gray = (((c.m_nRed & 0xff) * 30) + ((c.m_nGreen & 0xff) * 59) +
+								((c.m_nBlue & 0xff) * 11)) / 100;
+						target.set8(dstOff, (byte) gray);
+					}
 				}
 				else if (srcType == ColorSpace.CS_RGB16 && dstType == ColorSpace.CS_RGB32)
 				{
@@ -109,7 +117,14 @@ class WDisplay
 				else if (srcType == ColorSpace.CS_CMAP8 && dstType == ColorSpace.CS_RGB16)
 				{
 					byte cmap8 = source.get8(srcOff);
-					target.set16(dstOff, m_cScreen.getColorSpace().CMAP8toRGB16(cmap8));
+					if (cmap8 == (byte) PixelColor.TRANSPARENT_CMAP8)
+					{
+						target.set16(dstOff, (short) PixelColor.TRANSPARENT_RGB15);
+					}
+					else
+					{
+						target.set16(dstOff, m_cScreen.getColorSpace().CMAP8toRGB16(cmap8));
+					}
 				}
 				else if (srcType == ColorSpace.CS_CMAP8 && dstType == ColorSpace.CS_CMAP8)
 				{
