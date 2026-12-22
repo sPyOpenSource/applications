@@ -25,11 +25,13 @@ public class Main
 
 	WindowManager m_cWindowManager =
 	    (WindowManager)LookupHelper.waitUntilPortalAvailable(naming, wmName);
-	if (usb != null)
-	    new USBInputListener (m_cWindowManager, usb);
 	if (ps2) {
+	    // PS/2 takes priority over USB for both keyboard and mouse.
 	    new KeyboardListener (m_cWindowManager, keyboard);
 	    new MouseListener (m_cWindowManager, keyboard);
+	} else if (usb != null) {
+	    // Fall back to USB input only when PS/2 is not available.
+	    new USBInputListener (m_cWindowManager, usb);
 	}
     }
 }

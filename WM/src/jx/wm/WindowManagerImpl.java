@@ -117,11 +117,11 @@ public class WindowManagerImpl implements WindowManager
 	}
 	public void setKeymap(ReadOnlyMemory cKeymap)
 	{
-		m_cKeymap.m_nCapsLock 		= cKeymap.get32 (0);
-		m_cKeymap.m_nScrollLock		= cKeymap.get32 (1);
-		m_cKeymap.m_nNumLock		= cKeymap.get32 (2);
+            m_cKeymap.m_nCapsLock 		= cKeymap.get32 (0);
+            m_cKeymap.m_nScrollLock		= cKeymap.get32 (1);
+            m_cKeymap.m_nNumLock		= cKeymap.get32 (2);
 	    m_cKeymap.m_nLShift			= cKeymap.get32 (3);
-    	m_cKeymap.m_nRShift			= cKeymap.get32 (4);
+            m_cKeymap.m_nRShift			= cKeymap.get32 (4);
 	    m_cKeymap.m_nLCommand		= cKeymap.get32 (5);
     	m_cKeymap.m_nRCommand		= cKeymap.get32 (6);
     	m_cKeymap.m_nLControl		= cKeymap.get32 (7);

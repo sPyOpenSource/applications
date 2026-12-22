@@ -3,6 +3,8 @@ package jx.wm;
 import jx.zero.*;
 import jx.devices.*;
 import jx.devices.fb.*;
+import jx.awt.JXImage;
+import jx.awt.image.JXImageLoader;
 
 class WDisplay
 {
@@ -30,14 +32,117 @@ class WDisplay
 	}
 	public void initMouseSprite ()
 	{		
-		WBitmap cBitmap = WBitmap.createWBitmap (8, 8, ColorSpace.CMAP8);
-		for (int y = 0; y < 8; y++)
+		WBitmap cBitmap = null;
+		try
 		{
-			for (int x = 0; x < 8; x++)
-				cBitmap.set8 (y * cBitmap.bytesPerLine() + x, s_anMouseShape[y*8 + x]);
+			// load the mouse pointer image from the boot file system.
+			// mouse.png is shipped as mouse.ppm, the only image format the WM image
+			// stack can decode (transparent pixels are encoded as pure white, which
+			// becomes RGB16 0xFFFF = TRANSPARENT_RGB15 and is skipped by DM_OVER).
+			JXImage cImage = (new JXImageLoader ()).loadImage ("mouse.ppm");
+			if (cImage != null)
+				cBitmap = cImage.getBitmap ();
 		}
-		m_cMouseSprite = new WSprite (cBitmap.getBounds(), new PixelPoint (0, 0), new PixelPoint (0, 0),
+		catch (Throwable t)
+		{
+			Debug.out.println ("WDisplay: unable to load mouse pointer image: " + t);
+		}
+		if (cBitmap == null)
+		{
+			// fallback: hard-coded 8x8 arrow
+			cBitmap = WBitmap.createWBitmap (8, 8, ColorSpace.CMAP8);
+			for (int y = 0; y < 8; y++)
+			{
+				for (int x = 0; x < 8; x++)
+					cBitmap.set8 (y * cBitmap.bytesPerLine () + x, s_anMouseShape[y * 8 + x]);
+			}
+		}
+
+		// Ensure the cursor bitmap matches the screen's color space.  Cross-color-space
+		// drawBitmap is not implemented (e.g. RGB16 source on CMAP8 target throws
+		// "not impl." and is silently caught), so the cursor would never appear.
+		if (cBitmap.getColorSpace().getValue() != m_cScreen.getColorSpace().getValue())
+		{
+			cBitmap = convertToScreenColorSpace(cBitmap);
+		}
+
+		m_cMouseSprite = new WSprite (cBitmap.getBounds (), new PixelPoint (0, 0), new PixelPoint (0, 0),
 			m_cScreen, cBitmap);
+	}
+
+	/** Convert a source bitmap to the screen's color space, pixel by pixel. */
+	private WBitmap convertToScreenColorSpace(WBitmap source)
+	{
+		int srcType = source.getColorSpace().getValue();
+		int dstType = m_cScreen.getColorSpace().getValue();
+
+		WBitmap target = WBitmap.createWBitmap(
+			source.getWidth(), source.getHeight(), m_cScreen.getColorSpace());
+
+		int width = source.getWidth();
+		int height = source.getHeight();
+
+		for (int y = 0; y < height; y++)
+		{
+			for (int x = 0; x < width; x++)
+			{
+				int srcOff = y * source.bytesPerLine() + x * pixelSize(srcType);
+				int dstOff = y * target.bytesPerLine() + x * pixelSize(dstType);
+
+				if (srcType == ColorSpace.CS_RGB16 && dstType == ColorSpace.CS_RGB16)
+				{
+					target.set16(dstOff, source.get16(srcOff));
+				}
+				else if (srcType == ColorSpace.CS_RGB16 && dstType == ColorSpace.CS_CMAP8)
+				{
+					short rgb16 = source.get16(srcOff);
+					PixelColor c = PixelColor.fromRGB16(rgb16);
+					int gray = (((c.m_nRed & 0xff) * 30) + ((c.m_nGreen & 0xff) * 59) +
+							((c.m_nBlue & 0xff) * 11)) / 100;
+					target.set8(dstOff, (byte) gray);
+				}
+				else if (srcType == ColorSpace.CS_RGB16 && dstType == ColorSpace.CS_RGB32)
+				{
+					short rgb16 = source.get16(srcOff);
+					target.set32(dstOff, PixelColor.RGB16toRGB32(rgb16));
+				}
+				else if (srcType == ColorSpace.CS_CMAP8 && dstType == ColorSpace.CS_RGB16)
+				{
+					byte cmap8 = source.get8(srcOff);
+					target.set16(dstOff, m_cScreen.getColorSpace().CMAP8toRGB16(cmap8));
+				}
+				else if (srcType == ColorSpace.CS_CMAP8 && dstType == ColorSpace.CS_CMAP8)
+				{
+					target.set8(dstOff, source.get8(srcOff));
+				}
+				else if (srcType == ColorSpace.CS_RGB32 && dstType == ColorSpace.CS_RGB32)
+				{
+					target.set32(dstOff, source.get32(srcOff));
+				}
+				// Other combinations fall through: target pixel stays at its default (0).
+			}
+		}
+
+		return target;
+	}
+
+	/** Bytes per pixel for a given color space. */
+	private int pixelSize(int colorSpace)
+	{
+		switch (colorSpace)
+		{
+			case ColorSpace.CS_CMAP8:  return 1;
+			case ColorSpace.CS_CMAP4:  return 1;
+			case ColorSpace.CS_GRAY8:  return 1;
+			case ColorSpace.CS_GRAY4:  return 1;
+			case ColorSpace.CS_RGB15:  return 2;
+			case ColorSpace.CS_RGB16:  return 2;
+			case ColorSpace.CS_RGBA15: return 2;
+			case ColorSpace.CS_RGB24:  return 3;
+			case ColorSpace.CS_RGB32:  return 4;
+			case ColorSpace.CS_RGBA32: return 4;
+			default:                   return 1;
+		}
 	}
 	public WBitmap getScreenBitmap ()
 	{

@@ -534,19 +534,24 @@ public class Main {
 		mw.show (true);
 
 		if (args.length == 1) {
-		    if (args[0].equals("showAll")) {
-			new TestWindow ("keyboard-test", new PixelRect (50, 250, 450, 600), new WindowFlags()).show (true);
-			new DrawWindow ("zeichen-test", new PixelRect (250, 50, 700, 200), new WindowFlags()).show (true);
-		    } else if (args[0].equals("term")) {
-			new DrawWindow ("zeichen-test", new PixelRect (250, 50, 700, 200), new WindowFlags()).show (true);
-			for(int i=0; i<10; i++) Thread.yield();
-			DomainStarter.createDomain("Good", "wm.jll", "test/wm/GDomainTerm", 300000, 100000, 1000000, 100000, 3);
-		    } else if (args[0].equals("gctest")) {
-			for(;;) {
-			    int[] x = new int[100000];
-			    for(int i=0; i<100; i++) Thread.yield();
-			}
-		    }
+                    switch (args[0]) {
+                        case "showAll":
+                            new TestWindow ("keyboard-test", new PixelRect (50, 250, 450, 600), new WindowFlags()).show (true);
+                            new DrawWindow ("zeichen-test", new PixelRect (250, 50, 700, 200), new WindowFlags()).show (true);
+                            break;
+                        case "term":
+                            new DrawWindow ("zeichen-test", new PixelRect (250, 50, 700, 200), new WindowFlags()).show (true);
+                            for(int i=0; i<10; i++) Thread.yield();
+                            DomainStarter.createDomain("Good", "wm.jll", "test/wm/GDomainTerm", 300000, 100000, 1000000, 100000, 3);
+                            break;
+                        case "gctest":
+                            for(;;) {
+                                int[] x = new int[100000];
+                                for(int i=0; i<100; i++) Thread.yield();
+                            }   
+                        default:
+                            break;
+                    }
 		}
 	}	
 }
