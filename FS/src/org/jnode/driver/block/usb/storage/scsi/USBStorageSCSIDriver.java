@@ -159,7 +159,7 @@ public class USBStorageSCSIDriver
         try {
             MMCUtils.writeData(device, lba, blocks, sectorSize, data, dataOffset);
         } catch (Exception e) {
-            throw new IOException("Write failed", e);
+            throw new IOException("Write failed: " + e, e);
         }
     }
 
@@ -218,7 +218,7 @@ public class USBStorageSCSIDriver
         try {
             MMCUtils.writeData(device, lba, blocks, sectorSize, data, 0);
         } catch (Exception e) {
-            throw new IOException("Write failed", e);
+            throw new IOException("Write failed: " + e, e);
         }
     }
 
