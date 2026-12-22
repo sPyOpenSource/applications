@@ -58,7 +58,11 @@ final class Htt extends MessageHandler {
     private static final int RX_MPDU_START = 12;
     private static final int RX_MSDU_START_INFO1 = 32;
     private static final int RX_MSDU_END = 40;
+    /** LAST_MSDU is bit 15 of rx_msdu_end.info0, 16 bytes into rx_msdu_end */
+    private static final int RX_MSDU_END_INFO0 = RX_MSDU_END + 16;
     private static final int RX_FRAME = 300;
+    /** What the card writes before a frame it has decrypted itself (htt_rx_offload_msdu, 7 bytes) */
+    private static final int OFFLOAD_HEADER = 7;
     /** Places in it, in words, for the firmware */
     private static final int[] RX_OFFSETS = {59, 75, 21, 31, 3, 20, 6, 10, 1, 2};
     private static final int ATTENTION_DONE = 1 << 31;
@@ -142,6 +146,27 @@ final class Htt extends MessageHandler {
     int sentFrames;
     int failedFrames;
 
+    /** Diagnostics for the received data frames, so many messages at most per join */
+    private static final int RX_DEBUG = 30;
+    private int rxDebug;
+    private int rxMessages;
+    private int rxMsdus;
+
+    private void debug(String message) {
+        if (rxDebug < RX_DEBUG) {
+            rxDebug++;
+            platform.log("rx: " + message);
+        }
+    }
+
+    private static String hex(byte[] b, int offset, int length) {
+        final StringBuffer s = new StringBuffer();
+        for (int i = 0; i < length; i++) {
+            s.append(Platform.hex(b[offset + i] & 0xFF));
+        }
+        return s.toString();
+    }
+
     Htt(Hardware hardware, Htc htc, IRQ irq, FrameReceiver receiver) {
         this.platform = hardware.platform;
         this.hardware = hardware;
@@ -211,6 +236,9 @@ final class Htt extends MessageHandler {
         System.arraycopy(address, 0, this.address, 0, 6);
         peer = null;
         peerId = -1;
+        rxDebug = 0;
+        rxMessages = 0;
+        rxMsdus = 0;
     }
 
     /** From now on: is everything encrypted? */
@@ -225,6 +253,11 @@ final class Htt extends MessageHandler {
     /** How often the firmware has taken a key */
     int getInstalledKeys() {
         return installedKeys;
+    }
+
+    /** For the log, when the key exchange does not get any frames */
+    String describeRx() {
+        return "htt rx: " + rxMessages + " messages, " + rxMsdus + " MSDUs, " + droppedFrames + " dropped";
     }
 
     // ---------------------------------------------------------------- messages
@@ -282,6 +315,7 @@ final class Htt extends MessageHandler {
         if (length < 8 || failure != null) {
             return;
         }
+        rxMessages++;
         final int info = data[offset + 1];
         final int count = Le.get16(data, offset + 6);
         if (count > RX_BUFFERS || 8 + 8 * count > length) {
@@ -306,14 +340,29 @@ final class Htt extends MessageHandler {
                     failure = "the card reports a frame that is not complete";
                     return;
                 }
-                if ((rxBuffers.getLittleEndian32(descriptor + RX_MSDU_END) & LAST_FRAME) != 0) {
+                if ((rxBuffers.getLittleEndian32(descriptor + RX_MSDU_END_INFO0) & LAST_FRAME) != 0) {
                     receiveGroup(data, offset + 8, first, i, (info & IN_ORDER_FRAGMENT) != 0);
                     first = i + 1;
                 }
             }
+            if (first < count) {
+                debug("message without last frame: " + (count - first) + " of " + count);
+            }
             droppedFrames += count - first;
         } else {
-            droppedFrames += count;
+            // No rx descriptor: a short header holds the length; the protected bit says
+            // whether the card decrypted the frame (it has already done so if it was encrypted)
+            debug("offload message, info=" + Platform.hex(info) + ", count=" + count);
+            for (int i = 0; i < count; i++) {
+                final int descriptor = rxList[i] << RX_SHIFT;
+                final int size = rxBuffers.getLittleEndian16(descriptor) & 0xFFFF;
+                final boolean encrypted = (rxBuffers.get8(descriptor + OFFLOAD_HEADER + 1) & 0x40) != 0;
+                rxMsdus++;
+                if (size > RX_SIZE - OFFLOAD_HEADER
+                    || !receiveFrame(descriptor + OFFLOAD_HEADER, size, encrypted)) {
+                    droppedFrames++;
+                }
+            }
         }
         for (int i = 0; i < count; i++) {
             postBuffer(rxList[i]);
@@ -326,8 +375,11 @@ final class Htt extends MessageHandler {
         final int encryption = rxBuffers.getLittleEndian32((rxList[first] << RX_SHIFT) + RX_MPDU_START) >>> 28;
         final int total = last - first + 1;
         // Fragments are for old devices only and hard to check, so the network does without them
+        rxMsdus += total;
         if (fragment || (attention & (ATTENTION_ERRORS | ATTENTION_MANAGEMENT)) != 0) {
             droppedFrames += total;
+            debug("drop group of " + total + ", fragment=" + fragment + ", attention="
+                + Platform.hex(attention));
             return;
         }
         final boolean decrypted = encryption != ENCRYPTION_NONE;
@@ -338,6 +390,8 @@ final class Htt extends MessageHandler {
             if (decap != DECAP_NATIVE_WIFI || size > RX_SIZE - RX_FRAME
                 || !receiveFrame(descriptor + RX_FRAME, size, decrypted)) {
                 droppedFrames++;
+                debug("drop frame: decap=" + decap + ", size=" + size + ", decrypted=" + decrypted
+                    + ", encryption=" + encryption);
             }
         }
     }
@@ -345,30 +399,38 @@ final class Htt extends MessageHandler {
     /** @return false if the frame is not for the network stack */
     private boolean receiveFrame(int offset, int length, boolean decrypted) {
         if (length < WIFI_HEADER + LLC_HEADER) {
+            debug("frame too short: " + length);
             return false;
         }
         final byte[] h = rxHeader;
         rxBuffers.copyToByteArray(h, 0, offset, h.length);
         // Data without the address of a second access point, from an access point
         if ((h[0] & 0x0C) != 0x08 || (h[1] & 3) != 2 || !Le.equal(h, 10, bssid, 0, 6)) {
+            debug("not from the access point: control=" + hex(h, 0, 2) + ", addr2=" + hex(h, 10, 6));
             return false;
         }
         // Not what this computer has sent to all, which the access point repeats
         if (Le.equal(h, 16, address, 0, 6)) {
+            debug("repeated broadcast from this computer");
             return false;
         }
         final boolean toAll = (h[4] & 1) != 0;
         if (!toAll && !Le.equal(h, 4, address, 0, 6)) {
+            debug("for another station: addr1=" + hex(h, 4, 6));
             return false;
         }
         // Also not the start of a manipulated group of frames (CVE-2020-24588)
         if (!isSnap(h, WIFI_HEADER) || isSnap(h, 4)) {
+            debug("no SNAP header: " + hex(h, WIFI_HEADER, LLC_HEADER));
             return false;
         }
         final int type = (h[WIFI_HEADER + 6] & 0xFF) << 8 | h[WIFI_HEADER + 7] & 0xFF;
         final int payload = length - WIFI_HEADER - LLC_HEADER;
         if (type == TYPE_EAPOL) {
-            if (!toAll) {
+            if (toAll) {
+                debug("EAPOL to all, ignored");
+            } else {
+                debug("EAPOL frame, " + payload + " bytes, decrypted=" + decrypted);
                 final byte[] message = new byte[payload];
                 rxBuffers.copyToByteArray(message, 0, offset + WIFI_HEADER + LLC_HEADER, payload);
                 receiver.receiveEapol(message, decrypted);

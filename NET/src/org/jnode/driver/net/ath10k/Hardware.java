@@ -77,7 +77,7 @@ final class Hardware {
         2, 1, 64, 2048, 0, 0,
         3, 2, 32, 2048, 0, 0,
         4, 2, 256, 256, 0, 0,
-        5, 1, 32, 512, 0, 0,
+        5, 2, 32, 2048, 0, 0, // the firmware of this chip uses it for itself
         6, 3, 32, 4096, 0, 0,
     };
 
@@ -90,7 +90,7 @@ final class Hardware {
         0x100, 2, 3, 0x100, 1, 2, // WMI control
         0x001, 2, 0, 0x001, 1, 1, // HTC control
         0xFE00, 2, 0, 0xFE00, 1, 1, // raw streams for tests
-        0x300, 2, 4, 0x300, 1, 5, // HTT data
+        0x300, 2, 4, 0x300, 1, 1, // HTT data
         0, 0, 0,
     };
 
@@ -104,12 +104,13 @@ final class Hardware {
         this.platform = platform;
         this.registers = registers;
         engines[0] = new CopyEngine(this, 0, 16, 256, 256, 0, 0);
-        engines[1] = new CopyEngine(this, 1, 0, 2048, 0, 128, 2048);
+        engines[1] = new CopyEngine(this, 1, 0, 2048, 0, 512, 2048);
         engines[2] = new CopyEngine(this, 2, 0, 2048, 0, 128, 2048);
         engines[3] = new CopyEngine(this, 3, 32, 2048, 2048, 0, 0);
         engines[4] = new CopyEngine(this, 4, 512, 256, 64, 0, 0);
-        engines[5] = new CopyEngine(this, 5, 0, 512, 0, 512, 512);
-        // 6 is not used by the host
+        // 5 and 6 are not used by the host
+        engines[5] = new CopyEngine(this, 5, 0, 0, 0, 0, 0);
+        engines[6] = new CopyEngine(this, 6, 0, 0, 0, 0, 0);
         engines[7] = new CopyEngine(this, 7, 2, DIAG_SIZE, 0, 2, 0);
         diagBuffer = platform.allocate(DIAG_SIZE, 64);
     }

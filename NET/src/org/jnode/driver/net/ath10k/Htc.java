@@ -45,7 +45,7 @@ final class Htc {
     private static final int TIMEOUT = 5000;
     private static final int ENDPOINTS = 9;
     /** The copy engines with messages for the host */
-    private static final int[] RECEIVE_PIPES = {1, 2, 5};
+    private static final int[] RECEIVE_PIPES = {1, 2};
     /** So many messages before the other threads run */
     private static final int BUDGET = 64;
 
@@ -128,6 +128,12 @@ final class Htc {
             platform.pause();
         }
         return control;
+    }
+
+    /** For the log: has the card fetched the messages of an endpoint, and is there room for more? */
+    String describe(int endpoint) {
+        return credits[endpoint] + " of " + totalCredits + " credits of " + creditSize + " bytes, messages "
+            + (hardware.getEngine(pipes[endpoint]).isIdle() ? "fetched" : "not fetched");
     }
 
     /** @throws RuntimeException if the time is over or the firmware has crashed */

@@ -77,6 +77,10 @@ final class Wmi extends MessageHandler {
 
     // What the firmware tells about itself and the card
     private boolean serviceReady;
+    /** For the log */
+    private int events;
+    private int lastEvent;
+    private String memory = "";
     private boolean interfaceKnown;
     private int[] services;
     private int[] memoryRequests;
@@ -147,6 +151,7 @@ final class Wmi extends MessageHandler {
                     + " bytes of memory");
             }
             chunks[i] = platform.allocate(unit * units, 4096);
+            memory += " " + units + "*" + unit;
             description[3 * i] = memoryRequests[4 * i];
             description[3 * i + 1] = chunks[i].getStartAddress();
             description[3 * i + 2] = unit * units;
@@ -335,7 +340,13 @@ final class Wmi extends MessageHandler {
         send(WmiCommands.PEER_DELETE, WmiCommands.deletePeer(VDEV, bssid));
         final int start = platform.now();
         while (htt.isPeerKnown()) {
-            step(start, 3000, "the firmware does not forget the access point");
+            try {
+                step(start, 3000, "the firmware does not forget the access point");
+            } catch (RuntimeException t) {
+                platform.log("the firmware does not forget the access point; continuing anyway: "
+                    + t.getMessage());
+                break;
+            }
         }
     }
 
@@ -367,6 +378,12 @@ final class Wmi extends MessageHandler {
             mgmtBuffers.getStartAddress() + slot * MGMT_SIZE));
     }
 
+    /** For the log, when the card has stopped */
+    String describe() {
+        return events + " events, the last one " + Platform.hex(lastEvent) + "; " + htc.describe(endpoint)
+            + "; memory" + memory;
+    }
+
     void clearLost() {
         lost = null;
     }
@@ -382,6 +399,8 @@ final class Wmi extends MessageHandler {
             return;
         }
         final int id = Le.get32(data, offset) & 0xFFFFFF;
+        events++;
+        lastEvent = id;
         final TlvReader reader = new TlvReader(data, offset + 4, length - 4);
         switch (id) {
             case SERVICE_READY:

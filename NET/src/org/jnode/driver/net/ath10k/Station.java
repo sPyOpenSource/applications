@@ -74,6 +74,8 @@ final class Station extends FrameReceiver {
     private final byte[][] eapol = new byte[8][];
     private final boolean[] eapolEncrypted = new boolean[eapol.length];
     private int eapolCount;
+    /** All EAPOL frames received while joining, for diagnostics */
+    private int eapolReceived;
 
     /** @param network gets the received frames */
     Station(Platform platform, FrameReceiver network) {
@@ -97,6 +99,7 @@ final class Station extends FrameReceiver {
         authorized = false;
         supplicant = null;
         eapolCount = 0;
+        eapolReceived = 0;
         scanning = false;
         found = null;
     }
@@ -261,6 +264,7 @@ final class Station extends FrameReceiver {
         up = true;
 
         final int start = platform.now();
+        platform.log("waiting for the key exchange (" + KEYS_TIMEOUT + " ms timeout)...");
         while (!isAuthorized()) {
             if (getLost() != null) {
                 return getLost() + (supplicant.isWaitingForConfirmation() ? "; is the password right?" : "");
@@ -269,6 +273,13 @@ final class Station extends FrameReceiver {
                 return supplicant.getProblem();
             }
             if (platform.now() - start > KEYS_TIMEOUT) {
+                problem = supplicant.getProblem();
+                platform.log("key exchange timed out after " + (platform.now() - start) + " ms"
+                    + ", eapol received=" + eapolReceived + ", queued=" + eapolCount
+                    + ", problem=" + (problem == null ? "none" : problem)
+                    + ", waiting=" + supplicant.isWaitingForConfirmation()
+                    + ", done=" + supplicant.isDone()
+                    + ", authorized=" + authorized + ", " + htt.describeRx());
                 return supplicant.isWaitingForConfirmation()
                     ? "the access point does not accept the key; is the password right?"
                     : "the access point does not send its key message";
@@ -495,12 +506,15 @@ final class Station extends FrameReceiver {
                 eapol[i] = eapol[i + 1];
                 eapolEncrypted[i] = eapolEncrypted[i + 1];
             }
+            platform.log("key exchange: processing message (encrypted=" + encrypted + ")");
             supplicant.receive(message);
-            if (supplicant.getProblem() != null) {
-                platform.log("key exchange: " + supplicant.getProblem());
+            final String problem = supplicant.getProblem();
+            if (problem != null) {
+                platform.log("key exchange: " + problem);
                 continue;
             }
             if (supplicant.getReply() != null) {
+                platform.log("key exchange: sending reply");
                 final int slot = htt.sendEapol(supplicant.getReply(), encrypted);
                 if (supplicant.getPairwiseKey() != null) {
                     // The access point must get the last message without encryption
@@ -511,12 +525,15 @@ final class Station extends FrameReceiver {
                 }
             }
             if (supplicant.getPairwiseKey() != null) {
+                platform.log("key exchange: pairwise key installed");
                 wmi.installKey(current.bssid, 0, false, supplicant.getPairwiseKey());
             }
             if (supplicant.getGroupKey() != null) {
+                platform.log("key exchange: group key installed");
                 wmi.installKey(current.bssid, supplicant.getGroupIndex(), true, supplicant.getGroupKey());
             }
             if (supplicant.isDone() && !authorized) {
+                platform.log("key exchange: done, authorizing peer");
                 wmi.setPeer(current.bssid, WmiCommands.PEER_AUTHORIZE, 1);
                 wmi.barrier();
                 htt.setEncrypted(true);
@@ -573,6 +590,7 @@ final class Station extends FrameReceiver {
     }
 
     void receiveEapol(byte[] message, boolean encrypted) {
+        eapolReceived++;
         if (eapolCount < eapol.length) {
             eapol[eapolCount] = message;
             eapolEncrypted[eapolCount] = encrypted;

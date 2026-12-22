@@ -144,6 +144,9 @@ final class WiFiDriver implements Runnable {
                     } catch (Throwable t) {
                         state = "the card has stopped: " + t.getMessage();
                         platform.log("card stopped: " + t);
+                        if (wmi != null) {
+                            platform.log("firmware: " + wmi.describe());
+                        }
                     }
                     connected = false;
                     adapter.disconnect();
