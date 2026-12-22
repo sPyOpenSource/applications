@@ -51,6 +51,8 @@ public final class AI
     private final BootLogSaver bootLog;
     private IntelSoundDevices sound;
     private WiFiStarter wifi;
+    private Naming initialNaming;
+    private TimerManager timerManager;
 
     /**
      * Constructor for objects of class AI
@@ -62,14 +64,15 @@ public final class AI
         IO = new AIIO(naming);
         log = new AILogic(IO.getMemory());
         logThread = new Thread(log, "logic");
+        initialNaming = IO.getMemory().getInitialNaming();
         // A machine without a supported network card must still start USB and the desktop
         try {
             NetInit.init(IO.getMemory().getInitialNaming(), new String[]{"NET"});
         } catch (Throwable t) {
             Debug.out.println("AI: no network yet: " + t.getMessage());
         }
-        PCIAccess pci = (PCIAccess)IO.getMemory().getInitialNaming().lookup("PCIAccess");
-        SleepManager sleepManager = (SleepManager)IO.getMemory().getInitialNaming().lookup("SleepManager");
+        PCIAccess pci = (PCIAccess)initialNaming.lookup("PCIAccess");
+        SleepManager sleepManager = (SleepManager)initialNaming.lookup("SleepManager");
         // There is no driver for xHCI (USB 3.0): on Intel chipsets the USB 2.0 ports go to EHCI then
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
             PCIDevice dev = pci.getDeviceAt(i);
@@ -81,13 +84,12 @@ public final class AI
         // a mass storage device with a FatFileSystem, and a network adapter if there is no network card
         USBInputStarter input = new USBInputStarter("USBInput");
         USBStorageMount storage = new USBStorageMount();
-        USBNetworkStarter network = new USBNetworkStarter(IO.getMemory().getInitialNaming(), "NET");
-        BluetoothStarter bluetooth = new BluetoothStarter(input, storage,
-            (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
-        hotplug = new USBHotplugMonitor((TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+        USBNetworkStarter network = new USBNetworkStarter(initialNaming, "NET");
+        timerManager = (TimerManager)initialNaming.lookup("TimerManager");
+        BluetoothStarter bluetooth = new BluetoothStarter(input, storage, timerManager);
+        hotplug = new USBHotplugMonitor(timerManager);
         // The console output goes to bootlog.txt on the USB stick
-        bootLog = new BootLogSaver(IO.getMemory().getInitialNaming(), storage,
-            (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+        bootLog = new BootLogSaver(initialNaming, storage, timerManager);
         // EHCI (USB 2.0) first: it gives the full- and low-speed devices to its companion
         // controllers, which find them when they start below
         for(int i = 0; i < pci.getNumberOfDevices(); i++){
@@ -140,14 +142,13 @@ public final class AI
         }
         // A wireless card, if there is no other network and the USB stick has the directory "wifi"
         try {
-            wifi = WiFiStarter.prepare(IO.getMemory().getInitialNaming(), pci,
+            wifi = WiFiStarter.prepare(initialNaming, pci,
                 storage.isMounted() ? storage.getFileSystem() : null, "NET");
         } catch (Throwable t) {
             Debug.out.println("AI: continuing without WiFi: " + t);
         }
         try {
-            NetworkService.start(wifi,
-                (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+            NetworkService.start(wifi, timerManager);
         } catch (Throwable t) {
             Debug.out.println("AI: continuing without the network manager: " + t);
         }
@@ -178,8 +179,7 @@ public final class AI
     public void start()
     {
         try {
-            AlarmClockService.start(
-                (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+            AlarmClockService.start(timerManager);
             logThread.start();
             IO.start();
             hotplug.start();
@@ -188,8 +188,7 @@ public final class AI
                 wifi.start();
             }
             if (sound != null && !sound.isEmpty()) {
-                SoundService.start(sound,
-                    (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+                SoundService.start(sound, timerManager);
             }
             // Verify the USB mass storage mount (waits for the USBFS portal)
             /*new Thread(new Runnable() {
@@ -213,7 +212,7 @@ public final class AI
             }
             }, "LargeFileTest").start();*/
             System.out.println("AI running...");
-            jx.init.Main.init(IO.getMemory().getInitialNaming());
+            jx.init.Main.init(initialNaming);
         } catch (Exception ex) {
             //Logger.getLogger(AI.class.getName()).log(Level.SEVERE, null, ex);
         }
