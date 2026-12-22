@@ -46,6 +46,7 @@ final class Htt extends MessageHandler {
     private static final int T2H_PEER_UNMAP = 4;
     private static final int T2H_TX_COMPLETE = 7;
     private static final int T2H_SECURITY = 0x0B;
+    private static final int T2H_MGMT_TX_COMPLETE = 0x0E;
     private static final int T2H_RX_IN_ORDER = 0x12;
 
     // Received frames
@@ -306,6 +307,9 @@ final class Htt extends MessageHandler {
                 break;
             case T2H_TX_COMPLETE:
                 complete(data, offset, length);
+                break;
+            case T2H_MGMT_TX_COMPLETE:
+                mgmtComplete(data, offset, length);
                 break;
             case T2H_RX_IN_ORDER:
                 receive(data, offset, length);
@@ -612,14 +616,15 @@ final class Htt extends MessageHandler {
         final CopyEngine engine = hardware.getEngine(4);
         while (txState[txNext] == READY && engine.free() >= 2) {
             final int slot = txNext;
-            final int address = txBuffers.getStartAddress() + slot * TX_SIZE;
+            final int base = slot * TX_SIZE;
+            final int address = txBuffers.getStartAddress() + base;
             txTime[slot] = platform.now();
             txState[slot] = SENT;
             txSent++;
-            txDebug("send slot " + slot + ", id=" + txBuffers.getLittleEndian16(address + TX_MESSAGE + 14)
-                + ", flags0=0x" + Platform.hex(txBuffers.get8(address + TX_MESSAGE + 9))
-                + ", flags1=0x" + Platform.hex(txBuffers.getLittleEndian16(address + TX_MESSAGE + 10))
-                + ", len=" + txBuffers.getLittleEndian32(address + 4)
+            txDebug("send slot " + slot + ", id=" + txBuffers.getLittleEndian16(base + TX_MESSAGE + 14)
+                + ", flags0=0x" + Platform.hex(txBuffers.get8(base + TX_MESSAGE + 9))
+                + ", flags1=0x" + Platform.hex(txBuffers.getLittleEndian16(base + TX_MESSAGE + 10))
+                + ", len=" + txBuffers.getLittleEndian32(base + 4)
                 + ", prefetch=" + txLength[slot]);
             engine.send(address + TX_MESSAGE, TX_MESSAGE_LENGTH, 0, true);
             engine.send(address + TX_FRAME, txLength[slot], 0, false);
@@ -653,5 +658,25 @@ final class Htt extends MessageHandler {
             }
         }
         txDebug("complete status=" + status + ", count=" + count + ", slots=" + slots);
+    }
+
+    /** Management frames are acknowledged by a separate message (htt_mgmt_tx_completion) */
+    private void mgmtComplete(byte[] data, int offset, int length) {
+        if (length < 12) {
+            return;
+        }
+        final int slot = Le.get32(data, offset + 4);
+        final int status = Le.get32(data, offset + 8);
+        txDebug("mgmt complete slot " + slot + ", status=" + status);
+        if (slot >= 0 && slot < TX_SLOTS && txState[slot] == SENT) {
+            if (status == 0) {
+                sentFrames++;
+            } else {
+                failedFrames++;
+            }
+            txResult[slot] = status;
+            txState[slot] = FREE;
+            txCompleted++;
+        }
     }
 }
