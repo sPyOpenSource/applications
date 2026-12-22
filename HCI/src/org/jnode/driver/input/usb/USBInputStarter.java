@@ -26,6 +26,8 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
      * handlers.
      *
      * @param buttons the buttons that are down: bit 0 left, 1 right, 2 middle
+     * @param dx
+     * @param dy
      */
     public void mouse(int buttons, int dx, int dy) {
         final IRQ irq = (IRQ) InitialNaming.getInitialNaming().lookup("IRQ");

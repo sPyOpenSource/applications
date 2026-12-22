@@ -50,6 +50,7 @@ public final class WiFiStarter implements Runnable {
      * Look for the card and the files.
      *
      * @param naming the naming that has the TimerManager
+     * @param pci
      * @param fs the files on the USB stick, null without a stick
      * @param portalName the name of the portal for the network
      * @return null if there is nothing to start
@@ -99,7 +100,8 @@ public final class WiFiStarter implements Runnable {
         return starter;
     }
 
-    /** Why prepare() has found a card but does not use it, or null */
+    /** Why prepare() has found a card but does not use it, or null
+     * @return  */
     public static String getProblem() {
         return problem;
     }
@@ -172,7 +174,8 @@ public final class WiFiStarter implements Runnable {
         driver.scan();
     }
 
-    /** Counts the lists that getNetworks() has given */
+    /** Counts the lists that getNetworks() has given
+     * @return  */
     public int getScanCount() {
         return driver.getScanCount();
     }
@@ -182,7 +185,11 @@ public final class WiFiStarter implements Runnable {
         return driver.getNetworks();
     }
 
-    /** @return see NetworkControl.connect() */
+    /**
+     * @param name *  @return see NetworkControl.connect()
+     * @param password
+     * @param save
+     * @return  */
     public String connect(String name, String password, boolean save) {
         final WiFiConfig config = new WiFiConfig(getBytes(name), getBytes(password));
         if (config.getProblem() == null) {
