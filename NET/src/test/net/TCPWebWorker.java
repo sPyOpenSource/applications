@@ -13,6 +13,7 @@ import java.net.Socket;
 import jx.certbot.CertStore;
 import jx.certbot.Challenges;
 import jx.fs.*;
+import org.jnode.driver.net.ath10k.WiFiStarter;
 import java.util.*;
 
 public class TCPWebWorker {
@@ -116,7 +117,10 @@ public class TCPWebWorker {
 	sock.close();
     }
 
-    /** The directory with the private keys is not for visitors, in whatever way they spell it */
+    /** The keys of the paired Bluetooth mice, see org.jnode.driver.bluetooth.StickFiles */
+    private static final String BLUETOOTH_KEYS = "btkeys";
+
+    /** The directories with the private keys and with the WiFi password are not for visitors, in whatever way they spell it */
     static boolean isPrivate(String path) {
         StringTokenizer parts = new StringTokenizer(path, "/\\");
         while (parts.hasMoreTokens()) {
@@ -125,7 +129,9 @@ public class TCPWebWorker {
             while (end > 0 && (part.charAt(end - 1) == '.' || part.charAt(end - 1) <= ' ')) {
                 end--;
             }
-            if (part.substring(0, end).equals(CertStore.DIRECTORY)) {
+            String name = part.substring(0, end);
+            if (name.equals(CertStore.DIRECTORY) || name.equals(WiFiStarter.DIRECTORY)
+                || name.equals(BLUETOOTH_KEYS)) {
                 return true;
             }
         }

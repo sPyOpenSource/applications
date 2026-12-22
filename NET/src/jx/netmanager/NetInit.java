@@ -62,6 +62,11 @@ public class NetInit implements jx.net.NetInit, Service {
     private static final int FIRST_ATTEMPTS = 5;
     private static final int MORE_ATTEMPTS = 15;
 
+    /** The network that was started last, null if there is none */
+    private static volatile NetInit current;
+    private volatile boolean asking;
+    private volatile boolean answered;
+
     // Data link layer
     Ether ether;
     
@@ -140,7 +145,59 @@ public class NetInit implements jx.net.NetInit, Service {
         return client == null ? 0 : client.currentTimeSeconds();
     }
 
+    public static NetInit getCurrent() {
+        return current;
+    }
+
+    /** The addresses, some lines of text for the user */
+    public String getDescription() {
+        final byte[] mac = ether.getMacAddress();
+        int bits = 0;
+        for (int i = 0; i < mac.length; i++) {
+            bits |= mac[i];
+        }
+        if (bits == 0) {
+            return "There is no network card."; // init starts the network without one, too
+        }
+        final StringBuffer s = new StringBuffer();
+        final IPAddress own = localAddress;
+        final IPAddress router = gateway;
+        final byte[][] servers = nameServers;
+        if (asking) {
+            s.append("Asking for an address...");
+        } else {
+            s.append("Address: ").append(own == null ? "none" : own.toString());
+            if (!answered) {
+                s.append(" (no DHCP server has answered)");
+            }
+        }
+        if (router != null) {
+            s.append("\nGateway: ").append(router.toString());
+        }
+        if (servers != null && servers.length > 0) {
+            s.append("\nName server: ");
+            for (int i = 0; i < servers.length; i++) {
+                s.append(i == 0 ? "" : ", ").append(new IPv4Address(servers[i]).toString());
+            }
+        }
+        s.append("\nCard: ");
+        for (int i = 0; i < mac.length; i++) {
+            s.append(i == 0 ? "" : ":").append("0123456789abcdef".charAt(mac[i] >> 4 & 15));
+            s.append("0123456789abcdef".charAt(mac[i] & 15));
+        }
+        return s.toString();
+    }
+
     private void configure(int attempts) throws Exception {
+        asking = true;
+        try {
+            askForAddress(attempts);
+        } finally {
+            asking = false;
+        }
+    }
+
+    private void askForAddress(int attempts) throws Exception {
         final int id = 2000;
         IPAddress address = null;
         gateway = null;
@@ -179,6 +236,7 @@ public class NetInit implements jx.net.NetInit, Service {
                 clientSocket.close();
             }
         }
+        answered = address != null;
         if (address == null) {
             address = (localAddress != null) ? localAddress : FALLBACK_ADDRESS;
             Debug.out.println("BOOTP/DHCP failed, using address " + address.toString());
@@ -474,6 +532,7 @@ public class NetInit implements jx.net.NetInit, Service {
 		bufs[i] = memMgr.alloc(1514);
 	    }
 	    netinstance = new jx.netmanager.NetInit(nic, timerManager, bufs, connected ? null : FALLBACK_ADDRESS);
+	    current = netinstance;
 	    InitialNaming.getInitialNaming().registerPortal(netinstance, portalName);
 	    return netinstance;
 	} catch(Exception e) {

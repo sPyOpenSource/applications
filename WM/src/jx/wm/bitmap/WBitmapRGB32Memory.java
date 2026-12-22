@@ -577,9 +577,10 @@ public class WBitmapRGB32Memory extends WBitmapMemory
 		if (!cTmpSrc.isValid())
 			return;
 
-		if (cTmpSrc.width() < cDraw.width())
+		// stretched to all of cDst, only a single pixel is not
+		if (cTmpSrc.width() == 0)
 			cDraw.m_nX1 = cDraw.m_nX0 + cTmpSrc.width ();
-		if (cTmpSrc.height() < cDraw.height())
+		if (cTmpSrc.height() == 0)
 			cDraw.m_nY1 = cDraw.m_nY0 + cTmpSrc.height ();
 		
 		boolean bStretch = false;

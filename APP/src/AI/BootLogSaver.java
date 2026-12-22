@@ -35,6 +35,8 @@ public final class BootLogSaver implements Runnable, TimerHandler {
     private static final int CHUNK = 32768;
     private static final int RETRY_DELAY = 5;
     private static final int MAX_FAILURES = 5;
+    /** Of the file that saveError() makes */
+    private static final int MAX_NAME = 100;
     private static final int MODE = InodeImpl.S_IWUSR | InodeImpl.S_IRUGO;
 
     private static final Object WAITING = new Object();
@@ -75,7 +77,12 @@ public final class BootLogSaver implements Runnable, TimerHandler {
         this.wakeup.activateListMode();
     }
 
+    /**
+     * Saves what is there first, in the calling thread: the window manager and its graphics driver
+     * start after this, and if they hang the machine the log of the boot is on the stick.
+     */
     public void start() {
+        save();
         new Thread(this, "BootLog").start();
     }
 
@@ -138,7 +145,27 @@ public final class BootLogSaver implements Runnable, TimerHandler {
             if (failures == 1 || failures == MAX_FAILURES) {
                 Debug.out.println("BootLog: cannot write " + FILE_NAME + ": " + t
                     + (failures == MAX_FAILURES ? ", giving up on this stick" : ", trying again"));
+                saveError(t);
             }
+        }
+    }
+
+    /**
+     * A stick can take a directory entry and still refuse the data, so the reason goes into the
+     * name of an empty file.
+     */
+    private void saveError(Throwable t) {
+        final String reason = " " + t.getMessage();
+        final StringBuffer name = new StringBuffer("bootlog-error");
+        for (int i = 0; i < reason.length() && name.length() < MAX_NAME; i++) {
+            final char c = reason.charAt(i);
+            final boolean plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+            name.append(plain ? c : '-');
+        }
+        try {
+            storage.getFileSystem().getCwdNode().create(name.toString() + ".txt", MODE);
+        } catch (Throwable t2) {
+            Debug.out.println("BootLog: cannot save the reason either: " + t2);
         }
     }
 
@@ -184,16 +211,17 @@ public final class BootLogSaver implements Runnable, TimerHandler {
 
     private void append() throws Exception {
         while (true) {
+            int next = logPos;
             int n = log.readLog(logPos, buf, 0, CHUNK);
             if (n < 0) {
                 // More output than the kernel keeps came between two saves
                 final int start = log.getLogStart();
                 n = toBytes("\n[BootLog: " + (start - logPos) + " bytes of the log are lost]\n");
-                logPos = start;
+                next = start;
             } else if (n == 0) {
                 return;
             } else {
-                logPos += n;
+                next += n;
             }
             mem.copyFromByteArray(buf, 0, 0, n);
             final int written = file.write(mem, filePos, n);
@@ -201,6 +229,8 @@ public final class BootLogSaver implements Runnable, TimerHandler {
                 throw new Exception("wrote " + written + " of " + n + " bytes");
             }
             filePos += n;
+            // Only now: after a failed write the same text is written again
+            logPos = next;
         }
     }
 

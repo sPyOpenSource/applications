@@ -372,6 +372,9 @@ public class JXListPeer
 
     public void removeAll() {
 	items = new Vector();
+	cursor = 0;
+	offset = 0;
+	markStart = -1;
     }
 
     public void clear() {

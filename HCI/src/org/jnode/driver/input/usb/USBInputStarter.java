@@ -1,6 +1,7 @@
 package org.jnode.driver.input.usb;
 
 import jx.zero.Debug;
+import jx.zero.IRQ;
 import jx.zero.InitialNaming;
 
 import org.jnode.driver.bus.usb.USBConfiguration;
@@ -18,6 +19,19 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
 
     public USBInputStarter(String portalName) {
         InitialNaming.getInitialNaming().registerPortal(queue, portalName);
+    }
+
+    /**
+     * A movement of a mouse that is not at USB itself, such as a Bluetooth mouse. Not for interrupt
+     * handlers.
+     *
+     * @param buttons the buttons that are down: bit 0 left, 1 right, 2 middle
+     */
+    public void mouse(int buttons, int dx, int dy) {
+        final IRQ irq = (IRQ) InitialNaming.getInitialNaming().lookup("IRQ");
+        irq.disableAll();
+        queue.mouse(buttons, dx, dy);
+        irq.enableAll();
     }
 
     @Override

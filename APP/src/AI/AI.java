@@ -4,6 +4,7 @@ import jx.devices.pci.PCIAccess;
 import jx.devices.pci.PCICodes;
 import jx.devices.pci.PCIDevice;
 import jx.netmanager.NetInit;
+import jx.netmanager.NetworkService;
 
 import jx.timer.TimerManager;
 
@@ -15,12 +16,14 @@ import jx.zero.debug.DebugPrintStream;
 import jx.zero.timer.SleepManager;
 
 import org.jnode.driver.block.usb.storage.scsi.USBStorageMount;
+import org.jnode.driver.bluetooth.BluetoothStarter;
 import org.jnode.driver.bus.usb.USBHotplugMonitor;
 import org.jnode.driver.bus.usb.USBHubMonitor;
 import org.jnode.driver.bus.usb.ehci.EHCIDriver;
 import org.jnode.driver.bus.usb.ehci.EHCIHandoff;
 import org.jnode.driver.bus.usb.uhci.UHCIDriver;
 import org.jnode.driver.input.usb.USBInputStarter;
+import org.jnode.driver.net.ath10k.WiFiStarter;
 import org.jnode.driver.net.usb.USBNetworkStarter;
 import org.jnode.driver.sound.IntelSoundDevices;
 
@@ -47,6 +50,7 @@ public final class AI
     private final USBHotplugMonitor hotplug;
     private final BootLogSaver bootLog;
     private IntelSoundDevices sound;
+    private WiFiStarter wifi;
 
     /**
      * Constructor for objects of class AI
@@ -78,6 +82,8 @@ public final class AI
         USBInputStarter input = new USBInputStarter("USBInput");
         USBStorageMount storage = new USBStorageMount();
         USBNetworkStarter network = new USBNetworkStarter(IO.getMemory().getInitialNaming(), "NET");
+        BluetoothStarter bluetooth = new BluetoothStarter(input, storage,
+            (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
         hotplug = new USBHotplugMonitor((TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
         // The console output goes to bootlog.txt on the USB stick
         bootLog = new BootLogSaver(IO.getMemory().getInitialNaming(), storage,
@@ -94,6 +100,7 @@ public final class AI
                 monitor.addAttachListener(storage);
                 monitor.addAttachListener(network);
                 monitor.addAttachListener(input);
+                monitor.addAttachListener(bluetooth);
                 monitor.startMonitor();
                 hotplug.add(monitor);
             } catch (Throwable t) {
@@ -123,12 +130,26 @@ public final class AI
                     monitor.addAttachListener(storage);
                     monitor.addAttachListener(network);
                     monitor.addAttachListener(input);
+                    monitor.addAttachListener(bluetooth);
                     monitor.startMonitor();
                     hotplug.add(monitor);
                 } catch (Throwable t) {
                     Debug.out.println("AI: continuing without a USB controller: " + t.getMessage());
                 }
             }
+        }
+        // A wireless card, if there is no other network and the USB stick has the directory "wifi"
+        try {
+            wifi = WiFiStarter.prepare(IO.getMemory().getInitialNaming(), pci,
+                storage.isMounted() ? storage.getFileSystem() : null, "NET");
+        } catch (Throwable t) {
+            Debug.out.println("AI: continuing without WiFi: " + t);
+        }
+        try {
+            NetworkService.start(wifi,
+                (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
+        } catch (Throwable t) {
+            Debug.out.println("AI: continuing without the network manager: " + t);
         }
         network.startWithoutAdapter();
         try {
@@ -163,6 +184,9 @@ public final class AI
             IO.start();
             hotplug.start();
             bootLog.start();
+            if (wifi != null) {
+                wifi.start();
+            }
             if (sound != null && !sound.isEmpty()) {
                 SoundService.start(sound,
                     (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));

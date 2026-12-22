@@ -71,7 +71,7 @@ public class USBStorageBlockIO implements BlockIO {
         try {
             driver.readBlocks(startSector, numberOfSectors, buf, 0);
         } catch (IOException e) {
-            throw new Error("Read failed", e);
+            throw new Error(e.getMessage(), e);
         }
     }
 
@@ -82,7 +82,7 @@ public class USBStorageBlockIO implements BlockIO {
         try {
             driver.writeBlocks(startSector, numberOfSectors, buf, 0);
         } catch (IOException e) {
-            throw new Error("Write failed", e);
+            throw new Error(e.getMessage(), e);
         }
     }
 
