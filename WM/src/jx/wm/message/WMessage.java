@@ -17,6 +17,10 @@ public class WMessage
 	public static final int WINDOW_SHOW 	= 0x10;
 	public static final int QUIT			= 0x20;
 	public static final int REQUEST_CLOSE	= 0x40;
+	/** To the task bar: the list of windows, a title or the active window changed */
+	public static final int WINDOW_LIST_CHANGED	= 0x41;
+	/** To the task bar: open the start menu */
+	public static final int OPEN_START_MENU	= 0x42;
 	
 	public WMessage (int nCode)
 	{

@@ -18,7 +18,7 @@ public class ListenerDisplay
     public ListenerDisplay() {
 	ta = new TextArea(15, 50);
 	ta.setEditable(false);
-	b = new Button("reset output");
+	b = new Button("Clear");
 	b.setActionCommand(command);
 	b.addActionListener(this);
 	ExtendedPanel p1 = new ExtendedPanel(ExtendedPanel.BORDER_ETCHED, null);
@@ -30,14 +30,19 @@ public class ListenerDisplay
 	p1.add(p2, BorderLayout.NORTH);
 	p1.add(p3, BorderLayout.SOUTH);
 
-	f = new Frame("Listener output");
+	f = new Frame("Demo events");
 	f.add(p1);
 	f.pack();
 
 	Dimension s = Toolkit.getDefaultToolkit().getScreenSize();
 	Rectangle r = f.getBounds();
-	f.setBounds(s.width - r.width, 20, r.width, r.height);
+	f.setBounds(s.width - r.width - 10, 40, r.width, r.height);
 	f.setResizable(false);
+	f.addWindowListener(new WindowAdapter() {
+		public void windowClosing(WindowEvent e) {
+		    f.setVisible(false);
+		}
+	    });
     }
 
     

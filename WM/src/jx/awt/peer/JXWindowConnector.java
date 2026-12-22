@@ -22,6 +22,9 @@ public class JXWindowConnector
     /** The peer that belongs to this Connector */
     private JXWindowPeer parentPeer;
     
+    private TaskBarListener taskBarListener;
+    /** The mouse was pressed in this active window with a menu open: that only closes the menu */
+    private boolean pressClosedMenu = false;
     private boolean isActive = false;
     private boolean menuRange = false;
     private int lastPressedButton = 0;
@@ -76,6 +79,36 @@ public class JXWindowConnector
 	else
 	    flags |= WindowFlags.WND_NOT_RESIZABLE;
 	setFlags(new WindowFlags(flags));
+    }
+
+    /**
+     * Turns on window flags, such as WindowFlags.WND_BACKMOST.
+     */
+    public void addFlags(int newFlags) {
+	flags |= newFlags;
+	setFlags(new WindowFlags(flags));
+    }
+
+    /** Who gets the messages of the window manager for the task bar */
+    public void setTaskBarListener(TaskBarListener listener) {
+	taskBarListener = listener;
+    }
+
+    @Override
+    public void handleMessage(jx.wm.message.WMessage msg) {
+	if (taskBarListener == null)
+	    return;
+	if (msg.getCode() == jx.wm.message.WMessage.WINDOW_LIST_CHANGED)
+	    taskBarListener.windowListChanged();
+	else if (msg.getCode() == jx.wm.message.WMessage.OPEN_START_MENU)
+	    taskBarListener.openStartMenu();
+    }
+
+    /** Tells whether the component is in this window. */
+    private boolean owns(Component c) {
+	while (c != null && c != parent)
+	    c = c.getParent();
+	return c != null;
     }
 
     /**
@@ -254,10 +287,10 @@ public class JXWindowConnector
 		    lastPressedKey = eKeyCode.getValue();
 		}
 		// forward key to focused component
-		/*if (c != null)
+		if (validTarget(c))
 		    ((JXComponentPeer) c.getPeer()).keyPressed(eKeyCode.getValue(),
 							       eRawCode.getValue(),
-							       eQualifiers.getValue());*/
+							       eQualifiers.getValue());
 	    }
 	}
     }
@@ -285,8 +318,8 @@ public class JXWindowConnector
 		// find actual focus
 		Component c = toolkit.getFocusHandler().getFocusedComponent();
 		// forward key to focused component
-		if (c != null) {
-		    /*if (lastPressedKey == eKeyCode.getValue())
+		if (validTarget(c)) {
+		    if (lastPressedKey == eKeyCode.getValue())
 			((JXComponentPeer) c.getPeer()).keyClicked(eKeyCode.getValue(),
 								   eRawCode.getValue(),
 								   eQualifiers.getValue());
@@ -294,7 +327,7 @@ public class JXWindowConnector
 			((JXComponentPeer) c.getPeer()).keyReleased(eKeyCode.getValue(),
 								    eRawCode.getValue(),
 								    eQualifiers.getValue(),
-								    (target == c));*/
+								    (target == c));
 		}
 		lastPressedKey = 0;
 	    }
@@ -312,6 +345,19 @@ public class JXWindowConnector
 		"/" + cMousePos.Y() + ", Button: " + nButton +
 		").");*/
 	if (!isActive) return;
+
+	if (pressClosedMenu) {
+	    pressClosedMenu = false;
+	    return;
+	}
+	// a click beside an open popup menu closes it
+	if (toolkit.getMenuHandler().isPopupMenuOpen()) {
+	    if (parent != null && cMousePos.X() >= 0 && cMousePos.Y() >= 0 &&
+		cMousePos.X() < parent.getWidth() + componentOffsetX &&
+		cMousePos.Y() < parent.getHeight() + componentOffsetY)
+		toolkit.getMenuHandler().deleteOpenMenus();
+	    return;
+	}
 	
 	if (inMenuRange(cMousePos.X(), cMousePos.Y()) && !toolkit.getMenuHandler().isPopupMenuOpen()) {
 	    // forward mouse event to menu bar
@@ -481,6 +527,8 @@ public class JXWindowConnector
 	// close all open menu windows
 	MenuHandler mh = toolkit.getMenuHandler();
 	if (mh.isMenuOpen()) {
+	    // the window manager sends this message before each press of a mouse button
+	    pressClosedMenu = bActivated && isActive && mh.isPopupMenuOpen();
 	    mh.deleteOpenMenus();
 	    parentPeer.resetMenuBar();
 	}
@@ -492,14 +540,18 @@ public class JXWindowConnector
 	
 	isActive = bActivated;
 	if (isActive) {
-	    // get focus if lost
-	    if (lastFocusedTarget == null)
-		parent.requestFocus();
+	    // get focus if lost; a dialog may have chosen a component before it was shown
+	    if (lastFocusedTarget == null) {
+		if (!owns(toolkit.getFocusHandler().getFocusedComponent()))
+		    parent.requestFocus();
+	    }
 	    else
 		lastFocusedTarget.requestFocus();
 	} else {
 	    // save this focused component
-	    lastFocusedTarget = toolkit.getFocusHandler().getFocusedComponent();
+	    Component focused = toolkit.getFocusHandler().getFocusedComponent();
+	    if (owns(focused))
+		lastFocusedTarget = focused;
 	}
 	parentPeer.windowActivated(isActive);
     }

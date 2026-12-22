@@ -1096,7 +1096,7 @@ public class Container extends Component
 	if (component[j] instanceof Container)
 	  {
 	    Component c = component[j];
-	    //c = c.findNextFocusComponent (null);
+	    c = c.findNextFocusComponent (null);
 	    if (c != null)
 	      return c;
 	  }

@@ -27,9 +27,12 @@ public class ScreenBackground
 					  scr.width,
 					  scr.height);
 	add(ic1);
-	pack();
-	// hide border
+	addNotify();
+	// hide border, before the size is set: a title bar would push the window down
 	((jx.awt.peer.JXFramePeer) getPeer()).showBorder(false);
+	// programs may have opened their windows already: stay behind them
+	((jx.awt.peer.JXFramePeer) getPeer()).addWindowFlags(jx.wm.WindowFlags.WND_BACKMOST);
+	pack();
 	// set size to whole screen
 	setBounds(0, 0, scr.width, scr.height);
 	// close waiting window and show frame

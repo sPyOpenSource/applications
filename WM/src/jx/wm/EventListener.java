@@ -13,11 +13,19 @@ public class EventListener
     }
     public void handleKeyUp (int nKeyCode)
     {
-            m_cWindowManager.handleKeyUp (nKeyCode);
+	try {
+	    m_cWindowManager.handleKeyUp (nKeyCode);
+	} catch (Throwable t) {
+	    failed(t);
+	}
     }
     public void handleKeyDown (int nKeyCode)
     {
-            m_cWindowManager.handleKeyDown (nKeyCode);
+	try {
+	    m_cWindowManager.handleKeyDown (nKeyCode);
+	} catch (Throwable t) {
+	    failed(t);
+	}
     }
     public void dispatchEvent (jx.wm.message.WMessage cEvent)
     {
@@ -25,18 +33,40 @@ public class EventListener
     }
     public void handleMouseDown (int nButton)
     {
-            m_cWindowManager.handleMouseDown (nButton);
+	try {
+	    m_cWindowManager.handleMouseDown (nButton);
+	} catch (Throwable t) {
+	    failed(t);
+	}
     }
     public void handleMouseUp (int nButton)
     {
-            m_cWindowManager.handleMouseUp (nButton);
+	try {
+	    m_cWindowManager.handleMouseUp (nButton);
+	} catch (Throwable t) {
+	    failed(t);
+	}
     }
     public void handleMouseMoved (int nDeltaX, int nDeltaY)
     {
-            m_cWindowManager.handleMouseMoved (nDeltaX, nDeltaY);
+	try {
+	    m_cWindowManager.handleMouseMoved (nDeltaX, nDeltaY);
+	} catch (Throwable t) {
+	    failed(t);
+	}
     }
     public void handleMousePosition (int nPosX, int nPosY)
     {
-	m_cWindowManager.handleMousePosition (nPosX, nPosY);
+	try {
+	    m_cWindowManager.handleMousePosition (nPosX, nPosY);
+	} catch (Throwable t) {
+	    failed(t);
+	}
+    }
+
+    /** One event is lost, but the thread of the keyboard or mouse goes on. */
+    private static void failed(Throwable t)
+    {
+	jx.zero.Debug.out.println("Input event failed: " + t);
     }
 }

@@ -88,7 +88,12 @@ public class WView
 	WBitmap		m_cBitmap;
 	
 	boolean		m_bHasInvalidRegs;
-	boolean		m_bBackdrop;
+	/** Siblings are stacked by layer: the background, windows, the task bar, menus */
+	static final int LAYER_BACK   = 0;
+	static final int LAYER_NORMAL = 1;
+	static final int LAYER_PANEL  = 2;
+	static final int LAYER_POPUP  = 3;
+	int			m_nLayer = LAYER_NORMAL;
 	boolean		m_bFontPaletteValid;
 	boolean		m_bIsUpdating;
 	boolean		m_bIsAddedToFont;
@@ -222,7 +227,6 @@ public class WView
 		m_bIsUpdating       	= false;
 		m_bHasInvalidRegs   	= true;
 		m_nLevel            	= 0;
-		m_bBackdrop         	= false;
 		m_bIsAddedToFont    	= false;
 		m_nDrawingMode		= new DrawingMode (DrawingMode.DM_COPY);
 		m_cDeltaMove        	= new PixelPoint (0,0);
@@ -939,6 +943,8 @@ public class WView
 		WRegion cReg = getRegion();		
   		if (cReg == null) 
   			return;
+		// A copy: a large picture takes long, and another thread may end an update meanwhile
+		cReg = new WRegion (cReg);
 
   		PixelPoint cTopLeft = convertToRoot (new PixelPoint (0,0));
 		if (m_cParent != null && m_cBitmap != m_cParent.m_cBitmap)
@@ -1037,83 +1043,24 @@ public class WView
 			return;
 		}
 		cChild.m_bIsAdded = true;
-		if (null == m_cBottomChild && null == m_cTopChild)
-		{
-			m_cBottomChild = cChild;
+		/* the lowest sibling that stays in front of the child: as topmost child
+		   it goes in front of its own layer, else behind it */
+		WView cAbove = m_cBottomChild;
+		while (cAbove != null && (cAbove.m_nLayer < cChild.m_nLayer ||
+				(bTopmost && cAbove.m_nLayer == cChild.m_nLayer)))
+			cAbove = cAbove.m_cHigherSibling;
+		WView cBelow = cAbove != null ? cAbove.m_cLowerSibling : m_cTopChild;
+
+		cChild.m_cHigherSibling = cAbove;
+		cChild.m_cLowerSibling = cBelow;
+		if (cAbove != null)
+			cAbove.m_cLowerSibling = cChild;
+		else
 			m_cTopChild = cChild;
-			cChild.m_cLowerSibling = null;
-			cChild.m_cHigherSibling = null;
-		} else {
-			if (bTopmost)
-			{
-				if (cChild.m_bBackdrop == false)
-				{
-					if (null != m_cTopChild)
-						m_cTopChild.m_cHigherSibling = cChild;
-					cChild.m_cLowerSibling = m_cTopChild;
-					m_cTopChild = cChild;
-					cChild.m_cHigherSibling = null;
-				} else {
-					WView cTmp;
-	
-					for (cTmp = m_cBottomChild; cTmp != null;
-							 cTmp = cTmp.m_cHigherSibling)
-					{
-						if (cTmp.m_bBackdrop == false)
-							break;
-					}
-					if (cTmp != null)
-					{
-						cChild.m_cHigherSibling = cTmp;
-						cChild.m_cLowerSibling = cTmp.m_cLowerSibling;
-						cTmp.m_cLowerSibling = cChild;
-						if (cChild.m_cLowerSibling != null)
-							cChild.m_cLowerSibling.m_cHigherSibling = cChild;
-						else
-							m_cBottomChild = cChild;
-					} else {
-						m_cTopChild.m_cHigherSibling = cChild;
-						cChild.m_cLowerSibling = m_cTopChild;
-						m_cTopChild = cChild;
-						cChild.m_cHigherSibling = null;
-					}
-				}
-                        } else {
-				if (cChild.m_bBackdrop)
-				{
-					if (null != m_cBottomChild)
-					{
-						m_cBottomChild.m_cLowerSibling = cChild;
-					}
-					cChild.m_cHigherSibling = m_cBottomChild;
-					m_cBottomChild = cChild;
-					cChild.m_cLowerSibling = null;
-				} else {
-					WView cTmp;
-	
-					for (cTmp = m_cBottomChild; cTmp != null; cTmp = cTmp.m_cHigherSibling)
-					{
-						if (cTmp.m_bBackdrop == false)
-							break;
-					}
-					if (cTmp != null)
-					{
-						cChild.m_cHigherSibling = cTmp;
-						cChild.m_cLowerSibling = cTmp.m_cLowerSibling;
-						cTmp.m_cLowerSibling = cChild;
-						if (cChild.m_cLowerSibling != null)
-							cChild.m_cLowerSibling.m_cHigherSibling = cChild;
-						else
-							m_cBottomChild = cChild;
-					} else {
-						m_cTopChild.m_cHigherSibling = cChild;
-						cChild.m_cLowerSibling = m_cTopChild;
-						m_cTopChild = cChild;
-						cChild.m_cHigherSibling = null;
-					}
-				}
-			}
-		}
+		if (cBelow != null)
+			cBelow.m_cHigherSibling = cChild;
+		else
+			m_cBottomChild = cChild;
 		cChild.setBitmap (m_cBitmap);
 		cChild.m_cParent = this;
 	
@@ -1140,6 +1087,12 @@ public class WView
 	  	if (m_cParent != null) 
   			m_cParent.removeChild (this);
 	}
+	/** Nothing of the same layer is in front of this view, and nothing of a higher one behind it */
+	boolean isInFront ()
+	{
+		return (m_cHigherSibling == null || m_cHigherSibling.m_nLayer > m_nLayer)
+			&& (m_cLowerSibling == null || m_cLowerSibling.m_nLayer <= m_nLayer);
+	}
 	void moveToFront ()
 	{
 		WView cParent;
@@ -1148,7 +1101,7 @@ public class WView
 		
 		if ((cParent = m_cParent) == null)
 			return;
-		if (m_cParent.m_cTopChild == this)
+		if (isInFront ())
 			return;
 		cParent.removeChild (this);
 		cParent.addChild (this, true);

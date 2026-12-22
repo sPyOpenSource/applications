@@ -1,6 +1,8 @@
 package jx.wm;
 
 import jx.devices.fb.*;
+import jx.zero.IRQ;
+import jx.zero.InitialNaming;
 
 class WSprite
 {
@@ -10,6 +12,10 @@ class WSprite
 	private static WSprite s_cHead = null;
 	private static WSprite s_cTail 	= null;
 	private static int s_nHideCount = 0;
+
+	/** For lock(): "synchronized" has no effect on this system */
+	private static final IRQ s_cIRQ = (IRQ) InitialNaming.getInitialNaming().lookup ("IRQ");
+	private static boolean s_bLocked = false;
 
 	private WSprite m_cPrev = null;
 	private WSprite m_cNext	= null;
@@ -92,6 +98,31 @@ class WSprite
 			s_cTail = this;
 
 	}
+	/**
+	 * Every window has a thread that hides and shows the sprites around its drawing. Only one at
+	 * a time may do so: otherwise one erases a sprite while another still saves the screen
+	 * behind it, and a piece of an old background stays on the screen.
+	 * Not to be nested, and not for interrupt handlers.
+	 */
+	private static void lock ()
+	{
+		while (true)
+		{
+			s_cIRQ.disableAll ();
+			boolean bFree = !s_bLocked;
+			s_bLocked = true;
+			s_cIRQ.enableAll ();
+			if (bFree)
+				return;
+			Thread.yield ();
+		}
+	}
+
+	private static void unlock ()
+	{
+		s_bLocked = false;
+	}
+
 	public static void colorSpaceChanged ()
 	{
 		WSprite cSprite;
@@ -108,6 +139,19 @@ class WSprite
 	}
 
 	public static void hide (PixelRect cFrame)
+	{
+		lock ();
+		try
+		{
+			hideLocked (cFrame);
+		}
+		finally
+		{
+			unlock ();
+		}
+	}
+
+	private static void hideLocked (PixelRect cFrame)
 	{
 		boolean bDoHide = false;
 		WSprite cSprite;
@@ -141,6 +185,19 @@ class WSprite
 
 	public static void hide ()
 	{
+		lock ();
+		try
+		{
+			hideLocked ();
+		}
+		finally
+		{
+			unlock ();
+		}
+	}
+
+	private static void hideLocked ()
+	{
 		WSprite cSprite;
 
 		 s_nHideCount++;
@@ -152,6 +209,19 @@ class WSprite
 	}
 
 	public static void unhide ()
+	{
+		lock ();
+		try
+		{
+			unhideLocked ();
+		}
+		finally
+		{
+			unlock ();
+		}
+	}
+
+	private static void unhideLocked ()
 	{
 		WSprite cSprite;
 
@@ -181,7 +251,7 @@ class WSprite
 			cRect.m_nX1 += m_cPosition.m_nX - m_cHotSpot.m_nX;
 			cRect.m_nY1 += m_cPosition.m_nY - m_cHotSpot.m_nY;
 			
-			m_cBackground.drawBitmap (m_cTarget, m_cBounds, cRect, m_cBounds);
+			saveBackground (m_cTarget, cRect);
 
 			if (DBG_DISPLAY_BACKBUFFER) {
 				PixelRect tmp = new PixelRect(2,2,m_cBounds.width()+2,m_cBounds.height()+2);
@@ -228,13 +298,25 @@ class WSprite
 		}
 	}
 
+	/** Copies what is behind the sprite. Only the part on the screen: otherwise it would be stretched */
+	private void saveBackground (WBitmap cTarget, PixelRect cRect)
+	{
+		PixelRect cSrc = new PixelRect (cRect);
+		cSrc.clip (cTarget.getBounds ());
+		if (!cSrc.isValid ())
+			return;
+		PixelRect cDst = new PixelRect (cSrc.m_nX0 - cRect.m_nX0, cSrc.m_nY0 - cRect.m_nY0,
+				cSrc.m_nX1 - cRect.m_nX0, cSrc.m_nY1 - cRect.m_nY0);
+		m_cBackground.drawBitmap (cTarget, cDst, cSrc, m_cBounds);
+	}
+
 	public void capture (WBitmap cTarget, PixelPoint cPos)
 	{
 		if (m_cImage != null)
 		{
 			PixelRect cRect = new PixelRect (m_cBounds);
 			cRect.add (cPos);
-			m_cBackground.drawBitmap (cTarget, m_cBounds, cRect, m_cBounds);
+			saveBackground (cTarget, cRect);
 		}
 	}
 
@@ -250,6 +332,19 @@ class WSprite
 	}
 
 	public void moveBy (PixelPoint cDelta)
+	{
+		lock ();
+		try
+		{
+			moveByLocked (cDelta);
+		}
+		finally
+		{
+			unlock ();
+		}
+	}
+
+	private void moveByLocked (PixelPoint cDelta)
 	{
 		WSprite cSprite;
 		PixelPoint cPos = new PixelPoint ();
@@ -277,6 +372,19 @@ class WSprite
 	}
 
 	public void moveTo (PixelPoint cNewPos)
+	{
+		lock ();
+		try
+		{
+			moveToLocked (cNewPos);
+		}
+		finally
+		{
+			unlock ();
+		}
+	}
+
+	private void moveToLocked (PixelPoint cNewPos)
 	{
 		WSprite cSprite;
 		PixelPoint cPos = new PixelPoint ();

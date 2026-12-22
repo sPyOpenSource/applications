@@ -74,6 +74,16 @@ public abstract class JXWindowPeer
 	connector.showBorder(visible);
     }
 
+    /** Turns on window flags, such as WindowFlags.WND_BACKMOST. */
+    public void addWindowFlags(int flags) {
+	connector.addFlags(flags);
+    }
+
+    /** See JXWindowConnector.setTaskBarListener(). */
+    public void setTaskBarListener(TaskBarListener listener) {
+	connector.setTaskBarListener(listener);
+    }
+
     /**
      * This method is called whenever a window becomes activated or
      * deactivated.

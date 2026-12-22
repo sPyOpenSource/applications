@@ -8,6 +8,7 @@ import java.awt.image.VolatileImage;
 import java.awt.peer.ComponentPeer;
 import java.awt.peer.ContainerPeer;
 import jx.awt.*;
+import jx.wm.Keycode;
 import sun.java2d.pipe.Region;
 
 
@@ -62,7 +63,7 @@ public class JXButtonPeer
      */
     public void keyClicked(int keyValue, int rawValue, int modifier) {
 	super.keyClicked(keyValue, rawValue, modifier);
-	if (keyValue == KeyEvent.VK_SPACE)
+	if (keyValue == KeyEvent.VK_SPACE || keyValue == Keycode.VK_ENTER)
 	    sendActionEvent();
     }
 

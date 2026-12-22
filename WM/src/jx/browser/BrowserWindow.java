@@ -87,8 +87,9 @@ final class BrowserWindow extends WWindow {
     private String hoverLink;
 
     BrowserWindow(PixelRect frame, String home) {
-        super("Browser", frame, new WindowFlags());
+        super("Browser", frame, new WindowFlags(WindowFlags.WND_FULL_UPDATE_ON_RESIZE));
         this.home = home;
+        setTitle("Browser");
     }
 
     /** Opens the first page, in the window's thread: call after show() */

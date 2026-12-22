@@ -28,13 +28,13 @@ public class Main    implements ActionListener {
 	JXTaskBar tb = new JXTaskBar();
 	ld = new ListenerDisplay();
 
-	MenuItem infoItem = new MenuItem("about...");
+	MenuItem infoItem = new MenuItem("About JX...");
 	infoItem.setActionCommand("info");
 	infoItem.addActionListener(this);
-	MenuItem rebootItem = new MenuItem("reboot!");
+	MenuItem rebootItem = new MenuItem("Restart...");
 	rebootItem.setActionCommand("reboot");
 	rebootItem.addActionListener(this);
-	MenuItem shutdownItem = new MenuItem("shutdown!");
+	MenuItem shutdownItem = new MenuItem("Shut down...");
 	shutdownItem.setActionCommand("shutdown");
 	shutdownItem.addActionListener(this);
 	Menu demosItem = new Menu("AWT demos");
@@ -95,7 +95,7 @@ public class Main    implements ActionListener {
 	demosItem.addSeparator();
 	demosItem.add(d13);
 	demosItem.add(d14);
-	final Menu demosExtItem = new Menu("AWT(X) demos");
+	final Menu demosExtItem = new Menu("Extended demos");
 	demosExtItem.setEnabled(false);
 	MenuItem x1 = new MenuItem("ExtendedLabel demo");
 	x1.setActionCommand("ExtendedLabel");
@@ -105,32 +105,32 @@ public class Main    implements ActionListener {
 	x2.addActionListener(this);
 	demosExtItem.add(x1);
 	demosExtItem.add(x2);
-	Menu applItem = new Menu("application demos");
-	MenuItem a1 = new MenuItem("MSweep");
+	Menu applItem = new Menu("Applications");
+	MenuItem a1 = new MenuItem("Minesweeper");
 	a1.setActionCommand("MSweep");
 	a1.addActionListener(this);
 	applItem.add(a1);
 
-	MenuItem a2 = new MenuItem("MSweep/Domain");
+	MenuItem a2 = new MenuItem("Minesweeper (own domain)");
 	a2.setActionCommand("MSweep/Domain");
 	a2.addActionListener(this);
 	applItem.add(a2);
 
 	if (extendedTest) {
-	    MenuItem a3 = new MenuItem("MSweep/Domain/Console");
+	    MenuItem a3 = new MenuItem("Minesweeper (own domain, console)");
 	    a3.setActionCommand("MSweep/Domain/Console");
 	    a3.addActionListener(this);
 	    applItem.add(a3);
 	}
 	if (rdpTest) {
-	    MenuItem a4 = new MenuItem("RDP");
+	    MenuItem a4 = new MenuItem("Remote desktop (RDP)");
 	    a4.setActionCommand("RDP");
 	    a4.addActionListener(this);
 	    applItem.add(a4);
 
 	}
 	
-	CheckboxMenuItem enableExtItem = new CheckboxMenuItem("enable X");
+	CheckboxMenuItem enableExtItem = new CheckboxMenuItem("Enable extended demos");
 	enableExtItem.setState(false);
 	enableExtItem.addItemListener(new ItemListener() {
                 @Override
@@ -139,12 +139,19 @@ public class Main    implements ActionListener {
 		}
 	    });
 	
-	tb.add(infoItem);
-	tb.addSeparator();
-	tb.add(demosItem);
-	tb.add(demosExtItem);
+	MenuItem browserItem = new MenuItem("Web browser");
+	browserItem.setActionCommand("Browser");
+	browserItem.addActionListener(this);
+
+	demosItem.addSeparator();
+	demosItem.add(demosExtItem);
+	demosItem.add(enableExtItem);
+
+	tb.add(browserItem);
 	tb.add(applItem);
-	tb.add(enableExtItem);
+	tb.add(demosItem);
+	tb.addSeparator();
+	tb.add(infoItem);
 	tb.addSeparator();
 	tb.add(rebootItem);
 	tb.add(shutdownItem);
@@ -153,8 +160,6 @@ public class Main    implements ActionListener {
 	//tk.loadAlternateColors();
 
 	tb.show();
-	ld.show();
-	aboutDialog();
 	SystemSounds.play(SoundSystem.STARTUP);
     }
 
@@ -169,16 +174,24 @@ public class Main    implements ActionListener {
 	    aboutDialog();
 	}
 	if (s.equals("reboot") || s.equals("shutdown")) {
-	    // get CPUManager portal
-	    Naming naming = InitialNaming.getInitialNaming();
-	    CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
-	    // the sound takes 3.6 seconds; go on without it if the output hangs
-	    SystemSounds.playAndWait(SoundSystem.SHUTDOWN, 20000);
-	    if (s.equals("shutdown"))
-		cpuManager.powerOff();
-	    else
-		cpuManager.reboot();
+	    final boolean off = s.equals("shutdown");
+	    MessageDialog.confirmDialog(off ? "Shut down" : "Restart",
+					off ? "Shut down the computer now?\nOpen programs will be closed."
+					: "Restart the computer now?\nOpen programs will be closed.",
+					off ? "Shut down" : "Restart", "Cancel",
+					new ActionListener() {
+					    public void actionPerformed(ActionEvent e) {
+						leave(off);
+					    }
+					});
+	    return;
 	}
+	if (s.equals("Browser")) {
+	    jx.browser.WebBrowser.main(null);
+	    return;
+	}
+	if (isDemo(s))
+	    ld.show(); // the events of the demos
 	if (s.equals("Label")) {
 	    f = newLabelFrame(ld);
 	    f.pack();
@@ -286,12 +299,34 @@ public class Main    implements ActionListener {
 
 
 
+    /** Ends the system, with the shutdown sound. */
+    private static void leave(boolean powerOff) {
+	Naming naming = InitialNaming.getInitialNaming();
+	CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
+	// the sound takes 3.6 seconds; go on without it if the output hangs
+	SystemSounds.playAndWait(SoundSystem.SHUTDOWN, 20000);
+	if (powerOff)
+	    cpuManager.powerOff();
+	else
+	    cpuManager.reboot();
+    }
+
+    /** The commands of the menu "AWT demos" */
+    private static boolean isDemo(String command) {
+	return !(command.equals("info") || command.equals("RDP") || command.startsWith("MSweep"));
+    }
+
     private void aboutDialog() {
-	MessageDialog.infoMessageDialog("About JX AWT Demo",
-					"This litte demo shows some of the implementations that\n" +
-					"were made to bring an AWT compatible GUI to the JX\n" +
-					"platform.",
-					"Have fun!");
+	MessageDialog.infoMessageDialog("About JX",
+					"JX, an operating system written in Java.\n" +
+					"\n" +
+					"The desktop uses an AWT compatible GUI.\n" +
+					"\n" +
+					"Alt+Tab         switch windows\n" +
+					"Alt+F4          close the window\n" +
+					"Ctrl+Esc        open the start menu\n" +
+					"Double click on a title bar: full size",
+					"OK");
     }
 
 

@@ -44,6 +44,14 @@ public abstract class WindowDecorator
 	public abstract void setZoomButtonState (boolean bPushed) ;
 	public abstract void setDepthButtonState (boolean bPushed) ;
 	public abstract void render (PixelRect cUpdateRect) ;
+	/** The mouse is over this part (HIT_...) of the border, without a pressed button. */
+	public void setHoverItem (int nItem)
+	{
+	}
+	/** The window has the size of the screen, or not any more. */
+	public void setZoomed (boolean bZoomed)
+	{
+	}
 	
 	public static WindowDecorator create (WView cBorder, WindowFlags nFlags)
 	{
