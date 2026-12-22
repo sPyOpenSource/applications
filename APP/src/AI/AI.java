@@ -73,73 +73,60 @@ public final class AI
         }
         PCIAccess pci = (PCIAccess)initialNaming.lookup("PCIAccess");
         SleepManager sleepManager = (SleepManager)initialNaming.lookup("SleepManager");
-        // There is no driver for xHCI (USB 3.0): on Intel chipsets the USB 2.0 ports go to EHCI then
-        for(int i = 0; i < pci.getNumberOfDevices(); i++){
-            PCIDevice dev = pci.getDeviceAt(i);
-            if(dev.getClassCode() == CLASSCODE_XHCI && (dev.getVendorID() & 0xFFFF) == VENDOR_INTEL){
-                routeIntelPortsToEHCI(dev);
-            }
-        }
-        // The drivers for the devices at all controllers: keyboards and mice for the window manager,
-        // a mass storage device with a FatFileSystem, and a network adapter if there is no network card
         USBInputStarter input = new USBInputStarter("USBInput");
         USBStorageMount storage = new USBStorageMount();
         USBNetworkStarter network = new USBNetworkStarter(initialNaming, "NET");
         timerManager = (TimerManager)initialNaming.lookup("TimerManager");
         BluetoothStarter bluetooth = new BluetoothStarter(input, storage, timerManager);
         hotplug = new USBHotplugMonitor(timerManager);
+        // There is no driver for xHCI (USB 3.0): on Intel chipsets the USB 2.0 ports go to EHCI then
+        for(int i = 0; i < pci.getNumberOfDevices(); i++){
+            PCIDevice dev = pci.getDeviceAt(i);
+            
+            switch(dev.getClassCode()){
+                case EHCIHandoff.CLASSCODE_EHCI:
+                    try {
+                        EHCIDriver driver = new EHCIDriver(dev, sleepManager);
+                        USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
+                        monitor.addAttachListener(storage);
+                        monitor.addAttachListener(network);
+                        monitor.addAttachListener(input);
+                        monitor.addAttachListener(bluetooth);
+                        monitor.startMonitor();
+                        hotplug.add(monitor);
+                    } catch (Throwable t) {
+                        Debug.out.println("AI: EHCI driver not started (" + t.getMessage() + "), ports go to the companions");
+                        try {
+                            EHCIHandoff.routePortsToCompanions(dev, sleepManager);
+                        } catch (Throwable t2) {
+                            Debug.out.println("AI: EHCI handoff failed: " + t2.getMessage());
+                        }
+                    }
+                    break;
+                case CLASSCODE_UHCI:
+                    try {
+                        UHCIDriver driver = new UHCIDriver(dev, sleepManager);
+                        USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
+                        monitor.addAttachListener(storage);
+                        monitor.addAttachListener(network);
+                        monitor.addAttachListener(input);
+                        monitor.addAttachListener(bluetooth);
+                        monitor.startMonitor();
+                        hotplug.add(monitor);
+                    } catch (Throwable t) {
+                        Debug.out.println("AI: continuing without a USB controller: " + t.getMessage());
+                    }
+                    break;
+                case CLASSCODE_XHCI:
+                    if ((dev.getVendorID() & 0xFFFF) == VENDOR_INTEL){
+                        routeIntelPortsToEHCI(dev);
+                    }
+            }
+        }
+
         // The console output goes to bootlog.txt on the USB stick
         bootLog = new BootLogSaver(initialNaming, storage, timerManager);
-        // EHCI (USB 2.0) first: it gives the full- and low-speed devices to its companion
-        // controllers, which find them when they start below
-        for(int i = 0; i < pci.getNumberOfDevices(); i++){
-            PCIDevice dev = pci.getDeviceAt(i);
-            if(dev.getClassCode() != EHCIHandoff.CLASSCODE_EHCI)
-                continue;
-            try {
-                EHCIDriver driver = new EHCIDriver(dev, sleepManager);
-                USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
-                monitor.addAttachListener(storage);
-                monitor.addAttachListener(network);
-                monitor.addAttachListener(input);
-                monitor.addAttachListener(bluetooth);
-                monitor.startMonitor();
-                hotplug.add(monitor);
-            } catch (Throwable t) {
-                Debug.out.println("AI: EHCI driver not started (" + t.getMessage() + "), ports go to the companions");
-                try {
-                    EHCIHandoff.routePortsToCompanions(dev, sleepManager);
-                } catch (Throwable t2) {
-                    Debug.out.println("AI: EHCI handoff failed: " + t2.getMessage());
-                }
-            }
-        }
-        for(int i = 0; i < pci.getNumberOfDevices(); i++){
-            PCIDevice dev = pci.getDeviceAt(i);
-            String name = PCICodes.lookupClass(dev.getClassCode());
-            if(name.startsWith("USB")){
-                // OHCI, EHCI and xHCI controllers are USB too, but UHCIDriver would
-                // take their memory address for an I/O port
-                if(dev.getClassCode() == EHCIHandoff.CLASSCODE_EHCI)
-                    continue;
-                if(dev.getClassCode() != CLASSCODE_UHCI){
-                    Debug.out.println("AI: skipping USB controller, not UHCI: class code 0x" + Integer.toHexString(dev.getClassCode()));
-                    continue;
-                }
-                try {
-                    UHCIDriver driver = new UHCIDriver(dev, sleepManager);
-                    USBHubMonitor monitor = new USBHubMonitor(dev, driver.getAPI(), sleepManager);
-                    monitor.addAttachListener(storage);
-                    monitor.addAttachListener(network);
-                    monitor.addAttachListener(input);
-                    monitor.addAttachListener(bluetooth);
-                    monitor.startMonitor();
-                    hotplug.add(monitor);
-                } catch (Throwable t) {
-                    Debug.out.println("AI: continuing without a USB controller: " + t.getMessage());
-                }
-            }
-        }
+        
         // A wireless card, if there is no other network and the USB stick has the directory "wifi"
         try {
             wifi = WiFiStarter.prepare(initialNaming, pci,
