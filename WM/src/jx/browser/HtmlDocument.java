@@ -98,6 +98,7 @@ final class HtmlDocument {
     }
 
     private String title = "";
+    private boolean error;
     private final Vector items = new Vector();
     private Line[] lines = new Line[0];
     private int columns = -1;
@@ -133,6 +134,7 @@ final class HtmlDocument {
     /** A page with a heading and a message, for errors */
     static HtmlDocument message(String heading, String text) {
         final HtmlDocument doc = new HtmlDocument();
+        doc.error = true;
         doc.title = heading;
         doc.heading++;
         doc.bold++;
@@ -142,6 +144,11 @@ final class HtmlDocument {
         doc.add(PARAGRAPH, null);
         doc.text(text);
         return doc;
+    }
+
+    /** Is this the message about a page that could not be shown? */
+    boolean isError() {
+        return error;
     }
 
     String getTitle() {

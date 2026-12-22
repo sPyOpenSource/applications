@@ -73,6 +73,7 @@ public class FatFile extends FatEntry
         if (length < oldLength)
             freeClusters(oldLength, length);
 
+        getEntry().touch();
         getEntry().setLength(length);
         getEntry().setStartCluster(getChain().getStartCluster());
         flush();
@@ -108,14 +109,21 @@ public class FatFile extends FatEntry
     {
         if (length <= 0 || offset < 0)
             return 0;
+        FatLock.lock();
         try {
             getChain().write(offset, src, length);
             int newLength = offset + length;
-            if (newLength > getLength())
+            if (newLength > getLength()) {
                 setLength(newLength);
+            } else {
+                getEntry().touch();
+                flush();
+            }
             return length;
         } catch (IOException ex) {
             throw new Error("FatFile.write failed: " + ex);
+        } finally {
+            FatLock.unlock();
         }
     }
 

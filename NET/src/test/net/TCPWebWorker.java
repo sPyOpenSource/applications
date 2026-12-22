@@ -10,6 +10,8 @@ import java.io.InputStream;
 import java.io.IOException;
 
 import java.net.Socket;
+import jx.certbot.CertStore;
+import jx.certbot.Challenges;
 import jx.fs.*;
 import java.util.*;
 
@@ -36,17 +38,19 @@ public class TCPWebWorker {
     }
 
     public static void processRequest(Socket sock, FS fs)  throws Exception {
-	new TCPWebWorker(sock, fs);
+	new TCPWebWorker(sock, sock.getInputStream(), sock.getOutputStream(), fs);
     }
 
-    TCPWebWorker(Socket sock, FS fs)  throws Exception {
+    /** For HTTPS: the streams are the ones of the TLS connection */
+    static void processRequest(Socket sock, InputStream istream, OutputStream ostream, FS fs)  throws Exception {
+	new TCPWebWorker(sock, istream, ostream, fs);
+    }
+
+    private TCPWebWorker(Socket sock, InputStream istream, OutputStream ostream, FS fs)  throws Exception {
 	this.fs = fs;
 
 	memoryManager = (MemoryManager)InitialNaming.getInitialNaming().lookup("MemoryManager");
 	buffer1 = memoryManager.alloc(4096);
-
-	OutputStream ostream = sock.getOutputStream();
-	InputStream istream = sock.getInputStream();
 
 	// Read entire HTTP request header into a buffer to avoid TCPInputStream
 	// buffering issues with byte-by-byte reading followed by WebSocket frames.
@@ -55,6 +59,10 @@ public class TCPWebWorker {
 	String headerStr = new String(headerBuf, 0, headerLen);
 	String file = parseHeader(headerStr);
 	if (debug) Debug.out.println("HTTPServer: GET file " + file);
+	if (file == null) { // the client has closed the connection without a request
+	    sock.close();
+	    return;
+	}
 
         switch (file) {
             case "stream.exe":
@@ -84,7 +92,14 @@ public class TCPWebWorker {
                         handleVfs(sock, ostream, headerStr, file);
                         break;
                     }
-                    byte[] data = readFile("/" + file);
+                    if (file.startsWith(Challenges.PATH)) {
+                        // The certificate authority checks that this server has the name (certbot)
+                        String answer = Challenges.answer(file.substring(Challenges.PATH.length()));
+                        ostream.write((answer == null ? constructErrorReply()
+                            : constructHeader(file, "application/octet-stream", answer.length()) + answer).getBytes());
+                        break;
+                    }
+                    byte[] data = isPrivate(file) ? null : readFile("/" + file);
                     if (data == null) {
                         ostream.write(constructErrorReply().getBytes());
                         if (debug) Debug.out.println("HTTPServer: 404 sent.");
@@ -97,7 +112,24 @@ public class TCPWebWorker {
                 }
         }
 	ostream.flush();
+	ostream.close();
 	sock.close();
+    }
+
+    /** The directory with the private keys is not for visitors, in whatever way they spell it */
+    static boolean isPrivate(String path) {
+        StringTokenizer parts = new StringTokenizer(path, "/\\");
+        while (parts.hasMoreTokens()) {
+            String part = parts.nextToken().toLowerCase();
+            int end = part.length();
+            while (end > 0 && (part.charAt(end - 1) == '.' || part.charAt(end - 1) <= ' ')) {
+                end--;
+            }
+            if (part.substring(0, end).equals(CertStore.DIRECTORY)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -167,6 +199,10 @@ public class TCPWebWorker {
             fsPath = "/" + fsPath;
         }
 
+        if (isPrivate(fsPath)) {
+            ostream.write(constructErrorReply().getBytes());
+            return;
+        }
         Node node = fs.lookup(fsPath);
 
         if (op.equals("vfs/readfile")) {

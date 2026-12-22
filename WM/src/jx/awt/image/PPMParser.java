@@ -41,6 +41,20 @@ public class PPMParser
 	return new MemoryInputStream(bootFS.getFile(name));
     }
 
+    /** Reads the next non-comment, non-empty header token/line content. */
+    private String readHeaderLine(MemoryInputStream memStream) {
+	String line = readLine(memStream);
+	while (line != null) {
+	    String trimmed = line.trim();
+	    if (trimmed.length() == 0 || trimmed.startsWith("#")) {
+		line = readLine(memStream);
+		continue;
+	    }
+	    return trimmed;
+	}
+	throw new Error("Unexpected end of PPM header");
+    }
+
     /**
      * Implemented from JXImageParser. It just checks the file version and,
      * if fitting, reads the picture's dimensions and sets the seek pointer
@@ -50,17 +64,25 @@ public class PPMParser
 	// get stream for file
 	mem = getFileStream(name);
 	// check PPM version
-	if (!readLine(mem).startsWith("P6"))
-	    throw new Error("Unsupported file format!");
-	// skip next line (normally a comment)
-	readLine(mem);
-	// read picture size
-	StringTokenizer st = new StringTokenizer(readLine(mem), " ");
+	String magic = readHeaderLine(mem);
+	if (!magic.startsWith("P6"))
+	    throw new Error("Unsupported file format: " + magic);
+
+	// width/height may be on one line or split across tokens/lines
+	StringTokenizer st = new StringTokenizer(readHeaderLine(mem), " \t\r");
 	width = Integer.parseInt(st.nextToken());
-	height = Integer.parseInt(st.nextToken());
-	//System.out.println("picture size is " + width + "x" + height);
-	// skip next line (color depth information)
-	readLine(mem);
+	if (st.hasMoreTokens()) {
+	    height = Integer.parseInt(st.nextToken());
+	} else {
+	    height = Integer.parseInt(new StringTokenizer(readHeaderLine(mem), " \t\r").nextToken());
+	}
+
+	// max color value (usually 255). It may follow on the same line as dimensions.
+	if (st.hasMoreTokens()) {
+	    /* maxval consumed */ st.nextToken();
+	} else {
+	    readHeaderLine(mem);
+	}
     }
 
     /**

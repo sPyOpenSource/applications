@@ -8,7 +8,7 @@ import jx.wm.WindowFlags;
 /**
  * Window borders in a flat look, in the style of FlatLaf: a one pixel
  * outline, a plain title bar with the title on the left and the buttons
- * on the right (to back, zoom, close), and no shading.
+ * on the right (minimize, zoom, close), and no shading.
  */
 public class FlatDecorator extends WindowDecorator {
 
@@ -20,8 +20,10 @@ public class FlatDecorator extends WindowDecorator {
     private static final PixelColor OUTLINE_ACTIVE = new PixelColor(122, 122, 122, 0);
     private static final PixelColor OUTLINE_INACTIVE = new PixelColor(194, 194, 194, 0);
     private static final PixelColor SEPARATOR = new PixelColor(218, 218, 218, 0);
+    private static final PixelColor BUTTON_HOVER = new PixelColor(229, 229, 229, 0);
     private static final PixelColor BUTTON_PRESSED = new PixelColor(204, 204, 204, 0);
-    private static final PixelColor CLOSE_PRESSED = new PixelColor(232, 17, 35, 0);
+    private static final PixelColor CLOSE_HOVER = new PixelColor(232, 17, 35, 0);
+    private static final PixelColor CLOSE_PRESSED = new PixelColor(180, 13, 27, 0);
     private static final PixelColor ICON_ON_RED = new PixelColor(255, 255, 255, 0);
 
     /** Width of the left, right and bottom border, outline included */
@@ -48,6 +50,9 @@ public class FlatDecorator extends WindowDecorator {
     private boolean closePressed;
     private boolean zoomPressed;
     private boolean depthPressed;
+    /** HIT_... of the button under the mouse */
+    private int hover = HIT_NONE;
+    private boolean zoomed;
 
     public FlatDecorator(WView view, WindowFlags windowFlags) {
         super(view);
@@ -58,6 +63,14 @@ public class FlatDecorator extends WindowDecorator {
 
     private boolean has(int flag) {
         return (flags.getValue() & flag) != 0;
+    }
+
+    private boolean resizable() {
+        return !has(WindowFlags.WND_NOT_RESIZABLE);
+    }
+
+    private boolean zoomable() {
+        return resizable() && !has(WindowFlags.WND_NOT_ZOOMABLE);
     }
 
     private void calculateBorderSizes() {
@@ -77,10 +90,11 @@ public class FlatDecorator extends WindowDecorator {
 
     @Override
     public int hitTest(PixelPoint p) {
-        final boolean atLeft = p.m_nX < GRIP;
-        final boolean atRight = p.m_nX > bounds.m_nX1 - GRIP;
-        final boolean atTop = p.m_nY < GRIP;
-        final boolean atBottom = p.m_nY > bounds.m_nY1 - GRIP;
+        final int grip = resizable() ? GRIP : 0;
+        final boolean atLeft = p.m_nX < grip;
+        final boolean atRight = p.m_nX > bounds.m_nX1 - grip;
+        final boolean atTop = p.m_nY < grip;
+        final boolean atBottom = p.m_nY > bounds.m_nY1 - grip;
         if (atLeft) {
             return atTop ? HIT_SIZE_LT : atBottom ? HIT_SIZE_LB : HIT_SIZE_LEFT;
         }
@@ -181,27 +195,56 @@ public class FlatDecorator extends WindowDecorator {
     @Override
     public void setCloseButtonState(boolean pushed) {
         closePressed = pushed;
-        render(closeRect);
+        drawClose();
     }
 
     @Override
     public void setZoomButtonState(boolean pushed) {
         zoomPressed = pushed;
-        render(zoomRect);
+        drawZoom();
     }
 
     @Override
     public void setDepthButtonState(boolean pushed) {
         depthPressed = pushed;
-        render(depthRect);
+        drawDepth();
     }
 
-    /** Puts the buttons at the right end of the title bar: to back, zoom, close */
+    @Override
+    public void setHoverItem(int item) {
+        final int old = hover;
+        hover = item;
+        drawButton(old);
+        drawButton(item);
+    }
+
+    @Override
+    public void setZoomed(boolean isZoomed) {
+        zoomed = isZoomed;
+        drawZoom();
+    }
+
+    private void drawButton(int item) {
+        if (item == HIT_CLOSE) {
+            drawClose();
+        } else if (item == HIT_ZOOM) {
+            drawZoom();
+        } else if (item == HIT_DEPTH) {
+            drawDepth();
+        }
+    }
+
+    private PixelColor buttonColor(int item, boolean pressed) {
+        return pressed ? BUTTON_PRESSED : hover == item ? BUTTON_HOVER
+                : focus ? TITLE_ACTIVE : TITLE_INACTIVE;
+    }
+
+    /** Puts the buttons at the right end of the title bar: minimize, zoom, close */
     private void layout() {
         final int w = top + top / 2; // button width
         int x = bounds.m_nX1;        // right edge of the next button
         x = place(closeRect, x, has(WindowFlags.WND_NOT_CLOSABLE) ? 0 : w);
-        x = place(zoomRect, x, has(WindowFlags.WND_NOT_ZOOMABLE) ? 0 : w);
+        x = place(zoomRect, x, zoomable() ? w : 0);
         x = place(depthRect, x, has(WindowFlags.WND_NOT_MINIMIZABLE) ? 0 : w);
         dragRect.m_nX0 = 0;
         dragRect.m_nX1 = x;
@@ -262,15 +305,9 @@ public class FlatDecorator extends WindowDecorator {
             view.movePenTo(10, (top - textH) / 2);
             view.drawString(shown, -1);
         }
-        if (!has(WindowFlags.WND_NOT_MINIMIZABLE)) {
-            drawDepth(depthRect, bar, depthPressed);
-        }
-        if (!has(WindowFlags.WND_NOT_ZOOMABLE)) {
-            drawZoom(zoomRect, bar, zoomPressed);
-        }
-        if (!has(WindowFlags.WND_NOT_CLOSABLE)) {
-            drawClose(closeRect, bar, closePressed);
-        }
+        drawDepth();
+        drawZoom();
+        drawClose();
     }
 
     /** Size of the button icons */
@@ -282,43 +319,61 @@ public class FlatDecorator extends WindowDecorator {
         return focus ? TEXT_ACTIVE : TEXT_INACTIVE;
     }
 
-    /** "×" */
-    private void drawClose(PixelRect r, PixelColor bar, boolean pressed) {
+    /** "x" */
+    private void drawClose() {
+        if (has(WindowFlags.WND_NO_BORDER) || top <= SIDE || has(WindowFlags.WND_NOT_CLOSABLE)) {
+            return;
+        }
         final WView view = getView();
-        view.fillRect(r, pressed ? CLOSE_PRESSED : bar);
+        final PixelRect r = closeRect;
+        final boolean red = closePressed || hover == HIT_CLOSE;
+        view.fillRect(r, closePressed ? CLOSE_PRESSED : red ? CLOSE_HOVER
+                : focus ? TITLE_ACTIVE : TITLE_INACTIVE);
         final int s = iconSize() - 1;
         final int x = r.m_nX0 + (r.width() - s) / 2;
         final int y = r.m_nY0 + (r.height() - s) / 2;
-        view.setFgColor(pressed ? ICON_ON_RED : iconColor());
+        view.setFgColor(red ? ICON_ON_RED : iconColor());
         line(view, x, y, x + s, y + s);
         line(view, x + 1, y, x + s, y + s - 1);
         line(view, x + s, y, x, y + s);
         line(view, x + s - 1, y, x, y + s - 1);
     }
 
-    /** "□" */
-    private void drawZoom(PixelRect r, PixelColor bar, boolean pressed) {
+    /** A square; two overlapping squares if the window is zoomed and gets its old size back */
+    private void drawZoom() {
+        if (has(WindowFlags.WND_NO_BORDER) || top <= SIDE || !zoomable()) {
+            return;
+        }
         final WView view = getView();
-        view.fillRect(r, pressed ? BUTTON_PRESSED : bar);
+        final PixelRect r = zoomRect;
+        final PixelColor fill = buttonColor(HIT_ZOOM, zoomPressed);
+        view.fillRect(r, fill);
         final int s = iconSize() - 1;
         final int x = r.m_nX0 + (r.width() - s) / 2;
         final int y = r.m_nY0 + (r.height() - s) / 2;
-        view.drawRect(new PixelRect(x, y, x + s, y + s), iconColor());
-        view.drawRect(new PixelRect(x, y + 1, x + s, y + 1), iconColor()); // thicker top edge
+        if (zoomed) {
+            // the square behind, then the one in front over it
+            view.drawRect(new PixelRect(x + 2, y, x + s, y + s - 2), iconColor());
+            view.fillRect(new PixelRect(x, y + 2, x + s - 2, y + s), fill);
+            view.drawRect(new PixelRect(x, y + 2, x + s - 2, y + s), iconColor());
+        } else {
+            view.drawRect(new PixelRect(x, y, x + s, y + s), iconColor());
+            view.drawRect(new PixelRect(x, y + 1, x + s, y + 1), iconColor()); // thicker top edge
+        }
     }
 
-    /** Two overlapping squares: put the window behind the others */
-    private void drawDepth(PixelRect r, PixelColor bar, boolean pressed) {
+    /** A line at the bottom: put the window into the task bar */
+    private void drawDepth() {
+        if (has(WindowFlags.WND_NO_BORDER) || top <= SIDE || has(WindowFlags.WND_NOT_MINIMIZABLE)) {
+            return;
+        }
         final WView view = getView();
-        final PixelColor fill = pressed ? BUTTON_PRESSED : bar;
-        view.fillRect(r, fill);
-        final int s = iconSize() - 3;
-        final int x = r.m_nX0 + (r.width() - s - 2) / 2;
-        final int y = r.m_nY0 + (r.height() - s - 2) / 2;
-        // the square behind, then the one in front over it
-        view.drawRect(new PixelRect(x + 2, y, x + s + 2, y + s), iconColor());
-        view.fillRect(new PixelRect(x, y + 2, x + s, y + s + 2), fill);
-        view.drawRect(new PixelRect(x, y + 2, x + s, y + s + 2), iconColor());
+        final PixelRect r = depthRect;
+        view.fillRect(r, buttonColor(HIT_DEPTH, depthPressed));
+        final int s = iconSize() - 1;
+        final int x = r.m_nX0 + (r.width() - s) / 2;
+        final int y = r.m_nY0 + (r.height() + s) / 2 - 2;
+        view.fillRect(new PixelRect(x, y, x + s, y + 1), iconColor());
     }
 
     private static void line(WView view, int x0, int y0, int x1, int y1) {

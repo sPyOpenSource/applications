@@ -676,7 +676,8 @@ public class WBitmapRGB16Memory extends WBitmapMemory
 						for (x = cDraw.m_nX0, xcount = xstart; x <= cDraw.m_nX1; x++, xcount+= xscale)
 						{      
 							c = cBitmap.get16 (nSrc + (xcount >> 15));
-							if (c != (short)PixelColor.TRANSPARENT_RGB15)
+							// get16 gives no sign on the kernel: compare without it
+							if ((c & 0xffff) != PixelColor.TRANSPARENT_RGB15)
 								set16 (nDst, c);
 							nDst += 2;
 						}        

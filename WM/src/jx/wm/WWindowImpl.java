@@ -14,7 +14,15 @@ public class WWindowImpl implements WWindowInterface
 	static WWindowImpl	s_cLastMouseWindow = null;
 	static WDisplay		s_cDisplay	= null;
 	static WWindowImpl	s_cDragWindow	= null;
+	/** The window with a title bar that has the keyboard, or had it before the task bar */
+	static WWindowImpl	s_cLastAppWindow = null;
+	static int		s_nLastId	= 0;
 		
+	/** Names the window for the task bar */
+	private final int	m_nId = ++s_nLastId;
+	/** The program shows the window; the user may have minimized it */
+	private boolean		m_bShown = false;
+	private boolean		m_bMinimized = false;
 	WWindowImpl		m_cPrev;
 	WWindowImpl		m_cNext;
 	String			m_cTitle;
@@ -77,7 +85,9 @@ public class WWindowImpl implements WWindowInterface
 		PixelRect cBorders = m_cDecorator.getBorderSize ();
 
 		cBorderFrame.resize (-cBorders.m_nX0, -cBorders.m_nY0, cBorders.m_nX1, cBorders.m_nY1);
+		keepTitleBarVisible (cBorderFrame);
 		m_cWndBorder.setFrame (cBorderFrame);
+		m_cWndBorder.m_nLayer = getLayer ();
 		m_cDecorator.setTitle (cTitle);
 		WView.getTopView().addChild (m_cWndBorder);
 		m_cWndBorder.show (false);
@@ -94,12 +104,218 @@ public class WWindowImpl implements WWindowInterface
 	{
 		m_nFlags.setValue (eFlags.getValue());
 		m_cDecorator.setFlags (m_nFlags);		
+		if (m_cWndBorder.m_nLayer != getLayer ())
+		{
+			m_cWndBorder.m_nLayer = getLayer ();
+			moveToFront ();
+		}
+	}
+
+	/** See WView.LAYER_... */
+	private int getLayer ()
+	{
+		int nFlags = m_nFlags.getValue();
+		int nPopup = WindowFlags.WND_NO_BORDER|WindowFlags.WND_NO_FOCUS;
+		if ((nFlags & WindowFlags.WND_BACKMOST) != 0)
+			return WView.LAYER_BACK;
+		if ((nFlags & WindowFlags.WND_TASKBAR) != 0)
+			return WView.LAYER_PANEL;
+		return (nFlags & nPopup) == nPopup ? WView.LAYER_POPUP : WView.LAYER_NORMAL;
+	}
+
+	/** A window for the task bar */
+	private boolean isListed ()
+	{
+		return m_bShown && getLayer () == WView.LAYER_NORMAL && m_nFlags.hasBorder ();
+	}
+
+	/** Moves the frame (borders included) down if its title bar is above the screen. */
+	private void keepTitleBarVisible (PixelRect cFrame)
+	{
+		if (m_nFlags.hasBorder () && cFrame.m_nY0 < 0)
+		{
+			cFrame.m_nY1 -= cFrame.m_nY0;
+			cFrame.m_nY0 = 0;
+		}
+	}
+
+	/** The screen without the task bar */
+	static PixelRect getWorkArea ()
+	{
+		PixelRect cArea = s_cDisplay.getScreenResolution ();
+		for (WWindowImpl w = s_cWindows; w != null; w = w.m_cNext)
+		{
+			if (w.m_bShown && w.getLayer () == WView.LAYER_PANEL)
+			{
+				int nTop = w.m_cWndBorder.getFrame().m_nY0;
+				if (nTop > cArea.m_nY1 / 2 && nTop <= cArea.m_nY1)
+					cArea.m_nY1 = nTop - 1;
+			}
+		}
+		return cArea;
+	}
+
+	private static void notifyTaskBar (int nMessage)
+	{
+		for (WWindowImpl w = s_cWindows; w != null; w = w.m_cNext)
+		{
+			if (w.m_bShown && w.getLayer () == WView.LAYER_PANEL)
+			{
+				WMessage cLast = w.lastMessage ();
+				if (cLast == null || cLast.getCode() != nMessage)
+					w.postMessage (new WMessage (nMessage));
+			}
+		}
+	}
+
+	static WWindowImpl findWindow (int nId)
+	{
+		WWindowImpl w = s_cWindows;
+		while (w != null && w.m_nId != nId)
+			w = w.m_cNext;
+		return w;
+	}
+
+	static int[] getWindowIds ()
+	{
+		int n = 0;
+		for (WWindowImpl w = s_cWindows; w != null; w = w.m_cNext)
+			if (w.isListed ())
+				n++;
+		int[] anIds = new int[n];
+		// the list starts with the newest window
+		for (WWindowImpl w = s_cWindows; w != null && n > 0; w = w.m_cNext)
+			if (w.isListed ())
+				anIds[--n] = w.m_nId;
+		return anIds;
+	}
+
+	static int getActiveWindowId ()
+	{
+		return s_cLastAppWindow == null ? 0 : s_cLastAppWindow.m_nId;
+	}
+
+	static void selectWindow (int nId)
+	{
+		WWindowImpl w = findWindow (nId);
+		if (w == null || !w.isListed ())
+			return;
+		if (w == s_cLastAppWindow && !w.m_bMinimized)
+			w.setMinimized (true);
+		else
+			w.bringToUser ();
+	}
+
+	/** Alt+Tab: the next window in the order of the task bar */
+	static void switchWindow (boolean bBackwards)
+	{
+		int[] anIds = getWindowIds ();
+		int n = anIds.length;
+		if (n == 0)
+			return;
+		int nActive = getActiveWindowId ();
+		int nIndex = bBackwards ? 0 : n - 1;
+		for (int i = 0; i < n; i++)
+			if (anIds[i] == nActive)
+				nIndex = i;
+		nIndex = bBackwards ? (nIndex + n - 1) % n : (nIndex + 1) % n;
+		WWindowImpl w = findWindow (anIds[nIndex]);
+		if (w != null)
+			w.bringToUser ();
+	}
+
+	static void closeActiveWindow ()
+	{
+		WWindowImpl w = s_cActiveWindow;
+		if (w != null && w.getLayer () == WView.LAYER_PANEL)
+			w = s_cLastAppWindow; // the one that the task bar shows as active
+		if (w != null && w.isListed () && !w.m_bMinimized)
+			w.close ();
+	}
+
+	static void openStartMenu ()
+	{
+		for (WWindowImpl w = s_cWindows; w != null; w = w.m_cNext)
+			if (w.m_bShown && w.getLayer () == WView.LAYER_PANEL && w != s_cActiveWindow)
+				setActiveWindow (w); // the menu gets the keys through the task bar
+		notifyTaskBar (WMessage.OPEN_START_MENU);
+	}
+
+	/** Shows the window in front of the others and gives it the keyboard. */
+	private void bringToUser ()
+	{
+		setMinimized (false);
+		moveToFront ();
+		makeFocus (true);
+	}
+
+	/** Hides the window until the user selects it in the task bar. */
+	void setMinimized (boolean bMinimize)
+	{
+		if (m_bMinimized == bMinimize || !m_bShown)
+			return;
+		m_bMinimized = bMinimize;
+		setViewVisible (!bMinimize);
+		if (bMinimize)
+			leaveFocus ();
+		windowUnderMouseChanged ();
+		notifyTaskBar (WMessage.WINDOW_LIST_CHANGED);
+	}
+
+	private void setViewVisible (boolean bVisible)
+	{
+		m_cDisplay.startUpdate ();
+		WSprite.hide ();
+		m_cWndBorder.show (bVisible);
+		m_cWndBorder.getParent().updateRegions (false);
+		WSprite.unhide ();
+		m_cDisplay.endUpdate ();
+	}
+
+	/** This window is no longer visible: the one that is in front now gets the keyboard. */
+	private void leaveFocus ()
+	{
+		boolean bWasActive = s_cActiveWindow == this;
+		if (s_cLastAppWindow == this)
+		{
+			// the user may have minimized it with the task bar, which has the keyboard then
+			bWasActive |= s_cActiveWindow != null && s_cActiveWindow.getLayer () == WView.LAYER_PANEL;
+			s_cLastAppWindow = null;
+		}
+		if (!bWasActive)
+			return;
+		WWindowImpl cNext = null;
+		for (WView v = WView.getTopView().m_cTopChild; v != null && cNext == null; v = v.m_cLowerSibling)
+		{
+			WWindowImpl w = v.getWindow ();
+			if (w != null && w != this && w.isListed () && !w.m_bMinimized)
+				cNext = w;
+		}
+		setActiveWindow (cNext);
+	}
+
+	/** A window came or went: the mouse may be over another window now without having moved. */
+	private void windowUnderMouseChanged ()
+	{
+		if (!m_bShown || m_bMinimized)
+		{
+			if (s_cDragWindow == this)
+				s_cDragWindow = null;
+			if (s_cLastMouseWindow == this)
+				s_cLastMouseWindow = null;
+			m_cWndBorder.setHover (WindowDecorator.HIT_NONE);
+		}
+		if (s_cDragWindow == null)
+			handleMouseMoved (0, 0);
 	}
         
     @Override
 	public void setTitle (String cString)
 	{
+		m_cTitle = cString != null ? cString : "";
 		m_cDecorator.setTitle (cString);
+		if (isListed ())
+			notifyTaskBar (WMessage.WINDOW_LIST_CHANGED);
 	}
         
     @Override
@@ -122,20 +338,19 @@ public class WWindowImpl implements WWindowInterface
 	public void show (boolean bShow, boolean bPostMessage)
 	{
 		//Debug.out.println (m_cTitle + ": WWindow::show(" + bShow + ")");
-		m_cDisplay.startUpdate ();
-		WSprite.hide ();
-		if (m_cWndBorder != null)
-		{
-			m_cWndBorder.show (bShow);
-			m_cWndBorder.getParent().updateRegions (false);			
-		}		
-		WSprite.unhide ();
-		m_cDisplay.endUpdate ();
+		boolean bWasVisible = m_bShown && !m_bMinimized;
+		m_bShown = bShow;
+		m_bMinimized = false;
+		if (bShow != bWasVisible)
+			setViewVisible (bShow);
 		/* a new window gets the keyboard, a hidden window does not keep it */
 		if (bShow)
 			makeFocus (true);
-		else if (s_cActiveWindow == this)
-			setActiveWindow (null);
+		else
+			leaveFocus ();
+		if (bShow != bWasVisible)
+			windowUnderMouseChanged ();
+		notifyTaskBar (WMessage.WINDOW_LIST_CHANGED);
 		if (bPostMessage)
 			postMessage (new jx.wm.message.WShowMessage (bShow));
 	}
@@ -150,10 +365,12 @@ public class WWindowImpl implements WWindowInterface
 	public void moveToFront ()
 	{
 		//Debug.out.println (m_cTitle + ": WWindowImpl::moveToFront()");
+		if (m_cWndBorder.isInFront ())
+			return;
 		m_cDisplay.startUpdate ();
 		WSprite.hide();
 		m_cWndBorder.moveToFront ();
-		m_cWndBorder.getParent().updateRegions (true);
+		m_cWndBorder.getParent().updateRegions (false);
 		WSprite.unhide ();
 		m_cDisplay.endUpdate ();
 	}
@@ -205,12 +422,13 @@ public class WWindowImpl implements WWindowInterface
 			else			
 			{
 				PixelRect cBorders = m_cDecorator.getBorderSize ();
-				m_cWndBorder.
-					setFrame (new PixelRect
+				PixelRect cNew = new PixelRect
 									(cFrame.m_nX0 - cBorders.m_nX0, 
 									 cFrame.m_nY0 - cBorders.m_nY0,
 									 cFrame.m_nX1 + cBorders.m_nX1,
-									 cFrame.m_nY1 + cBorders.m_nY1));
+									 cFrame.m_nY1 + cBorders.m_nY1);
+				keepTitleBarVisible (cNew);
+				m_cWndBorder.setFrame (cNew);
 			}									 	
 		}
 		if (null != m_cWndBorder.getParent())
@@ -447,7 +665,7 @@ public class WWindowImpl implements WWindowInterface
 		if (cMouseWnd != null)
 		{
 			cMouseWnd.makeFocus (true);
-			//cMouseWnd.moveToFront ();
+			cMouseWnd.moveToFront ();
 		}
 		else if (getActiveWindow (true) != null)
 		{
@@ -496,20 +714,14 @@ public class WWindowImpl implements WWindowInterface
 		if (s_cDragWindow != null)
 		{
 			//Debug.out.println ("WWindowImpl::handleMouseUp(" + nButton + ") --> s_cDragWindow found");
+			// the click may minimize the window, which ends the drag too
+			WWindowImpl cDragWindow = s_cDragWindow;
 			PixelPoint cPos = new PixelPoint (cMousePos);
-			cPos.sub (s_cDragWindow.m_cWndBorder.getLeftTop());
-			if (s_cDragWindow.m_cWndBorder.mouseUp (cPos, nButton) == true)
-			{
-				cPos.sub (s_cDragWindow.m_cTopView.getLeftTop()); // relative Koordinaten zum Client-Bereich
-				s_cDragWindow.postMessage (new WMouseUpMessage (cMousePos, cPos, nButton));
-				//Debug.out.println ("WWindowImpl::handleMouseUp(" + nButton + ") --> setting s_cDragWindow to null");
+			cPos.sub (cDragWindow.m_cWndBorder.getLeftTop());
+			if (cDragWindow.m_cWndBorder.mouseUp (cPos, nButton) == true)
 				s_cDragWindow = null;
-			}
-			else
-			{
-				cPos.sub (s_cDragWindow.m_cTopView.getLeftTop()); // relative Koordinaten zum Client-Bereich
-				s_cDragWindow.postMessage (new WMouseUpMessage (cMousePos, cPos, nButton));
-			}
+			cPos.sub (cDragWindow.m_cTopView.getLeftTop()); // relative Koordinaten zum Client-Bereich
+			cDragWindow.postMessage (new WMouseUpMessage (cMousePos, cPos, nButton));
 			return;
 		}		
 		if (cActiveWindow == null || (cActiveWindow.m_nFlags.getValue() & (WindowFlags.WND_SYSTEM|WindowFlags.WND_NO_FOCUS)) == 0)
@@ -681,6 +893,13 @@ public class WWindowImpl implements WWindowInterface
 		//return;
 		//if (cPrev != null)
 		cPrev = s_cActiveWindow;
+		WWindowImpl cPrevApp = s_cLastAppWindow;
+		if (cWnd == null || cWnd.getLayer () == WView.LAYER_BACK)
+			s_cLastAppWindow = null;
+		else if (cWnd.isListed ())
+			s_cLastAppWindow = cWnd;
+		if (cPrevApp != s_cLastAppWindow)
+			notifyTaskBar (WMessage.WINDOW_LIST_CHANGED);
 		if (cPrev != null && cPrev != cWnd)
 			s_cActiveWindow.windowActivated (false);
 		if ((s_cActiveWindow = cWnd) != null)		
@@ -722,6 +941,15 @@ public class WWindowImpl implements WWindowInterface
 		//Debug.out.println (m_cTitle + ": WWindowImpl::quit()");
 		show (false, false);
 		postMessage (new jx.wm.message.WQuitMessage());
+		// out of the list of windows
+		if (m_cPrev != null)
+			m_cPrev.m_cNext = m_cNext;
+		else if (s_cWindows == this)
+			s_cWindows = m_cNext;
+		if (m_cNext != null)
+			m_cNext.m_cPrev = m_cPrev;
+		m_cPrev = null;
+		m_cNext = null;
 	}
         
     @Override

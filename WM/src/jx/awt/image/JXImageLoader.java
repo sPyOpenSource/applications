@@ -17,6 +17,8 @@ public class JXImageLoader {
     private final int UNKNOWN = 0;
     /** Constant for a PPM 24-bit raw file*/
     private final int PPMFILE = 1;
+    /** Constant for a PNG file*/
+    private final int PNGFILE = 2;
 
 
     
@@ -28,6 +30,8 @@ public class JXImageLoader {
 	
 	if (s.endsWith(".ppm"))
 	    return PPMFILE;
+	if (s.endsWith(".png"))
+	    return PNGFILE;
 	return UNKNOWN;
     }
     
@@ -40,10 +44,12 @@ public class JXImageLoader {
     public JXImage loadImage(String name) {
 	JXImage image;
 	JXImageParser p;
+	PNGParser png = null;
 	// find out file type and invoke parser
 	int type = getFileType(name);
 	switch (type) {
 	case PPMFILE:p = new PPMParser();break;
+	case PNGFILE:png = new PNGParser();p = png;break;
 	case UNKNOWN:
 	default:
 	    System.out.println("Type of " + name + " is unknown!");
@@ -65,7 +71,18 @@ public class JXImageLoader {
 	for (int y = 0; y < height; y++)
 	    for (int x = 0; x < width; x++) {
 		pRect.setTo(x, y, x, y);
-		color.setTo(p.getRedAt(x, y), p.getGreenAt(x, y), p.getBlueAt(x, y), 0);
+		int r = p.getRedAt(x, y);
+		int g = p.getGreenAt(x, y);
+		int b = p.getBlueAt(x, y);
+		if (png != null) {
+		    // white means transparent in a bitmap: opaque white becomes
+		    // the color next to it
+		    if (png.isTransparentAt(x, y))
+			r = g = b = 255;
+		    else if (r >= 248 && g >= 252 && b >= 248)
+			g = 248;
+		}
+		color.setTo(r, g, b, 0);
 		image.getBitmap().drawLine(pRect, pRect, color, DrawingMode.OVER);
 	    }
 	return image;

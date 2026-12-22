@@ -11,6 +11,9 @@ public class WebServer {
 
     private static final boolean debug = false;
 
+    /** A client that says nothing for so long is gone, in milliseconds */
+    static final int READ_TIMEOUT = 30000;
+
     static NetInit net;
     static Memory fileBuf;
     static byte[] fbytes;
@@ -24,7 +27,7 @@ public class WebServer {
     }
 
     static void usage() {
-	Debug.out.println("[-verbose] [-port <port>] [-fs <FSName>] [-threads] [-dummyfiles]");
+	Debug.out.println("[-verbose] [-port <port>] [-fs <FSName>] [-threads] [-dummyfiles] [-nohttps]");
     }
 
     public WebServer(String[] args) throws Exception {
@@ -33,6 +36,7 @@ public class WebServer {
 	String fsname = "USBFS";
 	boolean opt_use_fs = true;
 	boolean opt_dummyfiles = false;
+	boolean opt_https = true;
 
         int length = 0;
         if(args != null) length = args.length;
@@ -50,6 +54,9 @@ public class WebServer {
                 case "-port":
                     argc++;
                     port = Integer.parseInt(args[argc]);
+                    break;
+                case "-nohttps":
+                    opt_https = false;
                     break;
                 case "-dummyfiles":
                     argc++;
@@ -101,6 +108,9 @@ public class WebServer {
 	    throw new Error("WebServer: could not create ServerSocket on port " + port, t);
 	}
 
+	// Certificates come with the help of the server above, so it is there first
+	if (opt_https && fs != null) HttpsServer.start(fs);
+
 	if (!opt_threads) Debug.out.println("Webserver: use one domain per connection");
 
 	// accept conections
@@ -133,10 +143,15 @@ public class WebServer {
             @Override
             public void run() {
                 try {
+                    sock.setSoTimeout(READ_TIMEOUT);
                     TCPWebWorker.processRequest(sock, fs);
-                } catch(Exception e) {
+                } catch(Throwable e) {
                     Debug.out.println("WebServer: worker thread failed: " + e.getMessage());
-                    e.printStackTrace();
+                    try {
+                        sock.close();
+                    } catch (Throwable t) {
+                        // the connection is gone already
+                    }
                 }
             }
         }.start();

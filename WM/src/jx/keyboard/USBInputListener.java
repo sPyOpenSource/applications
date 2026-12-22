@@ -29,7 +29,7 @@ public class USBInputListener extends EventListener implements Runnable
 
     private static final int FIRST_MODIFIER = 0xe0;
     /** left Ctrl, Shift, Alt, Windows; right Ctrl, Shift, Alt, Windows */
-    private static final int[] MODIFIERS = { 0x5c, 0x4b, 0x5d, 0x00, 0x60, 0x56, 0x5f, 0x00 };
+    private static final int[] MODIFIERS = { 0x5c, 0x4b, 0x5d, 0x66, 0x60, 0x56, 0x5f, 0x67 };
 
     /** The window manager has two buttons, 1 and 2. */
     private static final int BUTTONS = 3;

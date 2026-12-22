@@ -533,7 +533,7 @@ public class WBitmapRGB32Memory extends WBitmapMemory
     			dst = cNewPos.bottom () * m_nBytesPerLine + cNewPos.left () * 4;
     			for (y = cNewPos.bottom (); y >= cNewPos.top (); y--)
     			{
-				m_cMemory.move (m_nOffset + dst, m_nOffset + src, (cNewPos.right() - cNewPos.left() + 1) * 4);
+				moveLine32 (dst, src, cNewPos.right() - cNewPos.left() + 1);
       				src-= m_nBytesPerLine;
       				dst-= m_nBytesPerLine;
     			} 
@@ -544,7 +544,7 @@ public class WBitmapRGB32Memory extends WBitmapMemory
     			dst = cNewPos.top () * m_nBytesPerLine + cNewPos.left () * 4;
     			for (y = cNewPos.top (); y <= cNewPos.bottom (); y++)
     			{
-				m_cMemory.move (m_nOffset + dst, m_nOffset + src, (cNewPos.right() - cNewPos.left() + 1) * 4);
+				moveLine32 (dst, src, cNewPos.right() - cNewPos.left() + 1);
       				src+= m_nBytesPerLine;
       				dst+= m_nBytesPerLine;
     			} 
@@ -663,7 +663,7 @@ public class WBitmapRGB32Memory extends WBitmapMemory
 							{
 								nSrc += xstart >> 14;
 								WBitmapMemory mem = cBitmap.castMemory();
-								m_cMemory.copyFromMemory (mem.m_cMemory, mem.m_nOffset + nSrc, m_nOffset + nDst, (cDraw.m_nX1 - cDraw.m_nX0 + 1) * 4);
+								copyLine32 (mem, nSrc, nDst, cDraw.m_nX1 - cDraw.m_nX0 + 1);
 							}
         					break;
 						}
@@ -692,7 +692,7 @@ public class WBitmapRGB32Memory extends WBitmapMemory
         						for (x = cDraw.m_nX0, xcount = xstart; x <= cDraw.m_nX1; x++, xcount+= xscale)
 	        					{      
 								c = cBitmap.get16 (nSrc + (xcount >> 15));
-								if (c != (short)PixelColor.TRANSPARENT_RGB15)
+								if ((c & 0xffff) != PixelColor.TRANSPARENT_RGB15)
 									set32 (nDst, PixelColor.RGB16toRGB32 (c));
 								nDst += 4;
         						}        

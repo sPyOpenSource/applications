@@ -32,6 +32,11 @@ public class WindowFlags
 	 * Don't clear out of date regions of the window.
 	 */
 	public static final int WND_TRANSPARENT		= 0x400;
+	/**
+	 * The task bar: stays in front of the other windows, and a zoomed window
+	 * leaves its place free.
+	 */
+	public static final int WND_TASKBAR			= 0x2000;
 	
 	private int m_nValue;
 	

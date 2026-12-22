@@ -38,7 +38,7 @@ public class JXMenuPeer
      * The flag indicating whether you want the menu behavior
      * to be click-triggered or mouse-sensitive
      */
-    private final boolean sensitive = false;
+    private final boolean sensitive = true;
     
 
     private final JXMenuConnector connector;
@@ -195,7 +195,7 @@ public class JXMenuPeer
     public boolean performKey(int code) {
 	MenuItem mi;
 	if (subMenu != null) {
-	    /*if ((code == KeyEvent.VK_ESCAPE || code == KeyEvent.VK_LEFT) &&
+	    if ((code == KeyEvent.VK_ESCAPE || code == KeyEvent.VK_LEFT) &&
 		((JXMenuPeer) subMenu.getPeer()).getChildMenu() == null) {
 		// if child is deepest open menu, then close it
 		deleteSubMenus();
@@ -203,7 +203,7 @@ public class JXMenuPeer
 	    } else {
 		// forward key to submenu
 		return ((JXMenuPeer) subMenu.getPeer()).performKey(code);
-	    }*/
+	    }
 	} else {
 	    // this part of the code is reached only when
 	    // this menu is the deepest in the menu hierarchy!

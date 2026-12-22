@@ -25,6 +25,7 @@ public class Main
 
 	WindowManager m_cWindowManager =
 	    (WindowManager)LookupHelper.waitUntilPortalAvailable(naming, wmName);
+	// Both at the same time: nearly every PC has a PS/2 controller, also when its mouse is a USB one
 	if (usb != null)
 	    new USBInputListener (m_cWindowManager, usb);
 	if (ps2) {

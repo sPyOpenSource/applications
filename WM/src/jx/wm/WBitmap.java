@@ -55,10 +55,11 @@ public abstract class WBitmap
 				return new WBitmapRGB16Memory(cDisplayDriver, nWidth, nHeight, nBytesPerLine, cMemory, nOffset);
 			case ColorSpace.CS_RGB32:
 				return new WBitmapRGB32Memory(cDisplayDriver, nWidth, nHeight, nBytesPerLine, cMemory, nOffset);
+			case ColorSpace.CS_RGB24:
+				return new WBitmapRGB24Memory(cDisplayDriver, nWidth, nHeight, nBytesPerLine, cMemory, nOffset);
 			case ColorSpace.CS_CMAP8: 
 				return new WBitmapCMAP8Memory(cDisplayDriver, nWidth, nHeight, eColorSpace, nBytesPerLine, cMemory, nOffset);
 			case ColorSpace.CS_RGBA32:
-			case ColorSpace.CS_RGB24:
 			case ColorSpace.CS_RGBA15:
 			case ColorSpace.CS_RGB15:
 			case ColorSpace.CS_GRAY8:

@@ -3,6 +3,8 @@ package jx.wm;
 import jx.zero.*;
 import jx.devices.*;
 import jx.devices.fb.*;
+import jx.sound.SoundSystem;
+import jx.sound.SystemSounds;
 import jx.wm.message.*;
 
 public class WindowManagerImpl implements WindowManager
@@ -13,6 +15,18 @@ public class WindowManagerImpl implements WindowManager
     Keycode		m_eRawCode = new Keycode();
     Keycode		m_eKeyCode = new Keycode();
     Qualifiers 	m_eQual    = new Qualifiers();
+
+    // raw key codes, see std.keymap
+    private static final int RAW_ESCAPE = 0x01;
+    private static final int RAW_F4 = 0x05;
+    private static final int RAW_TAB = 0x26;
+    private static final int RAW_LALT = 0x5d;
+    private static final int RAW_LEFT_LOGO = 0x66;
+    private static final int RAW_RIGHT_LOGO = 0x67;
+    /** The key of a shortcut, until it is released; 0 if none */
+    private int m_nSwallowedKey = 0;
+    /** A shortcut with Alt was used while Alt is held */
+    private boolean m_bAltUsed = false;
 
     int nPlugins = 0;
     int maxPlugins = 5;
@@ -117,11 +131,11 @@ public class WindowManagerImpl implements WindowManager
 	}
 	public void setKeymap(ReadOnlyMemory cKeymap)
 	{
-		m_cKeymap.m_nCapsLock 		= cKeymap.get32 (0);
-		m_cKeymap.m_nScrollLock		= cKeymap.get32 (1);
-		m_cKeymap.m_nNumLock		= cKeymap.get32 (2);
+            m_cKeymap.m_nCapsLock 		= cKeymap.get32 (0);
+            m_cKeymap.m_nScrollLock		= cKeymap.get32 (1);
+            m_cKeymap.m_nNumLock		= cKeymap.get32 (2);
 	    m_cKeymap.m_nLShift			= cKeymap.get32 (3);
-    	m_cKeymap.m_nRShift			= cKeymap.get32 (4);
+            m_cKeymap.m_nRShift			= cKeymap.get32 (4);
 	    m_cKeymap.m_nLCommand		= cKeymap.get32 (5);
     	m_cKeymap.m_nRCommand		= cKeymap.get32 (6);
     	m_cKeymap.m_nLControl		= cKeymap.get32 (7);
@@ -143,7 +157,7 @@ public class WindowManagerImpl implements WindowManager
     {
         while (m_cDisplay == null)
             Thread.yield();
-        ; // Debug.out.println ("WindowManager::createWindow()");
+        // Debug.out.println ("WindowManager::createWindow()");
         WWindowImpl cWnd = new WWindowImpl (cName, cFrame, nFlags, m_cDisplay);
         return (WWindowInterface)cWnd;
     }
@@ -165,6 +179,18 @@ public class WindowManagerImpl implements WindowManager
     public void handleKeyUp (int nKeyCode)
     {
         setQualifiers (nKeyCode|0x80);
+        if (nKeyCode == m_nSwallowedKey)
+        {
+            // the window did not get the key press either
+            m_nSwallowedKey = 0;
+            return;
+        }
+        if (nKeyCode == RAW_LALT && m_bAltUsed)
+        {
+            // a lone Alt opens the menu bar, but this one belonged to a shortcut
+            m_bAltUsed = false;
+            return;
+        }
         m_eRawCode.setValue (nKeyCode);		
         m_eKeyCode.setValue (convertKeyCode (nKeyCode, m_eQual));
         if (m_cDisplay != null)
@@ -186,16 +212,80 @@ public class WindowManagerImpl implements WindowManager
             }
         }
         setQualifiers (nKeyCode);
+        if (m_cDisplay != null && handleShortcut (nKeyCode))
+        {
+            m_nSwallowedKey = nKeyCode;
+            return;
+        }
         m_eRawCode.setValue (nKeyCode);		
         m_eKeyCode.setValue (convertKeyCode (nKeyCode, m_eQual));
         if (m_cDisplay != null)
             WWindowImpl.handleKeyDown (m_eKeyCode, m_eRawCode, m_eQual);
 
     }
+    /**
+     * The shortcuts of the desktop: Alt+Tab and Alt+Shift+Tab switch windows, Alt+F4 closes one,
+     * Ctrl+Esc and the logo key open the start menu.
+     */
+    private boolean handleShortcut (int nKeyCode)
+    {
+        final boolean bAlt = (m_eQual.value & Qualifiers.LALT) != 0;
+        switch (nKeyCode)
+        {
+            case RAW_LALT:
+                m_bAltUsed = false;
+                return false;
+            case RAW_TAB:
+                if (!bAlt)
+                    return false;
+                m_bAltUsed = true;
+                WWindowImpl.switchWindow ((m_eQual.value & Qualifiers.SHIFT) != 0);
+                return true;
+            case RAW_F4:
+                if (!bAlt)
+                    return false;
+                m_bAltUsed = true;
+                WWindowImpl.closeActiveWindow ();
+                return true;
+            case RAW_ESCAPE:
+                if ((m_eQual.value & Qualifiers.CTRL) == 0)
+                    return false;
+                WWindowImpl.openStartMenu ();
+                return true;
+            case RAW_LEFT_LOGO:
+            case RAW_RIGHT_LOGO:
+                WWindowImpl.openStartMenu ();
+                return true;
+            default:
+                return false;
+        }
+    }
+    @Override
+    public int[] getWindowIds()
+    {
+        return WWindowImpl.getWindowIds();
+    }
+    @Override
+    public String getWindowTitle(int id)
+    {
+        final WWindowImpl cWnd = WWindowImpl.findWindow (id);
+        return cWnd == null ? null : cWnd.m_cTitle;
+    }
+    @Override
+    public int getActiveWindowId()
+    {
+        return WWindowImpl.getActiveWindowId();
+    }
+    @Override
+    public void selectWindow(int id)
+    {
+        WWindowImpl.selectWindow (id);
+    }
     @Override
     public void handleMouseDown (int nButton)
     {
         //Debug.out.println ("handleMouseDown (" + nButton + ")");
+        SystemSounds.play (SoundSystem.CLICK);
         if (m_cDisplay != null)
             WWindowImpl.handleMouseDown (nButton);
     }

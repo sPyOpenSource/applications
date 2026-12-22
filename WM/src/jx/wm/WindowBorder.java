@@ -18,9 +18,14 @@ class WindowBorder extends WView
     int                     m_nPendingMoves = 0;
 	int				m_nMouseDown = 0;
 	boolean			m_bWndMovePending;
-	boolean			m_bBackdrop;
 	boolean			m_bWireFramePending = false;
 	boolean			m_bZoomed = false;
+	/** For double clicks on the title bar: when and where it was pressed last */
+	static final int	DOUBLE_CLICK_MILLIS = 500;
+	static final int	DOUBLE_CLICK_DISTANCE = 4;
+	long			m_nLastPress;
+	PixelPoint		m_cLastPress = new PixelPoint ();
+	boolean			m_bDoubleClick = false;
 
   	PixelPoint    		m_cDeltaMove;
   	PixelPoint    		m_cDeltaSize;
@@ -43,7 +48,6 @@ class WindowBorder extends WView
 	{
 		super (cOwner, cParent, cName, new PixelRect (0, 0, 0, 0), 0);
 		
-		boolean bBackdrop = (eFlags.getValue() & WindowFlags.WND_BACKMOST) != 0;
 		boolean bTransparent = (eFlags.getValue() & WindowFlags.WND_TRANSPARENT) != 0;
 
 		m_cOwner		= cOwner;
@@ -66,8 +70,6 @@ class WindowBorder extends WView
 		m_nCloseDown     = 0;
 
 		m_bWndMovePending = false;
-
-		m_bBackdrop = bBackdrop;
 
 		/*TODOSetFont (AppServer::GetInstance ()->GetWindowTitleFont ());*/
 
@@ -236,6 +238,14 @@ class WindowBorder extends WView
                     break;
                 case WindowDecorator.HIT_DRAG:
                     m_cOwner.moveToFront();
+                    long nNow = System.currentTimeMillis ();
+                    PixelPoint cScreenPos = new PixelPoint (cPos);
+                    cScreenPos.add (getLeftTop());
+                    m_bDoubleClick = nNow - m_nLastPress >= 0 && nNow - m_nLastPress < DOUBLE_CLICK_MILLIS
+                        && Math.abs (cScreenPos.m_nX - m_cLastPress.m_nX) <= DOUBLE_CLICK_DISTANCE
+                        && Math.abs (cScreenPos.m_nY - m_cLastPress.m_nY) <= DOUBLE_CLICK_DISTANCE;
+                    m_nLastPress = m_bDoubleClick ? 0 : nNow;
+                    m_cLastPress.setTo (cScreenPos);
                     /*SrvApplication::SetCursor (WPoint (0, 0), 0, 0, CS_NO_COLOR_SPACE, 0, NULL);*/
                     break;
                 default:
@@ -244,6 +254,74 @@ class WindowBorder extends WView
 		if (m_eHitItem != WindowDecorator.HIT_NONE)
 			m_nMouseDown++;
 		return (m_eHitItem != WindowDecorator.HIT_NONE);
+	}
+	/** Makes the window as large as the screen without the task bar, or gives it back its old size. */
+	private void toggleZoom ()
+	{
+		int nFlags = m_cOwner.getFlags ().getValue();
+		if ((nFlags & WindowFlags.WND_NOT_RESIZABLE) != 0 || (nFlags & WindowFlags.WND_NOT_ZOOMABLE) != 0)
+			return;
+		if (m_bZoomed)
+		{
+			m_bZoomed = false;
+			m_cDecorator.setZoomed (false);
+			m_cOwner.setFrame (m_cUnzoomedFrame, true);
+		}
+		else
+		{
+			m_bZoomed = true;
+			m_cDecorator.setZoomed (true);
+			m_cUnzoomedFrame = m_cOwner.getFrame (true);
+			m_cOwner.setFrame (WWindowImpl.getWorkArea (), true);
+		}
+		PixelRect cAlignedFrame = alignRect (m_cRawFrame, m_cDecorator.getBorderSize());
+		m_cOwner.postMessage (new WWindowFrameChangedMessage (rectToClient (cAlignedFrame)));
+	}
+	/** Drags the title bar no further than the user can still reach it with the mouse. */
+	private void keepReachable (PixelRect cFrame)
+	{
+		PixelRect cArea = WWindowImpl.getWorkArea ();
+		int nTitle = m_cDecorator.getBorderSize().m_nY0;
+		int nGrip = 100;
+		int dx = 0;
+		int dy = 0;
+		if (cFrame.m_nY0 < 0)
+			dy = -cFrame.m_nY0;
+		else if (cFrame.m_nY0 > cArea.m_nY1 - nTitle)
+			dy = cArea.m_nY1 - nTitle - cFrame.m_nY0;
+		if (cFrame.m_nX0 > cArea.m_nX1 - nGrip)
+			dx = cArea.m_nX1 - nGrip - cFrame.m_nX0;
+		else if (cFrame.m_nX1 < nGrip * 2) // the buttons are at the right end
+			dx = nGrip * 2 - cFrame.m_nX1;
+		cFrame.m_nX0 += dx;
+		cFrame.m_nX1 += dx;
+		cFrame.m_nY0 += dy;
+		cFrame.m_nY1 += dy;
+	}
+	/** The size or place changed by hand: the window is no longer zoomed. */
+	private PixelRect draggedFrame (PixelRect cBorders)
+	{
+		PixelRect cFrame = alignRect (m_cRawFrame, cBorders);
+		if (m_eHitItem == WindowDecorator.HIT_DRAG)
+			keepReachable (cFrame);
+		m_bDoubleClick = false;
+		if (m_bZoomed)
+		{
+			m_bZoomed = false;
+			m_cDecorator.setZoomed (false);
+		}
+		return cFrame;
+	}
+	void setHover (int eItem)
+	{
+		if (eItem == m_eCursorHitItem)
+			return;
+		m_eCursorHitItem = eItem;
+		s_cDisplay.startUpdate ();
+		WSprite.hide ();
+		m_cDecorator.setHoverItem (eItem);
+		WSprite.unhide ();
+		s_cDisplay.endUpdate ();
 	}
 	boolean mouseUp (PixelPoint cPos, int nButton)
 	{
@@ -267,43 +345,13 @@ class WindowBorder extends WView
 		}
 		else if (m_nToggleDown == 1)
 		{
-			toggleDepth ();
-			if (m_cParent != null)
-			{
-				s_cDisplay.startUpdate ();
-				WSprite.hide ();
-				m_cParent.updateRegions (false);
-				WSprite.unhide ();
-				s_cDisplay.endUpdate ();
-			}
-			/*TODO WWindowImpl.handleMouseTransaction ();*/
+			m_cOwner.setMinimized (true);
 		}
-		else if (m_nZoomDown == 1)
+		else if (m_nZoomDown == 1 || (m_eHitItem == WindowDecorator.HIT_DRAG && m_bDoubleClick))
 		{
-		    int nFlags = m_cOwner.getFlags ().getValue();		    
-		    if (((nFlags & WindowFlags.WND_NOT_RESIZABLE) == 0))
-			{
-			    if (m_bZoomed)
-				{
-				    m_bZoomed = false;
-				    m_cOwner.setFrame (m_cUnzoomedFrame, true);
-				}
-			    else
-				{
-				    m_bZoomed = true;
-				    m_cUnzoomedFrame = m_cOwner.getFrame (true);
-				    m_cOwner.setFrame (m_cOwner.getScreenResolution(), true);
-				}
-			    s_cDisplay.startUpdate ();
-			    WSprite.hide ();
-			    m_cParent.updateRegions (false);
-			    WSprite.unhide ();
-			    s_cDisplay.endUpdate ();
-			    PixelRect cBorders = m_cDecorator.getBorderSize();
-			    PixelRect cAlignedFrame = alignRect (m_cRawFrame, cBorders);
-			    m_cOwner.postMessage (new WWindowFrameChangedMessage (rectToClient (cAlignedFrame)));
-			}
+			toggleZoom ();
 		}
+		m_bDoubleClick = false;
 
 		m_eHitItem = WindowDecorator.HIT_NONE;
 
@@ -338,7 +386,8 @@ class WindowBorder extends WView
 
 		if (m_eHitItem == WindowDecorator.HIT_NONE && nTransit == WWindowImpl.MOUSE_EXITED)
 		{
-			m_eCursorHitItem = WindowDecorator.HIT_NONE;
+			if (m_cDecorator != null)
+				setHover (WindowDecorator.HIT_NONE);
 			/*SrvApplication::RestoreCursor ();*/
 			return (false);
 		}
@@ -389,7 +438,10 @@ class WindowBorder extends WView
 
 		// If we didnt hit anything interesting with the last mouse-click we are done by now.
 		if (m_eHitItem == WindowDecorator.HIT_NONE)
+		{
+			setHover (nTransit == WWindowImpl.MOUSE_OUTSIDE ? WindowDecorator.HIT_NONE : eHitItem);
 			return (false);
+		}
 
 		// Set the state of the various border buttons.
 		if (m_nToggleDown > 0)
@@ -554,7 +606,7 @@ class WindowBorder extends WView
 			m_cDeltaMove.setTo (0, 0);
 			m_cDeltaSize.setTo (0, 0);
 
-			PixelRect cAlignedFrame = alignRect (m_cRawFrame, cBorders);
+			PixelRect cAlignedFrame = draggedFrame (cBorders);
 			
 			if (s_bUseWireFrames == true)
 			{
@@ -682,7 +734,7 @@ class WindowBorder extends WView
 				m_cDeltaMove.setTo (0, 0);
 				m_cDeltaSize.setTo (0, 0);
 				m_bWndMovePending = true;
-				PixelRect cAlignedFrame = alignRect (m_cRawFrame, cBorders);
+				PixelRect cAlignedFrame = draggedFrame (cBorders);
 				
 				if (s_bUseWireFrames == true)
 				{

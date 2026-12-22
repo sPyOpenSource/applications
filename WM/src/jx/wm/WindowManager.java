@@ -16,4 +16,13 @@ public interface WindowManager extends Portal
     int getDisplayWidth();
     int getDisplayHeight();
     void registerHotkeyPlugin(HotkeyPlugin plugin, int keycode) throws TooManyPluginsException;
+
+    /** For the task bar: the windows with a title bar, hidden ones not, minimized ones too, oldest first */
+    int[] getWindowIds();
+    /** @return the title, or null if the window is gone */
+    String getWindowTitle(int id);
+    /** @return the id of the window that has the keyboard or had it before the task bar, or 0 */
+    int getActiveWindowId();
+    /** Shows a window in front of the others, or minimizes it if it is the active one already. */
+    void selectWindow(int id);
 }
