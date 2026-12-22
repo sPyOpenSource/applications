@@ -132,7 +132,7 @@ public final class AI
         }
         network.startWithoutAdapter();
         try {
-            sound = new IntelSoundDevices(pci, sleepManager, IO.getMemory().getInitialNaming());
+            sound = new IntelSoundDevices(pci, sleepManager);
         } catch (Throwable t) {
             Debug.out.println("AI: continuing without sound: " + t.getMessage());
         }
@@ -161,8 +161,9 @@ public final class AI
             IO.start();
             hotplug.start();
             bootLog.start();
-            if (sound != null) {
-                sound.start();
+            if (sound != null && !sound.isEmpty()) {
+                SoundService.start(sound,
+                    (TimerManager)IO.getMemory().getInitialNaming().lookup("TimerManager"));
             }
             // Verify the USB mass storage mount (waits for the USBFS portal)
             /*new Thread(new Runnable() {
