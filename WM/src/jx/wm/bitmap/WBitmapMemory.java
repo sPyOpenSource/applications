@@ -192,6 +192,37 @@ public abstract class WBitmapMemory extends WBitmap
 		m_cMemory.fill32 (nValue, (m_nOffset + nOffset) >> 2, nLen);
 	}
 
+	/** Is a pixel of an "RGB32" bitmap stored in 3 bytes? See WBitmapRGB24Memory. */
+	boolean isPacked ()
+	{
+		return false;
+	}
+
+	/** Move nLen RGB32 pixels within this bitmap; the areas may overlap. */
+	void moveLine32 (int nDst, int nSrc, int nLen)
+	{
+		m_cMemory.move (m_nOffset + nDst, m_nOffset + nSrc, nLen * 4);
+	}
+
+	/** Copy nLen RGB32 pixels from another bitmap. */
+	void copyLine32 (WBitmapMemory cSource, int nSrc, int nDst, int nLen)
+	{
+		if (cSource.isPacked ())
+			copyPixels32 (cSource, nSrc, nDst, nLen);
+		else
+			m_cMemory.copyFromMemory (cSource.m_cMemory, cSource.m_nOffset + nSrc, m_nOffset + nDst, nLen * 4);
+	}
+
+	final void copyPixels32 (WBitmapMemory cSource, int nSrc, int nDst, int nLen)
+	{
+		for (int i = 0; i < nLen; i++)
+		{
+			set32 (nDst, cSource.get32 (nSrc));
+			nSrc += 4;
+			nDst += 4;
+		}
+	}
+
 	void startFrameBufferUpdate()
 	{
 		if (m_cDisplayDriver != null)

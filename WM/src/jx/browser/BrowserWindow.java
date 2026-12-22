@@ -4,6 +4,8 @@ import java.util.Vector;
 
 import jx.devices.fb.PixelPoint;
 import jx.devices.fb.PixelRect;
+import jx.sound.SoundSystem;
+import jx.sound.SystemSounds;
 import jx.wm.Keycode;
 import jx.wm.Qualifiers;
 import jx.wm.WWindow;
@@ -147,6 +149,9 @@ final class BrowserWindow extends WWindow {
                     return;
                 }   loadedPage = null;
                 document = page.document;
+                if (document.isError()) {
+                    SystemSounds.play(SoundSystem.ERROR);
+                }
                 current = page.url;
                 if (!editing) {
                     address = current;

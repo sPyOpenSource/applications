@@ -33,20 +33,12 @@ class WDisplay
 	public void initMouseSprite ()
 	{		
 		WBitmap cBitmap = null;
-		try
-		{
-			// load the mouse pointer image from the boot file system.
-			// mouse.png is shipped as mouse.ppm, the only image format the WM image
-			// stack can decode (transparent pixels are encoded as pure white, which
-			// becomes RGB16 0xFFFF = TRANSPARENT_RGB15 and is skipped by DM_OVER).
-			JXImage cImage = (new JXImageLoader ()).loadImage ("mouse.ppm");
-			if (cImage != null)
-				cBitmap = cImage.getBitmap ();
-		}
-		catch (Throwable t)
-		{
-			Debug.out.println ("WDisplay: unable to load mouse pointer image: " + t);
-		}
+		// load the mouse pointer image from the boot file system. Transparent pixels
+		// of the PNG file, and the white ones of the PPM file, are pure white in the
+		// bitmap, which is RGB16 0xFFFF = TRANSPARENT_RGB15 and is skipped by DM_OVER.
+		cBitmap = loadMouseImage ("mouse.png");
+		if (cBitmap == null)
+			cBitmap = loadMouseImage ("mouse.ppm");
 		if (cBitmap == null)
 		{
 			// fallback: hard-coded 8x8 arrow
@@ -68,6 +60,22 @@ class WDisplay
 
 		m_cMouseSprite = new WSprite (cBitmap.getBounds (), new PixelPoint (0, 0), new PixelPoint (0, 0),
 			m_cScreen, cBitmap);
+	}
+
+	/** @return null if the file is missing or cannot be decoded */
+	private WBitmap loadMouseImage (String cName)
+	{
+		try
+		{
+			JXImage cImage = (new JXImageLoader ()).loadImage (cName);
+			if (cImage != null)
+				return cImage.getBitmap ();
+		}
+		catch (Throwable t)
+		{
+			Debug.out.println ("WDisplay: unable to load mouse pointer image " + cName + ": " + t);
+		}
+		return null;
 	}
 
 	/** Convert a source bitmap to the screen's color space, pixel by pixel. */
@@ -96,7 +104,7 @@ class WDisplay
 				else if (srcType == ColorSpace.CS_RGB16 && dstType == ColorSpace.CS_CMAP8)
 				{
 					short rgb16 = source.get16(srcOff);
-					if (rgb16 == (short) PixelColor.TRANSPARENT_RGB15)
+					if ((rgb16 & 0xffff) == PixelColor.TRANSPARENT_RGB15)
 					{
 						// transparency sentinel: pure white -> TRANSPARENT_CMAP8
 						target.set8(dstOff, (byte) PixelColor.TRANSPARENT_CMAP8);
@@ -112,7 +120,8 @@ class WDisplay
 				else if (srcType == ColorSpace.CS_RGB16 && dstType == ColorSpace.CS_RGB32)
 				{
 					short rgb16 = source.get16(srcOff);
-					target.set32(dstOff, PixelColor.RGB16toRGB32(rgb16));
+					target.set32(dstOff, (rgb16 & 0xffff) == PixelColor.TRANSPARENT_RGB15
+						? PixelColor.TRANSPARENT_RGB32 : PixelColor.RGB16toRGB32(rgb16));
 				}
 				else if (srcType == ColorSpace.CS_CMAP8 && dstType == ColorSpace.CS_RGB16)
 				{

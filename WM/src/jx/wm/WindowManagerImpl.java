@@ -3,6 +3,8 @@ package jx.wm;
 import jx.zero.*;
 import jx.devices.*;
 import jx.devices.fb.*;
+import jx.sound.SoundSystem;
+import jx.sound.SystemSounds;
 import jx.wm.message.*;
 
 public class WindowManagerImpl implements WindowManager
@@ -143,7 +145,7 @@ public class WindowManagerImpl implements WindowManager
     {
         while (m_cDisplay == null)
             Thread.yield();
-        ; // Debug.out.println ("WindowManager::createWindow()");
+        // Debug.out.println ("WindowManager::createWindow()");
         WWindowImpl cWnd = new WWindowImpl (cName, cFrame, nFlags, m_cDisplay);
         return (WWindowInterface)cWnd;
     }
@@ -196,6 +198,7 @@ public class WindowManagerImpl implements WindowManager
     public void handleMouseDown (int nButton)
     {
         //Debug.out.println ("handleMouseDown (" + nButton + ")");
+        SystemSounds.play (SoundSystem.CLICK);
         if (m_cDisplay != null)
             WWindowImpl.handleMouseDown (nButton);
     }

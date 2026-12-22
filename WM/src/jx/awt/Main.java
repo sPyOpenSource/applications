@@ -3,6 +3,8 @@ package jx.awt;
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.*;
+import jx.sound.SoundSystem;
+import jx.sound.SystemSounds;
 import jx.zero.*;
 
 public class Main    implements ActionListener {
@@ -32,6 +34,9 @@ public class Main    implements ActionListener {
 	MenuItem rebootItem = new MenuItem("reboot!");
 	rebootItem.setActionCommand("reboot");
 	rebootItem.addActionListener(this);
+	MenuItem shutdownItem = new MenuItem("shutdown!");
+	shutdownItem.setActionCommand("shutdown");
+	shutdownItem.addActionListener(this);
 	Menu demosItem = new Menu("AWT demos");
 	MenuItem d1 = new MenuItem("Label Demo");
 	d1.setActionCommand("Label");
@@ -142,6 +147,7 @@ public class Main    implements ActionListener {
 	tb.add(enableExtItem);
 	tb.addSeparator();
 	tb.add(rebootItem);
+	tb.add(shutdownItem);
 
 	//JXToolkit tk = (JXToolkit) Toolkit.getDefaultToolkit();
 	//tk.loadAlternateColors();
@@ -149,6 +155,7 @@ public class Main    implements ActionListener {
 	tb.show();
 	ld.show();
 	aboutDialog();
+	SystemSounds.play(SoundSystem.STARTUP);
     }
 
     @Override
@@ -158,14 +165,19 @@ public class Main    implements ActionListener {
 	
 	//toolkit.message("got command " + s);
 	if (s.equals("info")) {
+	    SystemSounds.play(SoundSystem.NOTIFY);
 	    aboutDialog();
 	}
-	if (s.equals("reboot")) {
+	if (s.equals("reboot") || s.equals("shutdown")) {
 	    // get CPUManager portal
 	    Naming naming = InitialNaming.getInitialNaming();
 	    CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
-	    // reboot machine!
-	    cpuManager.reboot();
+	    // the sound takes 3.6 seconds; go on without it if the output hangs
+	    SystemSounds.playAndWait(SoundSystem.SHUTDOWN, 20000);
+	    if (s.equals("shutdown"))
+		cpuManager.powerOff();
+	    else
+		cpuManager.reboot();
 	}
 	if (s.equals("Label")) {
 	    f = newLabelFrame(ld);
