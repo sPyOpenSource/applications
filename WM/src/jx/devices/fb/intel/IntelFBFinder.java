@@ -124,8 +124,6 @@ final class Hardware implements GraphicsAccess {
     /** The registers are in the first half, the translation table in the second */
     private static final int REGISTER_BYTES = 4 << 20;
     private static final int TRANSLATION = 2 << 20 >> 2;
-    /** Enough for a picture of 2048x1536 and the rest */
-    private static final int APERTURE_BYTES = 16 << 20;
 
     private static final int VGA_SEQUENCER = 0x3C4;
     private static final int VGA_SEQUENCER_DATA = 0x3C5;
@@ -140,7 +138,7 @@ final class Hardware implements GraphicsAccess {
         this.control = control;
         this.ports = ports;
         this.registers = memoryManager.allocDeviceMemory(registers, REGISTER_BYTES);
-        this.memory = memoryManager.allocDeviceMemory(aperture, APERTURE_BYTES);
+        this.memory = memoryManager.allocDeviceMemory(aperture, IntelGraphics.APERTURE);
     }
 
     @Override

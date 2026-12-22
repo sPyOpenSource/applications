@@ -27,20 +27,24 @@ final class PanelEDID {
         name = text.toString();
     }
 
-    /** @return null if this is not a valid EDID with a resolution */
-    static PanelEDID parse(int[] data) {
+    static boolean isValid(int[] data) {
         int sum = 0;
         for (int i = 0; i < SIZE; i++) {
             sum += data[i];
         }
         if ((sum & 0xFF) != 0 || data[0] != 0 || data[7] != 0) {
-            return null;
+            return false;
         }
         for (int i = 1; i < 7; i++) {
             if (data[i] != 0xFF) {
-                return null;
+                return false;
             }
         }
+        return true;
+    }
+
+    /** @return null if there is no resolution in this valid EDID */
+    static PanelEDID parse(int[] data) {
         final PanelEDID edid = new PanelEDID(data);
         return edid.pixelClock == 0 || edid.width == 0 || edid.height == 0 ? null : edid;
     }

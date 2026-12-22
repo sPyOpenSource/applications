@@ -12,9 +12,29 @@ final class IntelRegisters {
     /** Distance between the registers of pipe or plane A and those of B */
     static final int PIPE_STEP = 0x1000;
 
+    // PLL; the register of B is 4 further, 8 for the dividers
+    static final int DPLL = 0x6014;
+    static final int DPLL_ENABLE = 1 << 31;
+    /** For HDMI */
+    static final int DPLL_HIGH_SPEED = 1 << 30;
+    static final int DPLL_NO_VGA = 1 << 28;
+    static final int DPLL_SERIAL = 1 << 26;
+    static final int DPLL_P2_5 = 1 << 24;
+    static final int DPLL_P1_SHIFT = 16;
+    static final int DPLL_PHASE = 6 << 9;
+    /** Pixel multiplier, 0 for 1 */
+    static final int DPLL_MD = 0x601C;
+    static final int FP0 = 0x6040;
+    static final int FP1 = 0x6044;
+
     // Timing generator
     static final int HTOTAL = 0x60000;
+    static final int HBLANK = 0x60004;
+    static final int HSYNC = 0x60008;
     static final int VTOTAL = 0x6000C;
+    static final int VBLANK = 0x60010;
+    static final int VSYNC = 0x60014;
+    static final int VSYNCSHIFT = 0x60028;
     static final int PIPESRC = 0x6001C;
 
     // Pipe
@@ -47,8 +67,31 @@ final class IntelRegisters {
     static final int CURPOS = 0x70088;
     static final int CURPOS_SIGN = 0x8000;
 
-    // Watermarks of the display FIFO, only logged
+    // Watermarks of the display FIFO, in lines of 64 bytes
     static final int DSPFW1 = 0x70034;
+    static final int DSPFW2 = 0x70038;
+    static final int DSPFW3 = 0x7003C;
+    static final int DSPFW3_HPLL_OFF = 1 << 31;
+    /** Lets the memory sleep between two reads for the display */
+    static final int FW_BLC_SELF = 0x20E0;
+
+    // Ports
+    static final int HDMI_B = 0x61140;
+    static final int HDMI_C = 0x61160;
+    static final int PORT_ENABLE = 1 << 31;
+    static final int PORT_PIPE_B = 1 << 30;
+    static final int HDMI_ENCODING = 2 << 10;
+    static final int HDMI_VSYNC_POSITIVE = 1 << 4;
+    static final int HDMI_HSYNC_POSITIVE = 1 << 3;
+    static final int HDMI_AUDIO = 1 << 6;
+    /** Information packets, not for a DVI signal */
+    static final int VIDEO_DIP_CTL = 0x61170;
+    static final int VIDEO_DIP_ENABLE = 1 << 31;
+    /** The analog output */
+    static final int ADPA = 0x61100;
+    static final int DP_B = 0x64100;
+    static final int DP_STEP = 0x100;
+    static final int TV_CTL = 0x68000;
 
     static final int VGACNTRL = 0x71400;
     static final int VGACNTRL_DISABLE = 1 << 31;
@@ -80,6 +123,8 @@ final class IntelRegisters {
     static final int GMBUS0 = 0x5100;
     /** 100 kHz, the pins of the LVDS panel */
     static final int GMBUS0_PANEL = 3;
+    static final int GMBUS0_HDMI_B = 5;
+    static final int GMBUS0_HDMI_C = 4;
     static final int GMBUS1 = 0x5104;
     static final int GMBUS1_CLEAR = 1 << 31;
     static final int GMBUS1_READY = 1 << 30;

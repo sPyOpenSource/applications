@@ -12,11 +12,19 @@ final class IntelGraphics {
     private static final int CURSOR_BYTES = CURSOR_SIZE * CURSOR_SIZE * 4;
     private static final int PAGE = 4096;
     private static final int MEGABYTE = 1 << 20;
+    /** What this driver uses of the aperture at most */
+    static final int APERTURE = 16 * MEGABYTE;
 
     private final GraphicsAccess hw;
     private final int stolenBase;
     private final int stolenSize;
-    private final PanelDisplay display;
+    private final PanelDisplay panel;
+    private final HdmiDisplay hdmi;
+    private Display display;
+    /** Why these displays cannot be used, null if they can */
+    private String panelProblem;
+    private String hdmiProblem;
+    private int memory;
     private Blitter blitter;
     /** Offset of the pointer image, 0 if there is none */
     private int cursorImage;
@@ -29,7 +37,9 @@ final class IntelGraphics {
         this.hw = hw;
         this.stolenBase = stolenBase & 0xFFF00000;
         this.stolenSize = stolenMegabytes(graphicsControl) * MEGABYTE;
-        this.display = new PanelDisplay(hw);
+        this.panel = new PanelDisplay(hw);
+        this.hdmi = new HdmiDisplay(hw);
+        this.display = panel;
     }
 
     /** @return 0 for a value that is not known */
@@ -52,46 +62,73 @@ final class IntelGraphics {
         }
     }
 
-    /** Checks everything without a change. @return null, or why this driver leaves the display alone */
+    /**
+     * Checks everything without a change. A monitor at HDMI is the only display if there is one,
+     * else the built-in panel.
+     *
+     * @return null, or why this driver leaves the display alone
+     */
     String examine() {
         hw.log("stolen memory " + stolenSize / MEGABYTE + " MB at " + PanelDisplay.hex(stolenBase)
             + ", translation " + PanelDisplay.hex(hw.readTranslation(0)) + " "
             + PanelDisplay.hex(hw.readTranslation(1)));
-        final String reason = display.examine();
-        if (reason != null) {
-            return reason;
+        while (memory < APERTURE && isUsable(memory / PAGE)) {
+            memory += PAGE;
         }
-        if (!isUsable(0, getPictureSize())) {
-            return "not enough graphics memory for " + getWidth() + "x" + getHeight();
+        if (memory < APERTURE) {
+            hw.log("page " + memory / PAGE + " is not usable: "
+                + PanelDisplay.hex(hw.readTranslation(memory / PAGE)));
         }
-        return null;
+        hdmiProblem = hdmi.examine(memory);
+        if (hdmiProblem != null) {
+            hw.log("HDMI is not used: " + hdmiProblem);
+        }
+        examinePanel(hdmiProblem == null);
+        return hdmiProblem == null ? null : panelProblem;
     }
 
-    /** Is this part of the aperture mapped to the stolen memory, and not to memory of the system? */
-    private boolean isUsable(int start, int size) {
-        for (int page = start / PAGE; page < (start + size + PAGE - 1) / PAGE; page++) {
-            final int entry = hw.readTranslation(page);
-            final int offset = (entry & 0xFFFFF000) - stolenBase;
-            // Bits 4 to 7 are bits 32 to 35 of the address
-            if ((entry & 1) == 0 || (entry & 0xF0) != 0 || offset != page * PAGE
-                || offset < 0 || offset >= stolenSize) {
-                hw.log("page " + page + " is not usable: " + PanelDisplay.hex(entry));
-                return false;
-            }
+    private void examinePanel(boolean hdmiFollows) {
+        panelProblem = panel.examine(hdmiFollows);
+        if (panelProblem == null && !hdmiFollows && panel.getBytesPerLine() * panel.getHeight() > memory) {
+            panelProblem = "not enough graphics memory for " + panel.getWidth() + "x" + panel.getHeight();
         }
-        return true;
+    }
+
+    /** Is this page of the aperture mapped to the stolen memory, and not to memory of the system? */
+    private boolean isUsable(int page) {
+        final int entry = hw.readTranslation(page);
+        final int offset = (entry & 0xFFFFF000) - stolenBase;
+        // Bits 4 to 7 are bits 32 to 35 of the address
+        return (entry & 1) != 0 && (entry & 0xF0) == 0 && offset == page * PAGE && offset < stolenSize;
     }
 
     /** @return false if the old mode is still there, or back */
     boolean start() {
-        if (!display.setNativeMode()) {
-            return false;
+        if (hdmiProblem == null && hdmi.start()) {
+            display = hdmi;
+            if (panelProblem == null) {
+                panel.turnOff();
+            } else {
+                hw.log("the panel is left alone: " + panelProblem);
+            }
+        } else {
+            if (hdmiProblem == null) {
+                // HDMI has failed, so the panel has to show the picture
+                examinePanel(false);
+            }
+            if (panelProblem != null) {
+                hw.log("the panel is not used: " + panelProblem);
+                return false;
+            }
+            if (!panel.setNativeMode()) {
+                return false;
+            }
         }
         final int extra = (getPictureSize() + PAGE - 1) & ~(PAGE - 1);
         final int ring = extra + CURSOR_BYTES;
         final int status = ring + Blitter.RING_SIZE;
         final int test = status + Blitter.STATUS_SIZE;
-        if (isUsable(extra, test + Blitter.TEST_SIZE - extra)) {
+        if (test + Blitter.TEST_SIZE <= memory) {
             cursorImage = extra;
             blitter = new Blitter(hw, ring, status, test);
             blitter.start();
