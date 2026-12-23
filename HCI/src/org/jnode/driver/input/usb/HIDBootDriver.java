@@ -60,6 +60,7 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
     private int lastButtons;
     /** Some wireless dongles keep a HID Report ID byte in front of the boot report. */
     private int reportOffset;
+    private int idCandidates;
 
     private volatile boolean failed;
     private volatile int failures;
@@ -117,7 +118,6 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
         if (keyboard) {
             classRequest(USB_REQ_SET_IDLE, 0); // reports only after a change
         }
-        detectReportOffset();
         final USBPacket packet = new USBPacket(endPoint.getDescriptor().getMaxPacketSize());
         data = packet.getData();
         pipe = (USBDataPipe) endPoint.getPipe();
@@ -142,46 +142,6 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
         }
     }
 
-    /**
-     * Check the HID report descriptor for a Report ID item. Devices with report IDs often still
-     * send that leading ID byte even after SET_PROTOCOL(BOOT_PROTOCOL), which shifts every field
-     * of the boot report by one byte.
-     */
-    private void detectReportOffset() {
-        try {
-            final USBControlPipe control = device.getDefaultControlPipe();
-            final USBPacket descriptor = new USBPacket(128);
-            final USBRequest req = control.createRequest(
-                SetupPacket.createGetDescriptorPacket(USB_TYPE_CLASS | USB_RECIP_INTERFACE,
-                    USB_DT_REPORT, 0, interfaceNumber, descriptor.getSize()),
-                descriptor);
-            control.syncSubmit(req, SET_TIMEOUT);
-            final int length = req.getActualLength();
-            final Memory bytes = descriptor.getData();
-            int i = 0;
-            while (i < length) {
-                final int b = bytes.get8(i) & 0xFF;
-                if (b == 0xFE || b == 0xFF) {
-                    break; // long item
-                }
-                if (b == 0x85) { // global item: Report ID (1 data byte)
-                    reportOffset = 1;
-                    break;
-                }
-                int size = b & 3;
-                if (size == 3) {
-                    size = 4;
-                }
-                i += 1 + size;
-            }
-        } catch (USBException ex) {
-            // The device may not support the request; the report length check still applies.
-        }
-        if (reportOffset != 0) {
-            Debug.out.println("USB input: interface " + interfaceNumber + " uses Report ID prefix");
-        }
-    }
-
     /** Interrupts must be off. */
     private void submit() {
         try {
@@ -197,6 +157,22 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
         failures = 0;
         final int length = request.getActualLength();
         if (keyboard) {
+            if (reportOffset == 0 && length >= 4) {
+                // Plain boot report has 0 in the reserved byte 1 and key usages from byte 2.
+                // With a Report ID prefix, byte 1 is the modifier and byte 2 is reserved (0).
+                final int first = data.get8(0) & 0xFF;
+                if (first >= 1 && first <= 7 && data.get8(1) == 0 && data.get8(2) == 0
+                    && (data.get8(3) != 0 || data.get8(4) != 0 || data.get8(5) != 0
+                        || data.get8(6) != 0 || data.get8(7) != 0)) {
+                    if (++idCandidates >= 3) {
+                        reportOffset = 1;
+                        Debug.out.println("USB input: interface " + interfaceNumber
+                            + " uses Report ID prefix");
+                    }
+                } else {
+                    idCandidates = 0;
+                }
+            }
             for (int i = 0; i < KEYBOARD_REPORT; i++) {
                 final int pos = reportOffset + i;
                 report[i] = (pos < length) ? data.get8(pos) & 0xFF : 0;
@@ -206,9 +182,26 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
             }
         } else {
             // A boot mouse report is at most 4 bytes; anything longer has a Report ID prefix.
-            if (reportOffset == 0 && length >= MOUSE_WHEEL_REPORT + 1) {
-                reportOffset = 1;
-                Debug.out.println("USB input: interface " + interfaceNumber + " uses Report ID prefix");
+            if (reportOffset == 0) {
+                if (length >= MOUSE_WHEEL_REPORT + 1) {
+                    reportOffset = 1;
+                    Debug.out.println("USB input: interface " + interfaceNumber + " uses Report ID prefix");
+                } else if (length == MOUSE_WHEEL_REPORT) {
+                    // 4 bytes can be [buttons, dx, dy, wheel] or [ID, buttons, dx, dy].
+                    // A constant small first byte followed by zero buttons and movement means ID.
+                    final int first = data.get8(0) & 0xFF;
+                    final int second = data.get8(1) & 0xFF;
+                    if (first >= 1 && first <= 7 && second == 0
+                        && (data.get8(2) != 0 || data.get8(3) != 0)) {
+                        if (++idCandidates >= 4) {
+                            reportOffset = 1;
+                            Debug.out.println("USB input: interface " + interfaceNumber
+                                + " uses Report ID prefix");
+                        }
+                    } else {
+                        idCandidates = 0;
+                    }
+                }
             }
             if (length >= reportOffset + MOUSE_REPORT) {
                 final int off = reportOffset;
