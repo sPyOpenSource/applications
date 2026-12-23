@@ -79,17 +79,32 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
     static HIDBootDriver find(USBDevice device, USBInterface intf, InputQueue queue) {
         final InterfaceDescriptor descr = intf.getDescriptor();
         final int protocol = descr.getInterfaceProtocol();
-        if (descr.getInterfaceClass() != USB_CLASS_HID || descr.getInterfaceSubClass() != SUBCLASS_BOOT
-            || (protocol != PROTOCOL_KEYBOARD && protocol != PROTOCOL_MOUSE)) {
+        if (descr.getInterfaceClass() != USB_CLASS_HID) {
             return null;
+        }
+        final boolean keyboard = protocol == PROTOCOL_KEYBOARD;
+        final boolean mouse = protocol == PROTOCOL_MOUSE;
+        if (!keyboard && !mouse) {
+            Debug.out.println("USB HID ignored: subclass " + descr.getInterfaceSubClass()
+                + ", protocol " + protocol);
+            return null;
+        }
+        if (descr.getInterfaceSubClass() != SUBCLASS_BOOT) {
+            Debug.out.println("USB HID " + (keyboard ? "keyboard" : "mouse")
+                + " uses no boot subclass (" + descr.getInterfaceSubClass() + "), trying anyway");
         }
         for (int i = 0; i < descr.getNumEndPoints(); i++) {
             final USBEndPoint ep = intf.getEndPoint(i);
             if (ep.getDescriptor().isIntTransfer() && ep.getDescriptor().isDirIn()) {
-                return new HIDBootDriver(device, descr.getInterfaceNumber(), protocol == PROTOCOL_KEYBOARD, ep, queue);
+                return new HIDBootDriver(device, descr.getInterfaceNumber(), keyboard, ep, queue);
             }
         }
+        Debug.out.println("USB HID " + (keyboard ? "keyboard" : "mouse") + " has no interrupt IN endpoint");
         return null;
+    }
+
+    boolean isKeyboard() {
+        return keyboard;
     }
 
     void start() throws USBException {

@@ -50,6 +50,27 @@ final class InputQueue implements InputEventSource {
         wakeReader(); // it may have to poll for the new device
     }
 
+    void removeDriver(HIDBootDriver driver) {
+        final HIDBootDriver[] old = drivers;
+        int left = 0;
+        for (HIDBootDriver d : old) {
+            if (d != driver) {
+                left++;
+            }
+        }
+        if (left == old.length) {
+            return;
+        }
+        final HIDBootDriver[] others = new HIDBootDriver[left];
+        int i = 0;
+        for (HIDBootDriver d : old) {
+            if (d != driver) {
+                others[i++] = d;
+            }
+        }
+        drivers = others;
+    }
+
     /** Stop the drivers of a device that is gone. */
     void removeDrivers(USBDevice device) {
         final HIDBootDriver[] old = drivers;
