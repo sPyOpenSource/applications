@@ -62,6 +62,8 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
     private volatile boolean failed;
     private volatile int failures;
     private volatile boolean stopped;
+    private volatile int dbgReports;
+    private volatile int dbgMoves;
 
     private HIDBootDriver(USBDevice device, int interfaceNumber, boolean keyboard, USBEndPoint endPoint,
                           InputQueue queue) {
@@ -166,7 +168,13 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
             if (length >= MOUSE_WHEEL_REPORT) {
                 wheel = data.get8(3);
             }
-            if (buttons != lastButtons || dx != 0 || dy != 0 || wheel != 0) {
+            final boolean moved = buttons != lastButtons || dx != 0 || dy != 0 || wheel != 0;
+            if (dbgReports < 20 || (moved && dbgMoves < 50)) {
+                Debug.out.println("USB mouse report len=" + length
+                    + " b=" + buttons + " dx=" + dx + " dy=" + dy + " wheel=" + wheel);
+                if (moved) dbgMoves++; else dbgReports++;
+            }
+            if (moved) {
                 lastButtons = buttons;
                 queue.mouse(buttons, dx, dy, wheel);
             }
