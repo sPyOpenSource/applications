@@ -1,6 +1,6 @@
-NEEDLIBS = zero jdk0 ai
+NEEDLIBS = zero jdk
 
-SUBDIRS = AI bioide test/fs test/net vfs jx org/jnode test/fb test/debug test/gc
+SUBDIRS = FS NET HCI
 
 LIBNAME = init2
 NUMBERENV = int
