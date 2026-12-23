@@ -3,6 +3,7 @@ package jx.keyboard;
 import jx.devices.InputEventSource;
 import jx.wm.EventListener;
 import jx.wm.WindowManager;
+import jx.zero.Debug;
 
 /**
  * Brings the events of USB keyboards and mice to the window manager.
@@ -33,6 +34,8 @@ public class USBInputListener extends EventListener implements Runnable
 
     /** The window manager has two buttons, 1 and 2. */
     private static final int BUTTONS = 3;
+    private static final int WHEEL = 0x40000000;
+    private static final boolean DEBUG_MOUSE = true;
 
     private final InputEventSource source;
     private int lastButtons = 0;
@@ -77,8 +80,17 @@ public class USBInputListener extends EventListener implements Runnable
         int shift = 32 - InputEventSource.DELTA_BITS;
         int dx = (event << shift) >> shift;
         int dy = (event << (shift - InputEventSource.DELTA_BITS)) >> shift;
+        int wheel = 0;
+        if ((event & WHEEL) != 0) {
+            wheel = dy;
+            dy = 0;
+        }
         int buttons = (event >> InputEventSource.BUTTON_SHIFT) & BUTTONS;
         int changed = buttons ^ lastButtons;
+        if (DEBUG_MOUSE && ((event & WHEEL) != 0 || dx != 0 || dy != 0 || changed != 0)) {
+            Debug.out.println("USB mouse: event=0x" + Integer.toHexString(event)
+                + " buttons=" + buttons + " dx=" + dx + " dy=" + dy + " wheel=" + wheel);
+        }
         lastButtons = buttons;
         for (int button = 1; button <= 2; button++)
         {
@@ -91,5 +103,9 @@ public class USBInputListener extends EventListener implements Runnable
         }
         if (dx != 0 || dy != 0)
             handleMouseMoved (dx, dy);
+        if (wheel != 0) {
+            // No wheel event path in WM yet; map to vertical movement for debugging.
+            handleMouseMoved (0, -wheel * 8);
+        }
     }
 }
