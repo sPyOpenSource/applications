@@ -99,28 +99,46 @@ final class InputQueue implements InputEventSource {
         }
     }
 
+    static final int WHEEL = 0x40000000;
+
     /** Interrupts must be off. */
     void mouse(int buttons, int dx, int dy) {
+        mouse(buttons, dx, dy, 0);
+    }
+
+    /** Interrupts must be off. */
+    void mouse(int buttons, int dx, int dy, int wheel) {
+        if (wheel != 0) {
+            if (count < SIZE - KEY_RESERVE) {
+                append(mouseEvent(buttons, dx, dy, wheel));
+            }
+            return;
+        }
         if (count > 0) {
             // A slow reader gets one long movement instead of many short ones
             final int index = (first + count - 1) % SIZE;
             final int last = events[index];
-            if ((last & MOUSE) != 0 && ((last >> BUTTON_SHIFT) & 7) == buttons) {
+            if ((last & MOUSE) != 0 && (last & WHEEL) == 0 && ((last >> BUTTON_SHIFT) & 7) == buttons) {
                 final int x = deltaX(last) + dx;
                 final int y = deltaY(last) + dy;
                 if (x >= -DELTA_MAX && x <= DELTA_MAX && y >= -DELTA_MAX && y <= DELTA_MAX) {
-                    events[index] = mouseEvent(buttons, x, y);
+                    events[index] = mouseEvent(buttons, x, y, 0);
                     return;
                 }
             }
         }
         if (count < SIZE - KEY_RESERVE) {
-            append(mouseEvent(buttons, dx, dy));
+            append(mouseEvent(buttons, dx, dy, 0));
         }
     }
 
-    private static int mouseEvent(int buttons, int dx, int dy) {
-        return MOUSE | (buttons << BUTTON_SHIFT) | ((dy & DELTA_MASK) << DELTA_BITS) | (dx & DELTA_MASK);
+    private static int mouseEvent(int buttons, int dx, int dy, int wheel) {
+        int event = MOUSE | (buttons << BUTTON_SHIFT) | ((dy & DELTA_MASK) << DELTA_BITS) | (dx & DELTA_MASK);
+        if (wheel != 0) {
+            // Reuse dy slot for wheel delta and mark as wheel event.
+            event = MOUSE | WHEEL | (buttons << BUTTON_SHIFT) | ((wheel & DELTA_MASK) << DELTA_BITS) | (dx & DELTA_MASK);
+        }
+        return event;
     }
 
     private static int deltaX(int event) {

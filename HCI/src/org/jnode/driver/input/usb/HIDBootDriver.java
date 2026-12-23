@@ -35,6 +35,7 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
 
     private static final int KEYBOARD_REPORT = 8;
     private static final int MOUSE_REPORT = 3;
+    private static final int MOUSE_WHEEL_REPORT = 4;
     /** The keys follow the modifiers and a reserved byte */
     private static final int FIRST_KEY = 2;
     /** Smaller values are error codes, for example for too many keys */
@@ -161,9 +162,13 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
             final int buttons = data.get8(0) & 7;
             final int dx = data.get8(1);
             final int dy = data.get8(2);
-            if (buttons != lastButtons || dx != 0 || dy != 0) {
+            int wheel = 0;
+            if (length >= MOUSE_WHEEL_REPORT) {
+                wheel = data.get8(3);
+            }
+            if (buttons != lastButtons || dx != 0 || dy != 0 || wheel != 0) {
                 lastButtons = buttons;
-                queue.mouse(buttons, dx, dy);
+                queue.mouse(buttons, dx, dy, wheel);
             }
         }
     }
