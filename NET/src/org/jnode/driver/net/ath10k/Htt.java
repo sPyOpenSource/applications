@@ -150,13 +150,13 @@ final class Htt extends MessageHandler {
     int failedFrames;
 
     /** Diagnostics for the received data frames, so many messages at most per join */
-    private static final int RX_DEBUG = 30;
+    private static final int RX_DEBUG = 0;
     private int rxDebug;
     private int rxMessages;
     private int rxMsdus;
 
     /** Diagnostics for the sent frames and their completions, so many lines at most per join */
-    private static final int TX_DEBUG = 40;
+    private static final int TX_DEBUG = 0;
     private int txDebug;
     private int txSent;
     private int txCompleted;
