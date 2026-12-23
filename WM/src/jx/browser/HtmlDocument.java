@@ -35,7 +35,7 @@ final class HtmlDocument {
     private static final int PARAGRAPH = 4; // an empty line before the next text
     private static final int RULE = 5;
 
-    private static final class Item {
+    public static final class Item {
         int kind;
         String text;
         int style;
@@ -43,6 +43,10 @@ final class HtmlDocument {
         int indent;
         CssStyle css;          // computed CSS style for this item
         String[] elementPath;  // ancestor chain: tags from root to this item
+        boolean isHmx;         // this item is inside an htmx element (hx-get)
+        String hmxTarget;      // hx-target value for swap
+        String hmxSwap;        // hx-swap value for swap
+        String hmxTrigger;     // hx-trigger value (click, load, ...)
     }
 
     // One open element while parsing: tag, id and classes for CSS matching
@@ -79,6 +83,11 @@ final class HtmlDocument {
     private CssRule[] rules = new CssRule[0];
     // The stack of open elements while parsing
     private final Vector elementStack = new Vector();
+    // htmx stacks: parallel to elementStack, one entry per open element
+    private final Vector hmxUrls = new Vector();    // hx-get URL or null
+    private final Vector hmxTargets = new Vector(); // hx-target or null
+    private final Vector hmxSwaps = new Vector();   // hx-swap or null
+    private final Vector hmxTriggers = new Vector();// hx-trigger or null
     // Text collected inside a <style> block
     private StringBuilder styleText;
 
@@ -89,6 +98,10 @@ final class HtmlDocument {
         int style;
         String href;
         CssStyle css;
+        boolean isHmx;
+        String hmxTarget;
+        String hmxSwap;
+        String hmxTrigger;
     }
 
     /** A line of the laid out page */
@@ -300,6 +313,28 @@ final class HtmlDocument {
         elem.classes = attribute(tag, "class");
         elementStack.addElement(elem);
 
+        // --- htmx attributes ---
+        final String hxGet = attribute(tag, "hx-get");
+        final String hxTarget = attribute(tag, "hx-target");
+        final String hxSwap = attribute(tag, "hx-swap");
+        final String hxTrigger = attribute(tag, "hx-trigger");
+        final boolean hxBoost = "true".equalsIgnoreCase(attribute(tag, "hx-boost"));
+
+        String hmxUrl = null;
+        String hmxTgt = null;
+        String hmxSwp = null;
+        String hmxTrg = null;
+        if (hxGet != null || hxTarget != null || hxBoost || "load".equalsIgnoreCase(hxTrigger)) {
+            hmxUrl = hxGet != null ? decodeEntities(hxGet.trim()) : null;
+            hmxTgt = hxTarget != null ? hxTarget.trim() : null;
+            hmxSwp = hxSwap != null ? hxSwap.trim() : "innerHTML";
+            hmxTrg = hxTrigger != null ? hxTrigger.trim() : "click";
+        }
+        hmxUrls.addElement(hmxUrl);
+        hmxTargets.addElement(hmxTgt);
+        hmxSwaps.addElement(hmxSwp);
+        hmxTriggers.addElement(hmxTrg);
+
         if (name.equals("br")) {
             add(BREAK, null);
         } else if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")) {
@@ -384,6 +419,18 @@ final class HtmlDocument {
             if (type != null && !type.equalsIgnoreCase("hidden")) {
                 word("[" + (value != null ? decodeEntities(value) : type) + "]");
             }
+        } else if (name.equals("button")) {
+            final String type = attribute(tag, "type");
+            if (type != null && type.equalsIgnoreCase("submit")) {
+                word("[submit]");
+            } else {
+                word("[button]");
+            }
+        } else if (name.equals("span") || name.equals("html") || name.equals("head")
+                || name.equals("body") || name.equals("small") || name.equals("sub")
+                || name.equals("sup") || name.equals("mark")) {
+            // Inline or structural element: no layout effect, but stays on the
+            // element stack for CSS matching.
         }
     }
 
@@ -392,7 +439,8 @@ final class HtmlDocument {
         if (name.equals("script") || name.equals("style")) {
             return;
         }
-        if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")) {
+        if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")
+                || name.equals("button")) {
             add(PARAGRAPH, null);
         } else if (isHeading(name)) {
             heading = Math.max(0, heading - 1);
@@ -437,6 +485,70 @@ final class HtmlDocument {
         // Pop this element from the stack
         if (!elementStack.isEmpty()) {
             elementStack.removeElementAt(elementStack.size() - 1);
+        }
+        // Pop htmx stacks
+        if (!hmxUrls.isEmpty()) {
+            hmxUrls.removeElementAt(hmxUrls.size() - 1);
+            hmxTargets.removeElementAt(hmxTargets.size() - 1);
+            hmxSwaps.removeElementAt(hmxSwaps.size() - 1);
+            hmxTriggers.removeElementAt(hmxTriggers.size() - 1);
+        }
+    }
+
+    // ---------------------------------------------------------------- htmx
+
+    /** Find [first, last] item indices belonging to an element with the given id,
+     *  or null if no such element. Items are contiguous in the flat list. */
+    int[] findItemsRangeById(String id) {
+        int first = -1;
+        int last = -1;
+        for (int k = 0; k < items.size(); k++) {
+            Item item = (Item) items.elementAt(k);
+            if (item.elementPath != null) {
+                boolean found = false;
+                for (int i = 0; i < item.elementPath.length; i++) {
+                    String frag = item.elementPath[i];
+                    int hash = frag.indexOf('#');
+                    if (hash >= 0) {
+                        int end = hash + 1;
+                        while (end < frag.length() && frag.charAt(end) != '.') {
+                            end++;
+                        }
+                        String fragId = frag.substring(hash + 1, end);
+                        if (fragId.equals(id)) {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (found) {
+                    if (first < 0) {
+                        first = k;
+                    }
+                    last = k;
+                }
+            }
+        }
+        if (first < 0) {
+            return null;
+        }
+        return new int[]{first, last};
+    }
+
+    /** Returns the items vector (for htmx swap from another document). */
+    Vector getItems() {
+        return items;
+    }
+
+    /** Replace items in [first, last] inclusive with the given new items. */
+    void replaceRange(int first, int last, Vector newItems) {
+        // Remove old items, from highest index down so indices stay valid
+        for (int k = last; k >= first; k--) {
+            items.removeElementAt(k);
+        }
+        // Insert new items at first
+        for (int k = 0; k < newItems.size(); k++) {
+            items.insertElementAt(newItems.elementAt(k), first + k);
         }
     }
 
@@ -604,6 +716,18 @@ final class HtmlDocument {
                 item.href = href;
             }
         }
+        // Htmx: make hx-get elements clickable (unless already a regular link)
+        if ((style & LINK) == 0 && !hmxUrls.isEmpty()) {
+            final String hmxUrl = (String) hmxUrls.lastElement();
+            if (hmxUrl != null && hmxUrl.length() > 0) {
+                style |= LINK;
+                item.href = hmxUrl;
+                item.isHmx = true;
+                item.hmxTarget = (String) hmxTargets.lastElement();
+                item.hmxSwap = (String) hmxSwaps.lastElement();
+                item.hmxTrigger = (String) hmxTriggers.lastElement();
+            }
+        }
         item.style = style;
         // Snapshot the element path for CSS matching
         int stackSize = elementStack.size();
@@ -744,19 +868,30 @@ final class HtmlDocument {
         int style = item.style;
         String href = item.href;
         CssStyle css = item.css;
+        boolean isHmx = item.isHmx;
+        String hmxTarget = item.hmxTarget;
+        String hmxSwap = item.hmxSwap;
+        String hmxTrigger = item.hmxTrigger;
         if (isSpace) {
             // A space between two words of the same link belongs to the link, other spaces are plain
-            if (last != null && last.href != null && same(last.href, href)) {
+            if (last != null && last.href != null && same(last.href, href) && last.isHmx == isHmx
+                && same(last.hmxTrigger, hmxTrigger)) {
                 style = last.style;
             } else {
                 style = 0;
                 href = null;
                 css = null;
+                isHmx = false;
+                hmxTarget = null;
+                hmxSwap = null;
+                hmxTrigger = null;
             }
         }
         if (last != null && last.col + last.text.length() == col
                 && last.style == style && same(last.href, href)
-                && sameCss(last.css, css)) {
+                && sameCss(last.css, css) && last.isHmx == isHmx
+                && same(last.hmxTarget, hmxTarget) && same(last.hmxSwap, hmxSwap)
+                && same(last.hmxTrigger, hmxTrigger)) {
             last.text = last.text + text;
             return;
         }
@@ -766,6 +901,10 @@ final class HtmlDocument {
         run.style = style;
         run.href = href;
         run.css = css;
+        run.isHmx = isHmx;
+        run.hmxTarget = hmxTarget;
+        run.hmxSwap = hmxSwap;
+        run.hmxTrigger = hmxTrigger;
         runs.addElement(run);
     }
 

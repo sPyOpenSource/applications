@@ -51,17 +51,31 @@ final class PageLoader implements Runnable {
         HtmlDocument document;
         /** For the status line: how safe the connection was, or null */
         String security;
+        /** Htmx: if non-null, this load was triggered by an htmx element */
+        String hmxTarget;
+        /** Htmx: swap method for the htmx load */
+        String hmxSwap;
     }
 
     private final BrowserWindow window;
     private final String url;
     private final int generation;
     private final Naming naming = InitialNaming.getInitialNaming();
+    /** Htmx target and swap, or null for a normal page load */
+    private final String hmxTarget;
+    private final String hmxSwap;
 
     PageLoader(BrowserWindow window, String url, int generation) {
+        this(window, url, generation, null, null);
+    }
+
+    /** Htmx-aware constructor. */
+    PageLoader(BrowserWindow window, String url, int generation, String hmxTarget, String hmxSwap) {
         this.window = window;
         this.url = url;
         this.generation = generation;
+        this.hmxTarget = hmxTarget;
+        this.hmxSwap = hmxSwap;
     }
 
     void start() {
@@ -72,6 +86,8 @@ final class PageLoader implements Runnable {
     public void run() {
         final Page page = new Page();
         page.url = url;
+        page.hmxTarget = hmxTarget;
+        page.hmxSwap = hmxSwap;
         if (debug) {
             Debug.out.println("PageLoader: start loading " + url + " (generation " + generation + ")");
         }

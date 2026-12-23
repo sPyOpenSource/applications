@@ -85,6 +85,13 @@ final class BrowserWindow extends WWindow {
     private boolean draggingThumb;
     private int dragOffset;
     private String hoverLink;
+    /** Htmx info for the link currently under the mouse */
+    private boolean hoverIsHmx;
+    private String hoverHmxTarget;
+    private String hoverHmxSwap;
+    /** Htmx auto-load queue: String[]{url, target, swap} */
+    private final Vector hmxAutoLoadQueue = new Vector();
+    private int hmxAutoLoadIndex;
 
     BrowserWindow(PixelRect frame, String home) {
         super("Browser", frame, new WindowFlags(WindowFlags.WND_FULL_UPDATE_ON_RESIZE));
@@ -149,6 +156,11 @@ final class BrowserWindow extends WWindow {
                 if (page == null || loadedGeneration != generation) {
                     return;
                 }   loadedPage = null;
+                if (page.hmxTarget != null) {
+                    // Htmx load: swap content into current page instead of replacing it
+                    handleHtmxLoaded(page);
+                    break;
+                }
                 document = page.document;
                 if (document.isError()) {
                     SystemSounds.play(SoundSystem.ERROR);
@@ -170,6 +182,8 @@ final class BrowserWindow extends WWindow {
                     Debug.out.println("BrowserWindow: page loaded " + page.url + " title=\""
                         + title + "\" lines=" + lines.length + " security=" + page.security);
                 }
+                // Process hx-trigger="load" auto-fetch elements
+                processHtmxAutoLoad();
                 break;
             case MSG_STATUS:
                 final String text = loaderStatus;
@@ -197,16 +211,159 @@ final class BrowserWindow extends WWindow {
     }
 
     private void follow(String href) {
+        follow(href, false, null, null);
+    }
+
+    /** Follow a link; if hmx is true, do an htmx swap instead of full navigation. */
+    private void follow(String href, boolean hmx, String hmxTarget, String hmxSwap) {
         final String url = Url.resolve(current, href);
         if (!Url.isFile(url) && !Url.isHttp(url)) {
             status = "Cannot open " + url + ": only file:, http:// and https:// links";
             redrawStatus();
             return;
         }
+        if (hmx) {
+            if (debug) {
+                Debug.out.println("BrowserWindow: htmx follow " + href + " -> " + url
+                    + " target=" + hmxTarget + " swap=" + hmxSwap);
+            }
+            htmxLoad(url, hmxTarget, hmxSwap);
+            return;
+        }
         if (debug) {
             Debug.out.println("BrowserWindow: follow link " + href + " -> " + url);
         }
         open(url, true);
+    }
+
+    // ---------------------------------------------------------------- htmx
+
+    /** Load a URL and swap its content into the current page (htmx). */
+    private void htmxLoad(String url, String target, String swap) {
+        generation++;
+        status = "HTMX loading " + url + " ...";
+        redrawStatus();
+        new PageLoader(this, url, generation, target, swap).start();
+    }
+
+    /** Process an htmx-loaded page: swap its content into the current document. */
+    private void handleHtmxLoaded(PageLoader.Page page) {
+        if (page == null || page.document == null) {
+            status = "HTMX load failed";
+            redrawStatus();
+            return;
+        }
+        String target = page.hmxTarget;
+        String swap = page.hmxSwap;
+        if (target == null) {
+            target = "body";
+        }
+        if (swap == null) {
+            swap = "innerHTML";
+        }
+        if (debug) {
+            Debug.out.println("BrowserWindow: htmx swap target=" + target + " swap=" + swap);
+        }
+        HtmlDocument incoming = page.document;
+        if ("body".equals(target)) {
+            // Replace the entire document
+            document = incoming;
+            lines = document.layout(columns());
+            top = 0;
+            redrawAll();
+            status = "Done";
+            redrawStatus();
+            processNextHtmxAutoLoad();
+            return;
+        }
+        if (target.startsWith("#")) {
+            String id = target.substring(1);
+            int[] range = document.findItemsRangeById(id);
+            if (range != null) {
+                Vector newItems = incoming.getItems();
+                if ("outerHTML".equalsIgnoreCase(swap)) {
+                    // Replace the target element and its contents: replace range with new items
+                    document.replaceRange(range[0], range[1], newItems);
+                } else {
+                    // innerHTML: replace the contents of the target element
+                    // Keep the first item (the element itself), replace the rest
+                    if (range[0] < range[1]) {
+                        document.replaceRange(range[0] + 1, range[1], newItems);
+                    } else {
+                        // Target element has no content; insert after it
+                        document.replaceRange(range[0], range[0], newItems);
+                    }
+                }
+                lines = document.layout(columns());
+                redrawPage();
+                status = "Done";
+                redrawStatus();
+                processNextHtmxAutoLoad();
+                return;
+            }
+            status = "HTMX target not found: " + target;
+            redrawStatus();
+            processNextHtmxAutoLoad();
+            return;
+        }
+        if ("this".equals(target)) {
+            status = "HTMX 'this' target not supported";
+            redrawStatus();
+            processNextHtmxAutoLoad();
+            return;
+        }
+        status = "HTMX unknown target: " + target;
+        redrawStatus();
+        processNextHtmxAutoLoad();
+    }
+
+    /** After a page loads, process hx-trigger="load" elements for auto-fetch. */
+    private void processHtmxAutoLoad() {
+        hmxAutoLoadQueue.removeAllElements();
+        hmxAutoLoadIndex = 0;
+        if (document == null) {
+            return;
+        }
+        Vector items = document.getItems();
+        for (int k = 0; k < items.size(); k++) {
+            HtmlDocument.Item item = (HtmlDocument.Item) items.elementAt(k);
+            if (item.isHmx && "load".equalsIgnoreCase(item.hmxTrigger)
+                    && item.href != null && item.href.length() > 0) {
+                // Deduplicate by URL
+                boolean dup = false;
+                for (int m = 0; m < hmxAutoLoadQueue.size(); m++) {
+                    String[] e = (String[]) hmxAutoLoadQueue.elementAt(m);
+                    if (e[0].equals(item.href)) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) {
+                    String[] entry = {
+                        item.href,
+                        item.hmxTarget != null ? item.hmxTarget : "body",
+                        item.hmxSwap != null ? item.hmxSwap : "innerHTML"
+                    };
+                    hmxAutoLoadQueue.addElement(entry);
+                    if (debug) {
+                        Debug.out.println("BrowserWindow: auto-load queued " + entry[0]
+                            + " target=" + entry[1]);
+                    }
+                }
+            }
+        }
+        if (hmxAutoLoadQueue.size() > 0) {
+            processNextHtmxAutoLoad();
+        }
+    }
+
+    /** Process the next queued htmx auto-load. */
+    private void processNextHtmxAutoLoad() {
+        if (hmxAutoLoadIndex >= hmxAutoLoadQueue.size()) {
+            return;
+        }
+        String[] entry = (String[]) hmxAutoLoadQueue.elementAt(hmxAutoLoadIndex++);
+        htmxLoad(entry[0], entry[1], entry[2]);
     }
 
     // ---------------------------------------------------------------- geometry
@@ -607,7 +764,11 @@ final class BrowserWindow extends WWindow {
         final String link = pressedLink;
         pressedLink = null;
         if (link != null && link.equals(linkAt(pos.m_nX, pos.m_nY))) {
-            follow(link);
+            if (hoverIsHmx) {
+                follow(link, true, hoverHmxTarget, hoverHmxSwap);
+            } else {
+                follow(link);
+            }
         }
     }
 
@@ -633,8 +794,11 @@ final class BrowserWindow extends WWindow {
         return a == null ? b == null : a.equals(b);
     }
 
-    /** The link under a point of the page, or null */
+    /** The link under a point of the page, or null. Also sets the hover hmx fields. */
     private String linkAt(int x, int y) {
+        hoverIsHmx = false;
+        hoverHmxTarget = null;
+        hoverHmxSwap = null;
         if (y < contentTop() + 4 || y >= contentBottom() || x >= scrollX() || x < MARGIN) {
             return null;
         }
@@ -646,6 +810,9 @@ final class BrowserWindow extends WWindow {
         final HtmlDocument.Run[] runs = lines[index].runs;
         for (HtmlDocument.Run run : runs) {
             if (run.href != null && col >= run.col && col < run.col + run.text.length()) {
+                hoverIsHmx = run.isHmx;
+                hoverHmxTarget = run.hmxTarget;
+                hoverHmxSwap = run.hmxSwap;
                 return run.href;
             }
         }
