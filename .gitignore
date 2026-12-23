@@ -3,14 +3,8 @@ private
 *.class
 *.eeprom
 *.flash
-/APP/dist/
-/HCI/dist/
-/NET/dist/
-/WM/dist/
-/ifOS/dist/
 /assets/dist/
 /PrimeFactors/dist/
-/FS/dist/
 /JavaRA/dist/
 /COC/dist/
 .DS_Store
