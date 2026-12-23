@@ -26,6 +26,7 @@ final class HtmlDocument {
     static final int LINK = 8;
     static final int HEADING = 16;
     static final int CODE = 32;
+    static final int BUTTON = 64;
 
     // Kinds of items
     private static final int WORD = 0;
@@ -35,7 +36,7 @@ final class HtmlDocument {
     private static final int PARAGRAPH = 4; // an empty line before the next text
     private static final int RULE = 5;
 
-    public static final class Item {
+    static final class Item {
         int kind;
         String text;
         int style;
@@ -365,7 +366,7 @@ final class HtmlDocument {
             add(NEWLINE, null);
             indent += 4;
         } else if (name.equals("ul") || name.equals("ol")) {
-            add(lists.size() == 0 ? PARAGRAPH : NEWLINE, null);
+            add(lists.isEmpty() ? PARAGRAPH : NEWLINE, null);
             int first = 1;
             if (name.equals("ol")) {
                 final String start = attribute(tag, "start");
@@ -422,9 +423,9 @@ final class HtmlDocument {
         } else if (name.equals("button")) {
             final String type = attribute(tag, "type");
             if (type != null && type.equalsIgnoreCase("submit")) {
-                word("[submit]");
+                add(WORD, "submit", BUTTON);
             } else {
-                word("[button]");
+                add(WORD, "", BUTTON);
             }
         } else if (name.equals("span") || name.equals("html") || name.equals("head")
                 || name.equals("body") || name.equals("small") || name.equals("sub")
@@ -683,6 +684,10 @@ final class HtmlDocument {
     }
 
     private void add(int kind, String text) {
+        add(kind, text, 0);
+    }
+
+    private void add(int kind, String text, int extraStyle) {
         if (kind == SPACE && pre == 0) {
             // One space between words is enough
             if (items.isEmpty() || ((Item) items.lastElement()).kind != WORD) {
@@ -693,7 +698,7 @@ final class HtmlDocument {
         item.kind = kind;
         item.text = text;
         item.indent = indent;
-        int style = 0;
+        int style = extraStyle;
         if (bold > 0) {
             style |= BOLD;
         }
@@ -1142,22 +1147,28 @@ final class HtmlDocument {
         i = tagEnd;
         while (i < n) {
             char c = s.charAt(i);
-            if (c == '.') {
-                int end = i + 1;
-                while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
-                    end++;
-                }
-                p.classes.addElement(s.substring(i + 1, end));
-                i = end;
-            } else if (c == '#') {
-                int end = i + 1;
-                while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
-                    end++;
-                }
-                p.id = s.substring(i + 1, end);
-                i = end;
-            } else {
-                i++;
+            switch (c) {
+                case '.':
+                    {
+                        int end = i + 1;
+                        while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
+                            end++;
+                        }       p.classes.addElement(s.substring(i + 1, end));
+                        i = end;
+                        break;
+                    }
+                case '#':
+                    {
+                        int end = i + 1;
+                        while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
+                            end++;
+                        }       p.id = s.substring(i + 1, end);
+                        i = end;
+                        break;
+                    }
+                default:
+                    i++;
+                    break;
             }
         }
         return p;

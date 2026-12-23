@@ -89,6 +89,10 @@ final class BrowserWindow extends WWindow {
     private boolean hoverIsHmx;
     private String hoverHmxTarget;
     private String hoverHmxSwap;
+    /** Whether the item under the mouse is a <button> */
+    private boolean hoverIsButton;
+    /** Button rect for hit testing (set during drawRun) */
+    private int hoverButtonX, hoverButtonY, hoverButtonW, hoverButtonH;
     /** Htmx auto-load queue: String[]{url, target, swap} */
     private final Vector hmxAutoLoadQueue = new Vector();
     private int hmxAutoLoadIndex;
@@ -556,6 +560,32 @@ final class BrowserWindow extends WWindow {
         final boolean bold = (style & HtmlDocument.BOLD) != 0 || cssBold;
         final boolean underline = (style & HtmlDocument.UNDERLINE) != 0 || cssUnderline;
         final String s = visible(run.text);
+
+        // --- Real button rendering ---
+        if ((style & HtmlDocument.BUTTON) != 0) {
+            final boolean hover = hoverIsButton && run.href != null && run.href.equals(hoverLink);
+            int bw = s.length() * CHAR_W + 10;       // text width + padding
+            int bh = LINE_H - 2;                     // button height
+            int bx = x - 5;                          // padding left
+            int by = y + 1;                          // top
+            // Button face (raised look)
+            fill(bx, by, bw, bh, hover ? 0xC0C0C0 : 0xE8E8E8);
+            // Button border: light top/left, dark bottom/right
+            fill(bx, by, bw, 1, 0xFFFFFF);
+            fill(bx, by, 1, bh, 0xFFFFFF);
+            fill(bx + bw - 1, by, 1, bh, 0x606060);
+            fill(bx, by + bh - 1, bw, 1, 0x606060);
+            // Button text, centered
+            int tx = bx + (bw - s.length() * CHAR_W) / 2;
+            text(tx, y + 1, s, r, g, b, br, bg, bb);
+            // Remember button rect for hit testing
+            hoverButtonX = bx;
+            hoverButtonY = by;
+            hoverButtonW = bw;
+            hoverButtonH = bh;
+            return;
+        }
+
         text(x, y + 1, s, r, g, b, br, bg, bb);
         if (bold) {
             for (int i = 0; i < s.length(); i++) {
@@ -764,7 +794,17 @@ final class BrowserWindow extends WWindow {
         final String link = pressedLink;
         pressedLink = null;
         if (link != null && link.equals(linkAt(pos.m_nX, pos.m_nY))) {
-            if (hoverIsHmx) {
+            if (hoverIsButton) {
+                if (link.length() > 0) {
+                    // Button with an action: htmx or regular link
+                    if (hoverIsHmx) {
+                        follow(link, true, hoverHmxTarget, hoverHmxSwap);
+                    } else {
+                        follow(link);
+                    }
+                }
+                // Regular button without action: nothing happens
+            } else if (hoverIsHmx) {
                 follow(link, true, hoverHmxTarget, hoverHmxSwap);
             } else {
                 follow(link);
@@ -799,6 +839,7 @@ final class BrowserWindow extends WWindow {
         hoverIsHmx = false;
         hoverHmxTarget = null;
         hoverHmxSwap = null;
+        hoverIsButton = false;
         if (y < contentTop() + 4 || y >= contentBottom() || x >= scrollX() || x < MARGIN) {
             return null;
         }
@@ -809,6 +850,13 @@ final class BrowserWindow extends WWindow {
         final int col = (x - MARGIN) / CHAR_W;
         final HtmlDocument.Run[] runs = lines[index].runs;
         for (HtmlDocument.Run run : runs) {
+            if ((run.style & HtmlDocument.BUTTON) != 0 && col >= run.col && col < run.col + run.text.length()) {
+                hoverIsButton = true;
+                hoverIsHmx = run.isHmx;
+                hoverHmxTarget = run.hmxTarget;
+                hoverHmxSwap = run.hmxSwap;
+                return run.href;
+            }
             if (run.href != null && col >= run.col && col < run.col + run.text.length()) {
                 hoverIsHmx = run.isHmx;
                 hoverHmxTarget = run.hmxTarget;
