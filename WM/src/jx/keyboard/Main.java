@@ -19,15 +19,22 @@ public class Main
 	    ; // Debug.out.println ("    keyboard initialized");
 	} else {
 	    Debug.out.println ("************ NO PS/2 KEYBOARD FOUND!! **************");
-	    if (usb == null)
-		return;
 	}
 
-	WindowManager m_cWindowManager =
+	final WindowManager m_cWindowManager =
 	    (WindowManager)LookupHelper.waitUntilPortalAvailable(naming, wmName);
 	// Both at the same time: nearly every PC has a PS/2 controller, also when its mouse is a USB one
-	if (usb != null)
+	if (usb != null) {
 	    new USBInputListener (m_cWindowManager, usb);
+	} else {
+	    final Naming n = naming;
+	    new Thread(new Runnable() {
+		public void run() {
+		    InputEventSource u = (InputEventSource)LookupHelper.waitUntilPortalAvailable(n, "USBInput");
+		    new USBInputListener (m_cWindowManager, u);
+		}
+	    }, "USBInputWait").start();
+	}
 	if (ps2) {
 	    new KeyboardListener (m_cWindowManager, keyboard);
 	    new MouseListener (m_cWindowManager, keyboard);
