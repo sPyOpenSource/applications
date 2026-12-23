@@ -221,7 +221,9 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
         if (failed) {
             recover();
         }
-        if (!stopped && hc.needsPolling()) {
+        // Poll the controller from the reader thread as well: some controllers never
+        // report needsPolling() but still deliver async interrupt completions here.
+        if (!stopped) {
             hc.poll();
             return true;
         }
