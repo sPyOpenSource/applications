@@ -42,6 +42,7 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
     public void deviceAttached(USBDevice device) {
         final USBConfiguration conf = device.getConfiguration();
         final int count = conf.getDescriptor().getNumInterfaces();
+        boolean found = false;
         // A wireless receiver has its keyboard and its mouse in two interfaces
         for (int i = 0; i < count; i++) {
             try {
@@ -49,15 +50,18 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
                 if (driver == null) {
                     continue;
                 }
+                found = true;
                 driver.start();
                 if (driver.isKeyboard()) {
                     if (lastKeyboard != null) {
+                        Debug.out.println("USB input: replacing previous keyboard");
                         queue.removeDriver(lastKeyboard);
                         lastKeyboard.stop();
                     }
                     lastKeyboard = driver;
                 } else {
                     if (lastMouse != null) {
+                        Debug.out.println("USB input: replacing previous mouse");
                         queue.removeDriver(lastMouse);
                         lastMouse.stop();
                     }
@@ -67,6 +71,9 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
             } catch (Throwable t) {
                 Debug.out.println("USB input device not started: " + t);
             }
+        }
+        if (!found) {
+            Debug.out.println("USB input: no boot HID keyboard/mouse on device (" + count + " interfaces)");
         }
     }
 
