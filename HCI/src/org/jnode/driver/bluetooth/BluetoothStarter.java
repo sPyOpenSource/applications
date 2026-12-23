@@ -60,17 +60,16 @@ public final class BluetoothStarter implements USBHubMonitor.USBDeviceAttachList
 
     @Override
     public void deviceAttached(USBDevice device) {
-        // Also the other devices: the log shows whether an adapter is not there or not recognized
-        Debug.out.println("USB device: " + device.getDescriptor());
-        if (adapter != null) {
-            return;
-        }
         final UsbHciTransport found = UsbHciTransport.find(device);
         if (found == null) {
             return;
         }
         // The id tells which chip it is, so it is worth a line in the log
         Debug.out.println("Bluetooth: adapter " + device.getDescriptor());
+        if (adapter != null) {
+            Debug.out.println("Bluetooth: ignoring extra adapter, already using one");
+            return;
+        }
         failed = null;
         adapter = found;
         // The thread does the rest, so the start of the system does not wait for it

@@ -4,6 +4,7 @@ import jx.zero.Debug;
 import jx.zero.IRQ;
 import jx.zero.InitialNaming;
 
+import org.jnode.driver.bus.usb.InterfaceDescriptor;
 import org.jnode.driver.bus.usb.USBConfiguration;
 import org.jnode.driver.bus.usb.USBDevice;
 import org.jnode.driver.bus.usb.USBHubMonitor;
@@ -21,6 +22,7 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
 
     public USBInputStarter(String portalName) {
         InitialNaming.getInitialNaming().registerPortal(queue, portalName);
+        Debug.out.println("USB input: ready (using last attached keyboard/mouse)");
     }
 
     /**
@@ -40,40 +42,56 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
 
     @Override
     public void deviceAttached(USBDevice device) {
-        final USBConfiguration conf = device.getConfiguration();
-        final int count = conf.getDescriptor().getNumInterfaces();
-        boolean found = false;
-        // A wireless receiver has its keyboard and its mouse in two interfaces
-        for (int i = 0; i < count; i++) {
-            try {
-                final HIDBootDriver driver = HIDBootDriver.find(device, conf.getInterface(i), queue);
-                if (driver == null) {
-                    continue;
-                }
-                found = true;
-                driver.start();
-                if (driver.isKeyboard()) {
-                    if (lastKeyboard != null) {
-                        Debug.out.println("USB input: replacing previous keyboard");
-                        queue.removeDriver(lastKeyboard);
-                        lastKeyboard.stop();
-                    }
-                    lastKeyboard = driver;
-                } else {
-                    if (lastMouse != null) {
-                        Debug.out.println("USB input: replacing previous mouse");
-                        queue.removeDriver(lastMouse);
-                        lastMouse.stop();
-                    }
-                    lastMouse = driver;
-                }
-                queue.addDriver(driver);
-            } catch (Throwable t) {
-                Debug.out.println("USB input device not started: " + t);
+        try {
+            final USBConfiguration conf = device.getConfiguration();
+            if (conf == null) {
+                Debug.out.println("USB input: no configuration for device");
+                return;
             }
-        }
-        if (!found) {
-            Debug.out.println("USB input: no boot HID keyboard/mouse on device (" + count + " interfaces)");
+            final int count = conf.getDescriptor().getNumInterfaces();
+            Debug.out.println("USB input: checking device, " + count + " interface(s)");
+            boolean found = false;
+            // A wireless receiver has its keyboard and its mouse in two interfaces
+            for (int i = 0; i < count; i++) {
+                try {
+                    final InterfaceDescriptor descr = conf.getInterface(i).getDescriptor();
+                    Debug.out.println("USB input: iface " + i + " class=" + descr.getInterfaceClass()
+                        + " subclass=" + descr.getInterfaceSubClass()
+                        + " protocol=" + descr.getInterfaceProtocol()
+                        + " endpoints=" + descr.getNumEndPoints());
+                    final HIDBootDriver driver = HIDBootDriver.find(device, conf.getInterface(i), queue);
+                    if (driver == null) {
+                        continue;
+                    }
+                    found = true;
+                    driver.start();
+                    if (driver.isKeyboard()) {
+                        if (lastKeyboard != null) {
+                            Debug.out.println("USB input: replacing previous keyboard");
+                            queue.removeDriver(lastKeyboard);
+                            lastKeyboard.stop();
+                        }
+                        lastKeyboard = driver;
+                    } else {
+                        if (lastMouse != null) {
+                            Debug.out.println("USB input: replacing previous mouse");
+                            queue.removeDriver(lastMouse);
+                            lastMouse.stop();
+                        }
+                        lastMouse = driver;
+                    }
+                    queue.addDriver(driver);
+                } catch (Throwable t) {
+                    Debug.out.println("USB input device not started: " + t);
+                    //t.printStackTrace(Debug.out);
+                }
+            }
+            if (!found) {
+                Debug.out.println("USB input: no boot HID keyboard/mouse on device (" + count + " interfaces)");
+            }
+        } catch (Throwable t) {
+            Debug.out.println("USB input: attach failed: " + t);
+            //t.printStackTrace(Debug.out);
         }
     }
 

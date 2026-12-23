@@ -257,8 +257,17 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
 
     /** The driver can not be started again. */
     void stop() {
+        if (stopped) {
+            return;
+        }
         stopped = true;
-        pipe.close();
+        try {
+            if (pipe != null) {
+                pipe.close();
+            }
+        } catch (Throwable t) {
+            // device may already be gone
+        }
         // Nothing stays pressed
         irq.disableAll();
         if (keyboard) {
