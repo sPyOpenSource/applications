@@ -1,6 +1,6 @@
 package jx.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 /** A connection to a device. */
 final class Link {
@@ -37,14 +37,14 @@ final class Link {
     int frameLength;
 
     // Classic: L2CAP
-    final Vector channels = new Vector();
+    final ArrayList channels = new ArrayList();
     int nextChannel = 0x40;
     int nextIdentifier = 1;
     /** The answer to the last HID request on the control channel, UNKNOWN until it arrives */
     int handshake;
 
     // Low Energy
-    final Vector pairingPackets = new Vector();
+    final ArrayList pairingPackets = new ArrayList();
     byte[] attributeResponse;
     int attributeMtu = 23;
     /** The attribute handles of the reports, and what is in them */
@@ -71,7 +71,7 @@ final class Link {
     /** The channel with this number on our side, or null */
     Channel channel(int cid) {
         for (int i = 0; i < channels.size(); i++) {
-            final Channel c = (Channel) channels.elementAt(i);
+            final Channel c = (Channel) channels.get(i);
             if (c.local == cid) {
                 return c;
             }
@@ -82,7 +82,7 @@ final class Link {
     /** The open channel for this service, or null */
     Channel open(int psm) {
         for (int i = 0; i < channels.size(); i++) {
-            final Channel c = (Channel) channels.elementAt(i);
+            final Channel c = (Channel) channels.get(i);
             if (c.psm == psm && c.isOpen()) {
                 return c;
             }
@@ -104,7 +104,7 @@ final class Link {
         boolean configuredRemote;
         boolean failed;
         /** SDP: the answers */
-        final Vector received = new Vector();
+        final ArrayList received = new ArrayList();
 
         Channel(int psm, int local) {
             this.psm = psm;

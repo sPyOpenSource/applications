@@ -30,7 +30,7 @@ import charvax.swing.JScrollPane;
 import charvax.swing.ListSelectionModel;
 import charvax.swing.event.ListSelectionEvent;
 import charvax.swing.event.ListSelectionListener;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * @author blind
@@ -38,7 +38,7 @@ import java.util.Vector;
 abstract class ListPanel extends JPanel {
     //public static final char TOGGLE_SHOW_SUPER_FIELDS='p';    //show the fields of superclasses
 
-    Vector<ListElement> list;
+    ArrayList<ListElement> list;
     JList jlist;
     JScrollPane scrollPane;
     int rows, cols;
@@ -56,11 +56,11 @@ abstract class ListPanel extends JPanel {
 
         jlist.addListSelectionListener(new ListSelectionListener() {
             public void valueChanged(ListSelectionEvent evt) {
-                //Object o = list.elementAt(evt.getFirstIndex());
+                //Object o = list.get(evt.getFirstIndex());
                 int selectedIndex = jlist.getSelectedIndex();
                 if ((selectedIndex >= 0) && (selectedIndex < list.size())) {    //need this check because
                     //something is screwed: sometimes strange values are returned by getSelectedIndex()
-                    Object o = list.elementAt(jlist.getSelectedIndex());
+                    Object o = list.get(jlist.getSelectedIndex());
                     elementSelected(((ListElement) o).getValue());
                 }
             }
@@ -93,14 +93,14 @@ abstract class ListPanel extends JPanel {
     }
 
     /**
-     * @param list a Vector of ListElements
+     * @param list a ArrayList of ListElements
      */
-    public void setList(final Vector<ListElement> list) {
+    public void setList(final ArrayList<ListElement> list) {
         this.list = list;
 
         ((DefaultListModel) jlist.getModel()).removeAllElements();
         for (int i = 0; i < list.size(); i++)
-            ((DefaultListModel) jlist.getModel()).addElement(list.elementAt(i));
+            ((DefaultListModel) jlist.getModel()).addElement(list.get(i));
 
         scrollPane.invalidate();
         validate();
@@ -110,7 +110,7 @@ abstract class ListPanel extends JPanel {
         return new Dimension(cols, rows);
     }
 
-    public Vector<ListElement> getList() {
+    public ArrayList<ListElement> getList() {
         return list;
     }
 

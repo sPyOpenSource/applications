@@ -3,7 +3,7 @@ package jx.verifier.npa;
 import jx.verifier.bytecode.*;
 import jx.verifier.*;
 import jx.zero.verifier.JVMOPStackElement;
-import java.util.Vector;
+import java.util.ArrayList;
 
 
 public class NPAStack extends JVMOPStack {

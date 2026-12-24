@@ -39,10 +39,8 @@ public class WCETAnalysis {
 	m.runChecks();
 	//build opStacks for exceptionhandlers...
 	boolean checkAgain = false;
-	for (Enumeration e = m.getCode().exceptionHandlers.elements(); 
-	     e.hasMoreElements();
-	     ) {
-	    ExceptionHandler eh = (ExceptionHandler) e.nextElement();
+	for (Object o : m.getCode().exceptionHandlers) {
+	    ExceptionHandler eh = (ExceptionHandler) o;
 	    if (eh.getHandler().beforeState == null) {
 		checkAgain = true;
 		eh.getHandler().beforeState = new WCETState(eh.getHandler(), 
@@ -341,10 +339,9 @@ public class WCETAnalysis {
 	ExceptionHandlerData[] ehs = cData.getExceptionHandlers();
 	if (code.exceptionHandlers.size() != ehs.length)
 	    throw new Error("Internal Error");
-	int i=0;
-	for (Enumeration e = code.exceptionHandlers.elements(); e.hasMoreElements();i++) {
+	for (int i = 0; i < code.exceptionHandlers.size(); i++) {
 	    //ExceptionHandler
-	    ExceptionHandler eh = (ExceptionHandler)e.nextElement();
+	    ExceptionHandler eh = (ExceptionHandler) code.exceptionHandlers.get(i);
 	    ehs[i] = new ExceptionHandlerData(eh.getStartAddress(), 
 					      eh.getEndAddress(), 
 					      eh.getHandlerAddress(), 

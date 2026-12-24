@@ -1,7 +1,8 @@
 package jx.verifier;
 
 import java.util.Enumeration;
-import java.util.Vector;
+import java.util.ArrayList;
+import java.util.Collections;
 import jx.classfile.ClassData;
 import jx.classstore.ClassFinder;
 
@@ -12,7 +13,7 @@ import jx.classstore.ClassFinder;
  */
 public class ClassTree extends ClassTreeElement{
     ClassFinder classFinder;
-    Vector domClasses;
+    ArrayList domClasses;
     
     /** Create new <code>ClassTree</code>.
      * All classes in <code>vClasses</code> and their ancestors are put into the tree. Classes in the classfinder that are neither in vClasses nor ancestors of classes in vClasses are not in the tree.
@@ -22,14 +23,14 @@ public class ClassTree extends ClassTreeElement{
     public ClassTree(ClassFinder cFinder, Enumeration vClasses) {
 	super();
 	this.classFinder = cFinder;
-	domClasses = new Vector();
+	domClasses = new ArrayList();
 	//build Class tree
 	//top Element: java/lang/Object
 	
 	
        while(vClasses.hasMoreElements()) {
 	   ClassData actClass = (ClassData) vClasses.nextElement();
-	   domClasses.addElement(actClass);
+	   domClasses.add(actClass);
 	   if (actClass.isInterface()) {
 	       continue;
 	   }
@@ -66,7 +67,7 @@ public class ClassTree extends ClassTreeElement{
      *@see java.util.Enumeration
      */
     public Enumeration getDomClasses() {
-	return domClasses.elements();
+	return Collections.enumeration(domClasses);
     }
 
     ///////////////////// from ClassTreeElement /////////////

@@ -21,7 +21,7 @@
 package org.jnode.apps.debug;
 
 import java.util.Collection;
-import java.util.Vector;
+import java.util.ArrayList;
 import javax.naming.NameNotFoundException;
 import jx.InitNaming;
 
@@ -44,7 +44,7 @@ public abstract class RootObjectPanel extends ListPanel {
             int selectedIndex = jlist.getSelectedIndex();
             if ((selectedIndex >= 0) && (selectedIndex < list.size())) {    //need to this check because
                 //something is screwed: sometimes strange values are returned by getSelectedIndex()
-                Object o = list.elementAt(jlist.getSelectedIndex());
+                Object o = list.get(jlist.getSelectedIndex());
                 Object res = ((ListElement) o).getValue();
                 if (res instanceof Collection) {
                     fill((Collection<?>) res);
@@ -58,11 +58,11 @@ public abstract class RootObjectPanel extends ListPanel {
     }
 
     protected void fill() {
-        final Vector<ListElement> list = new Vector<>();
+        final ArrayList<ListElement> list = new ArrayList<>();
         try {
             for (Class<?> key : InitialNaming.nameSet()) {
                 Object namedObject = InitialNaming.lookup(key);
-                list.addElement(new ListElement(namedObject, key.toString()));
+                list.add(new ListElement(namedObject, key.toString()));
             }
         } catch (NameNotFoundException nnfe) {
             nnfe.printStackTrace();
@@ -71,9 +71,9 @@ public abstract class RootObjectPanel extends ListPanel {
     }
 
     protected void fill(Collection<?> coll) {
-        final Vector<ListElement> list = new Vector<>();
+        final ArrayList<ListElement> list = new ArrayList<>();
         coll.stream().map((o) -> new ListElement(o, getElementLabel(o))).forEachOrdered((element) -> {
-            list.addElement(element);
+            list.add(element);
         });
         setList(list);
     }

@@ -164,7 +164,7 @@ public class EventAnalyzer {
 
 	if (opt_graph) {
 	    out.println("digraph G {");
-	    final Vector edges = new Vector();
+	    final ArrayList edges = new ArrayList();
 	    class Edge {
 		int from;
 		int to;
@@ -188,7 +188,7 @@ public class EventAnalyzer {
 			if (prev != -1) {
 			    boolean found=false;
 			    for(int j=0; j<edges.size(); j++) {
-				Edge d = (Edge)edges.elementAt(j);
+				Edge d = (Edge)edges.get(j);
 				if (prev == d.from && e.number == d.to) {
 				    d.times[d.number] += e.timestamp-timecorrector-prevTime;
 				    if (d.times[d.number]<0) d.times[d.number]=0;
@@ -206,7 +206,7 @@ public class EventAnalyzer {
 				if (d.times[0]<0) d.times[0]=0;
 				//System.out.println(""+d.time);
 				d.number = 1;
-				edges.addElement(d);
+				edges.add(d);
 			    }
 			}
 			prev = e.number;
@@ -216,14 +216,14 @@ public class EventAnalyzer {
 	    System.out.println("Done.");
 	    // compute variance and deviation
 	    for(int i = 0; i < edges.size(); i++) {
-		Edge d = (Edge)edges.elementAt(i);
+		Edge d = (Edge)edges.get(i);
 		for(int j = 0; j < d.number; j++) {
 		    d.median += d.times[j];
 		}
 		d.median /= d.number;
 	    }
 	    for(int i = 0; i < edges.size(); i++) {
-		Edge d = (Edge)edges.elementAt(i);
+		Edge d = (Edge)edges.get(i);
 		float diffFromMedian=0;
 		for(int j = 0; j < d.number; j++) {
 		    diffFromMedian = (float)d.median - (float)d.times[j];
@@ -235,7 +235,7 @@ public class EventAnalyzer {
 
 	    // print
 	    for(int i = 0; i < edges.size(); i++) {
-		Edge d = (Edge)edges.elementAt(i);
+		Edge d = (Edge)edges.get(i);
 		if (maxtime != 0 && d.median > maxtime) continue; // time different too large -> dont show
 		//out.println(d.from + "->" + d.to + " [label=\""+((int)(d.median*timefactor))+" +/- "+((int)(d.deviation*timefactor))+" ("+d.number+")\"];");
 	    }
@@ -243,7 +243,7 @@ public class EventAnalyzer {
                 // only label nodes that are present in the graph
                 boolean found = false;
                 for (int j = 0; j < edges.size(); j++) {
-                    Edge d = (Edge)edges.elementAt(j);
+                    Edge d = (Edge)edges.get(j);
                     if (d.from == type.number || d.to == type.number) {
                         found = true;
                         break;
@@ -325,7 +325,7 @@ public class EventAnalyzer {
 		System.out.println();
 	    }
 	} else if (opt_pattern) {
-	    Vector patterns = new Vector();
+	    ArrayList patterns = new ArrayList();
 	    class Pattern {
 		int[] pattern;
 		int number;
@@ -333,7 +333,7 @@ public class EventAnalyzer {
 	    for(int i=patternlength; i<e.nevents; i++) {
 		boolean found = false;
 		for(int j=0; j<patterns.size(); j++) {
-		    Pattern p = (Pattern) patterns.elementAt(j);
+		    Pattern p = (Pattern) patterns.get(j);
 		    int k;
 		    for (k=0; k<patternlength; k++) {
 			if (p.pattern[k] == e.all[i-patternlength+k].number) continue;
@@ -352,12 +352,12 @@ public class EventAnalyzer {
 		    for (int j=0; j<patternlength; j++) {
 			p.pattern[j] = e.all[i-patternlength+j].number; 
 		    }
-		    patterns.addElement(p);
+		    patterns.add(p);
 		}
 	    }
 	    // print patterns
 	    for(int i=0; i<patterns.size(); i++) {
-		    Pattern p = (Pattern) patterns.elementAt(i);
+		    Pattern p = (Pattern) patterns.get(i);
 		    System.out.print(p.number + "    ");
 		    for (int j=0; j<patternlength; j++) {
 			System.out.print(" "+p.pattern[j]);

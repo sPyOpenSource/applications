@@ -1,6 +1,6 @@
 package jx.verifier;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.verifier.bytecode.ByteCode;
 import jx.classfile.*;
 
@@ -8,7 +8,7 @@ import jx.classfile.*;
  * 
  */
 public class SubroutineVerifier implements VerifierInterface {
-    private Vector checkQueue;
+    private ArrayList checkQueue;
     private ByteCode srBegin;
     private JVMState beginState;
     private SubroutineData srData;
@@ -63,7 +63,7 @@ public class SubroutineVerifier implements VerifierInterface {
     @Override
     public void runChecks() throws VerifyException {
 	Verifier.stdPrintln(1,"Now Verifying subroutine starting at " + Integer.toHexString(srBegin.getAddress()));
-	checkQueue = new Vector();
+	checkQueue = new ArrayList();
 	ByteCode actBC = srBegin;
 	actBC.beforeState = beginState;
 	actBC.beforeState.setMv(this);
@@ -72,7 +72,7 @@ public class SubroutineVerifier implements VerifierInterface {
 	while (!checkQueue.isEmpty()) {
 	    //Check Queue must be LIFO!!!
 	    // Else Verification of one subroutine could be startet twice!!
-	    actBC = (ByteCode) checkQueue.lastElement();
+	    actBC = (ByteCode) checkQueue.get(checkQueue.size() - 1);
 	    checkQueue.removeElementAt(checkQueue.size()-1);
 	    actBC.svCheckCount(0);
 	    
@@ -103,13 +103,13 @@ public class SubroutineVerifier implements VerifierInterface {
 	if (e.svCheckCount() > 0)
 	    return; //e is already in checkQueue
 	e.svCheckCount(e.svCheckCount() + 1);
-	checkQueue.addElement(e);
+	checkQueue.add(e);
 
     }
     //check is stopped, and runChecks / continueCheck will return
     //checkQueue is emptied!
     @Override
     public void endChecks() {
-	checkQueue = new Vector(0);
+	checkQueue = new ArrayList(0);
     }
 }

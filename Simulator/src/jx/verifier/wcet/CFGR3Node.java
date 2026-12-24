@@ -1,7 +1,7 @@
 package jx.verifier.wcet;
 
 import jx.verifier.bytecode.*;
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Enumeration;
 
 //nodes that are the result of an application of rule 3. 

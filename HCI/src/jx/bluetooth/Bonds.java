@@ -1,6 +1,6 @@
 package jx.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.net.tls.Sha256;
 
@@ -15,7 +15,7 @@ final class Bonds {
     private static final int MAX = 16;
 
     private final BluetoothPlatform platform;
-    private Vector bonds = new Vector();
+    private ArrayList bonds = new ArrayList();
     private boolean loaded;
     /** The user has removed all devices before the storage was there */
     private boolean cleared;
@@ -29,7 +29,7 @@ final class Bonds {
     }
 
     Bond get(int i) {
-        return (Bond) bonds.elementAt(i);
+        return (Bond) bonds.get(i);
     }
 
     Bond find(boolean le, int type, byte[] address) {
@@ -55,17 +55,17 @@ final class Bonds {
             save();
             return true;
         }
-        Vector stored = decode(data);
+        ArrayList stored = decode(data);
         if (stored == null) {
             if (data.length > 0) {
                 platform.log("the saved pairings are damaged, pair the mouse again");
             }
-            stored = new Vector();
+            stored = new ArrayList();
         }
-        final Vector newer = bonds;
+        final ArrayList newer = bonds;
         bonds = stored;
         for (int i = 0; i < newer.size(); i++) {
-            replace((Bond) newer.elementAt(i));
+            replace((Bond) newer.get(i));
         }
         if (newer.size() > 0) {
             save();
@@ -83,24 +83,24 @@ final class Bonds {
     private void replace(Bond bond) {
         for (int i = bonds.size() - 1; i >= 0; i--) {
             if (get(i).is(bond.le, bond.addressType, bond.address)) {
-                bonds.removeElementAt(i);
+                bonds.remove(i);
             }
         }
         if (bonds.size() >= MAX) {
-            bonds.removeElementAt(0);
+            bonds.remove(0);
         }
-        bonds.addElement(bond);
+        bonds.add(bond);
     }
 
     void remove(Bond bond) {
         load();
-        bonds.removeElement(bond);
+        bonds.remove(bond);
         save();
     }
 
     boolean clear() {
         load();
-        bonds = new Vector();
+        bonds = new ArrayList();
         cleared = !loaded;
         return save();
     }
@@ -111,10 +111,10 @@ final class Bonds {
 
     // ---------------------------------------------------------------- the file
 
-    static byte[] encode(Vector bonds) {
+    static byte[] encode(ArrayList bonds) {
         final Packet p = new Packet().add(MARK).add8(bonds.size());
         for (int i = 0; i < bonds.size(); i++) {
-            final Bond b = (Bond) bonds.elementAt(i);
+            final Bond b = (Bond) bonds.get(i);
             p.add8(b.le ? 1 : 0).add8(b.addressType).add(b.address).add(b.key);
             p.add(b.diversifier).add(b.random).add(b.identityKey);
             p.add8(b.name.length());
@@ -128,7 +128,7 @@ final class Bonds {
     }
 
     /** @return null if this is no valid file */
-    static Vector decode(byte[] d) {
+    static ArrayList decode(byte[] d) {
         final int end = d.length - CHECK;
         if (end < MARK.length + 1) {
             return null;
@@ -137,7 +137,7 @@ final class Bonds {
             || !Packet.equal(Packet.copy(d, 0, MARK.length), MARK)) {
             return null;
         }
-        final Vector result = new Vector();
+        final ArrayList result = new ArrayList();
         final int count = d[MARK.length] & 0xff;
         int at = MARK.length + 1;
         for (int i = 0; i < count; i++) {
@@ -166,7 +166,7 @@ final class Bonds {
             }
             b.descriptor = Packet.copy(d, at, length);
             at += length;
-            result.addElement(b);
+            result.add(b);
         }
         return at == end ? result : null;
     }

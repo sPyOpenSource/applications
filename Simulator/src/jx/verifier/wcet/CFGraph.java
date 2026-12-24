@@ -1,7 +1,7 @@
 package jx.verifier.wcet;
 
 import jx.verifier.bytecode.*;
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Enumeration;
 
 //Control Flow Graph
@@ -70,7 +70,7 @@ public class CFGraph {
 		continue;
 	    }
 	    if (actNode.oEdges.size() == 2) {
-		if (((CFGBBEdge)actNode.oEdges.elementAt(0)).type == CFGNode.IF) {
+		if (((CFGBBEdge)actNode.oEdges.get(0)).type == CFGNode.IF) {
 		    //If one of two edges is an if-edge, the other one must be too, node as well
 		    actNode.type = CFGNode.IF;
 		    //FEHLER taugt nicht fr switch
@@ -82,7 +82,7 @@ public class CFGraph {
 		    //FEHLER exception ja, aber welche!!!
 		    ((WCETState)actNode.getBCode().beforeState).simulateException = actNode.getBCode().eHandlers[0];
 		    int tmp = -actNode.getBCode().eHandlers[0].getHandler().getAddress();
-		    if (((CFGBBEdge)actNode.oEdges.elementAt(0)).type == CFGNode.EXCEPTION) {
+		    if (((CFGBBEdge)actNode.oEdges.get(0)).type == CFGNode.EXCEPTION) {
 			actNode.openIf[0] = new OpenException(tmp, 1);
 			actNode.openIf[1] = new OpenException(tmp, 0, 
 							      ((OpenException)actNode.openIf[0]).getId());
@@ -104,47 +104,46 @@ public class CFGraph {
 		//adds node, even if node with same bytecode already exists
 		nodes.addNode(newNode);
 		//all edges that point to actNode must be changed to point to newNode
-		for (Enumeration inEnum = actNode.iEdges.elements();
-		     inEnum.hasMoreElements();) {
-		    CFGEdge actEdge = (CFGEdge) inEnum.nextElement();
+		for (Object o : actNode.iEdges) {
+		    CFGEdge actEdge = (CFGEdge) o;
 		    actEdge.setTarget(newNode);
 		}
 		newNode.iEdges = actNode.iEdges;
 		//insert edge from newNode to actNode
-		actNode.iEdges = new Vector(1);
+		actNode.iEdges = new ArrayList(1);
 		CFGEdge newEdge = new CFGBBEdge(newNode, actNode, new BasicBlock(), 
 						CFGNode.NORMAL);
-		actNode.iEdges.addElement(newEdge);
-		newNode.oEdges.addElement(newEdge);
+		actNode.iEdges.add(newEdge);
+		newNode.oEdges.add(newEdge);
 		//change edge from actNode.oEdges to start at newNode
 		CFGBBEdge changeEdge = null;
 		for (int i = 0; i < newNode.oEdges.size(); i++) {
-		    CFGBBEdge tmp = (CFGBBEdge)actNode.oEdges.elementAt(i);
+		    CFGBBEdge tmp = (CFGBBEdge)actNode.oEdges.get(i);
 		    if (tmp.type == CFGNode.EXCEPTION)
 			changeEdge = tmp;
 		}
 		if (changeEdge == null) {
 		    for (int i = 0; i < newNode.oEdges.size(); i++) {
-			CFGBBEdge tmp = (CFGBBEdge)actNode.oEdges.elementAt(i);
+			CFGBBEdge tmp = (CFGBBEdge)actNode.oEdges.get(i);
 			if (tmp.type == CFGNode.IF)
 			    changeEdge = tmp;
 		    }
 		}
 		if (changeEdge == null) {
-		    changeEdge = (CFGBBEdge)actNode.oEdges.elementAt(2);
+		    changeEdge = (CFGBBEdge)actNode.oEdges.get(2);
 		}
-		newNode.oEdges = new Vector(1);
-		newNode.oEdges.addElement(changeEdge);
+		newNode.oEdges = new ArrayList(1);
+		newNode.oEdges.add(changeEdge);
 		actNode.oEdges.removeElement(changeEdge);
 		changeEdge.setSource(newNode);
 		newNode.type = changeEdge.type;
 	    }
 	    //set type of actNode, depending on last two edges
-	    if (((CFGBBEdge)actNode.oEdges.elementAt(0)).type == CFGNode.IF ||
-		((CFGBBEdge)actNode.oEdges.elementAt(1)).type == CFGNode.IF )
+	    if (((CFGBBEdge)actNode.oEdges.get(0)).type == CFGNode.IF ||
+		((CFGBBEdge)actNode.oEdges.get(1)).type == CFGNode.IF )
 		actNode.type = CFGNode.IF;
-	    else if (((CFGBBEdge)actNode.oEdges.elementAt(0)).type == CFGNode.EXCEPTION ||
-		     ((CFGBBEdge)actNode.oEdges.elementAt(1)).type == CFGNode.EXCEPTION )
+	    else if (((CFGBBEdge)actNode.oEdges.get(0)).type == CFGNode.EXCEPTION ||
+		     ((CFGBBEdge)actNode.oEdges.get(1)).type == CFGNode.EXCEPTION )
 		actNode.type = CFGNode.EXCEPTION;
 	    else
 		actNode.type = CFGNode.NORMAL;
@@ -211,7 +210,7 @@ public class CFGraph {
     }
 
     public SimState simulate(SimState initialState)   {
-	return ((CFGEdge)nodes.getFirst().oEdges.elementAt(0)).simulate(initialState);
+	return ((CFGEdge)nodes.getFirst().oEdges.get(0)).simulate(initialState);
     }
 
     //Simplification rule one: If a point has only one outgoing edge, it can
@@ -223,8 +222,8 @@ public class CFGraph {
 
 	    for (int i = 0; i < node.iEdges.size(); i++) {
 		
-		CFGEdge in = (CFGEdge)node.iEdges.elementAt(i);
-		CFGEdge out = (CFGEdge)node.oEdges.elementAt(0);
+		CFGEdge in = (CFGEdge)node.iEdges.get(i);
+		CFGEdge out = (CFGEdge)node.oEdges.get(0);
 		CFGEdge newEdge = new CFGR1Edge(in, out);
 		in.getSource().replaceOEdge(in, newEdge);
 		out.getTarget().replaceIEdge(out, newEdge);
@@ -241,8 +240,8 @@ public class CFGraph {
     //2b: one edge points back to the node itself --> eliminate edge and mark node
     private boolean simplificationRule2(CFGNode node){
 	if (node.oEdges.size() == 2 && node.getAddress() != 0) {
-	    CFGEdge out0 = (CFGEdge)node.oEdges.elementAt(0);
-	    CFGEdge out1 = (CFGEdge)node.oEdges.elementAt(1);
+	    CFGEdge out0 = (CFGEdge)node.oEdges.get(0);
+	    CFGEdge out1 = (CFGEdge)node.oEdges.get(1);
 	    
 	    if (out0.getTarget() == out1.getTarget()) {
 	//FEHLER debug
@@ -261,7 +260,7 @@ public class CFGraph {
 		CFGEdge newEdge = new CFGR2aEdge(out0, out1);
 		//replac oEdge in source
 		node.oEdges.removeAllElements(); //all Elements can be removed as there are only two Elements: out0 and out1
-		node.oEdges.addElement(newEdge);
+		node.oEdges.add(newEdge);
 		//replace iEdge in Target
 		newEdge.getTarget().replaceIEdges(out0, out1, newEdge);
 		//call simplification rule 1 to eliminate node
@@ -302,8 +301,8 @@ public class CFGraph {
     //if-node, then unify the two ifs.
     public boolean simplificationRule3(CFGNode node) {
 	if (node.oEdges.size() == 2 && node.getAddress() != 0) {
-	    CFGEdge out0 = (CFGEdge)node.oEdges.elementAt(0);
-	    CFGEdge out1 = (CFGEdge)node.oEdges.elementAt(1);
+	    CFGEdge out0 = (CFGEdge)node.oEdges.get(0);
+	    CFGEdge out1 = (CFGEdge)node.oEdges.get(1);
 	    //if the target of out0 is an if, check if that if has a branch to the
 	    //same node as out1. If true, unify the two ifs.
 	    //FEHLER debug
@@ -319,27 +318,27 @@ public class CFGraph {
 	    if (out0.getTarget().oEdges.size() == 2) {
 		toIf2 = out0;
 		branch1 = out1;
-		if (((CFGEdge)toIf2.getTarget().oEdges.elementAt(0)).getTarget() ==
+		if (((CFGEdge)toIf2.getTarget().oEdges.get(0)).getTarget() ==
 		    branch1.getTarget()) {
-		    branch2 = (CFGEdge)toIf2.getTarget().oEdges.elementAt(0);
-		    exit = (CFGEdge)toIf2.getTarget().oEdges.elementAt(1);
-		} else if (((CFGEdge)toIf2.getTarget().oEdges.elementAt(1)).getTarget() ==
+		    branch2 = (CFGEdge)toIf2.getTarget().oEdges.get(0);
+		    exit = (CFGEdge)toIf2.getTarget().oEdges.get(1);
+		} else if (((CFGEdge)toIf2.getTarget().oEdges.get(1)).getTarget() ==
 			   branch1.getTarget()) {
-		    branch2 = (CFGEdge)toIf2.getTarget().oEdges.elementAt(1);
-		    exit = (CFGEdge)toIf2.getTarget().oEdges.elementAt(0);
+		    branch2 = (CFGEdge)toIf2.getTarget().oEdges.get(1);
+		    exit = (CFGEdge)toIf2.getTarget().oEdges.get(0);
 		}
 	    } 
 	    if (branch2 == null && out1.getTarget().oEdges.size() == 2) {
 		toIf2 = out1;
 		branch1 = out0;
-		if (((CFGEdge)toIf2.getTarget().oEdges.elementAt(0)).getTarget() ==
+		if (((CFGEdge)toIf2.getTarget().oEdges.get(0)).getTarget() ==
 		    branch1.getTarget()) {
-		    branch2 = (CFGEdge)toIf2.getTarget().oEdges.elementAt(0);
-		    exit = (CFGEdge)toIf2.getTarget().oEdges.elementAt(1);
-		} else if (((CFGEdge)toIf2.getTarget().oEdges.elementAt(1)).getTarget() ==
+		    branch2 = (CFGEdge)toIf2.getTarget().oEdges.get(0);
+		    exit = (CFGEdge)toIf2.getTarget().oEdges.get(1);
+		} else if (((CFGEdge)toIf2.getTarget().oEdges.get(1)).getTarget() ==
 			   branch1.getTarget()) {
-		    branch2 = (CFGEdge)toIf2.getTarget().oEdges.elementAt(1);
-		    exit = (CFGEdge)toIf2.getTarget().oEdges.elementAt(0);
+		    branch2 = (CFGEdge)toIf2.getTarget().oEdges.get(1);
+		    exit = (CFGEdge)toIf2.getTarget().oEdges.get(0);
 		}
 	    }
 	    if (exit == null) 
@@ -360,8 +359,8 @@ public class CFGraph {
 					      exit);
 	    nodes.addNode(newNode);
 	    //change edge from all predecessors of if1  to newNode
-	    for (Enumeration e = if1.iEdges.elements(); e.hasMoreElements();) {
-		CFGEdge tmp =(CFGEdge)e.nextElement();
+	    for (Object o : if1.iEdges) {
+		CFGEdge tmp =(CFGEdge)o;
 		tmp.setTarget(newNode);
 		newNode.registerIEdge(tmp);
 	    }

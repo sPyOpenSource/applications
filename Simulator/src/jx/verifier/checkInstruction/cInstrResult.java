@@ -1,7 +1,7 @@
 package jx.verifier.checkInstruction;
 
 import jx.classfile.VerifyResult;
-import java.util.Vector;
+import java.util.ArrayList;
 
 public class cInstrResult extends VerifyResult {
     private  int[] checkedInstr;
@@ -12,12 +12,12 @@ public class cInstrResult extends VerifyResult {
 	this.checkedInstr = checkedInstr;
 	this.usedInstr = usedInstr;
     }
-    public cInstrResult(int[] checkedInstr, Vector usedInstr) {
+    public cInstrResult(int[] checkedInstr, ArrayList usedInstr) {
 	super(CINSTR_RESULT);
 	this.checkedInstr = checkedInstr;
 	this.usedInstr = new int[usedInstr.size()];
 	for (int i = 0; i < usedInstr.size(); i++) {
-	    this.usedInstr[i] = ((Integer)usedInstr.elementAt(i));
+	    this.usedInstr[i] = ((Integer)usedInstr.get(i));
 	}
     }
 

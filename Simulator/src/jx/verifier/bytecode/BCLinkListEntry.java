@@ -1,6 +1,6 @@
 package jx.verifier.bytecode;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.verifier.JVMState;
 
 /** Eintrag in der BC Liste */

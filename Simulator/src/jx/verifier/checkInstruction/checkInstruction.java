@@ -1,6 +1,6 @@
 package jx.verifier.checkInstruction;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.verifier.VerifyException;
 import jx.verifier.bytecode.BCLinkList;
 import jx.verifier.bytecode.ByteCode;
@@ -20,14 +20,14 @@ public class checkInstruction {
 
 	BCLinkList code = new BCLinkList(method, cPool);
 
-	Vector result = new Vector(opCodes.length);
+	ArrayList result = new ArrayList(opCodes.length);
 
 	for (int i = 0; i < opCodes.length; i++) {
 	    for (ByteCode actBc = code.getFirst(); 
 		 actBc != null; 
 		 actBc = actBc.next) {
 		if (actBc.getOpCode() == opCodes[i]){
-		    result.addElement(opCodes[i]);
+		    result.add(opCodes[i]);
 		}
 	    }
 	}

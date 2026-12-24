@@ -1,6 +1,6 @@
 package jx.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.net.tls.P256;
 
@@ -199,7 +199,7 @@ public final class BluetoothTest {
     // ---------------------------------------------------------------- packets
 
     private void packets() {
-        final Vector packets = new Vector();
+        final ArrayList packets = new ArrayList();
         final PacketAssembler events = new PacketAssembler(HciTransport.EVENT, packets);
         final byte[] stream = hex("0e0401030c00" + "1000" + "0f0400010504");
         for (int size = 1; size <= stream.length; size++) {
@@ -208,16 +208,16 @@ public final class BluetoothTest {
                 events.add(stream, at, Math.min(size, stream.length - at));
             }
             check("events in pieces of " + size, packets.size() == 3
-                && Packet.equal((byte[]) packets.elementAt(0), hex("040e0401030c00"))
-                && Packet.equal((byte[]) packets.elementAt(1), hex("041000"))
-                && Packet.equal((byte[]) packets.elementAt(2), hex("040f0400010504")));
+                && Packet.equal((byte[]) packets.get(0), hex("040e0401030c00"))
+                && Packet.equal((byte[]) packets.get(1), hex("041000"))
+                && Packet.equal((byte[]) packets.get(2), hex("040f0400010504")));
         }
         packets.removeAllElements();
         final PacketAssembler data = new PacketAssembler(HciTransport.ACL, packets);
         final byte[] big = new Packet().add16(0x2040).add16(1000).addZeros(1000).toArray();
         data.add(big, 0, 64);
         data.add(big, 64, big.length - 64);
-        check("data packet", packets.size() == 1 && ((byte[]) packets.elementAt(0)).length == 1005);
+        check("data packet", packets.size() == 1 && ((byte[]) packets.get(0)).length == 1005);
         check("numbers", Packet.get16(new byte[]{(byte) 0x80, (byte) 0xFF}, 0) == 0xFF80
             && Packet.hex(0xBEEF, 4).equals("BEEF") && Packet.address(HOST).equals("00:55:44:33:22:11"));
         check("connection parameters", L2cap.validParameters(hex("060006000000c800"), 0)
@@ -242,14 +242,14 @@ public final class BluetoothTest {
         b.key = hex("00112233445566778899aabbccddeeff");
         b.name = "One";
         b.descriptor = SIMPLE;
-        final Vector v = new Vector();
-        v.addElement(b);
-        v.addElement(b);
+        final ArrayList v = new ArrayList();
+        v.add(b);
+        v.add(b);
         final byte[] file = Bonds.encode(v);
-        final Vector back = Bonds.decode(file);
+        final ArrayList back = Bonds.decode(file);
         check("two bonds", back != null && back.size() == 2);
         if (back != null) {
-            final Bond c = (Bond) back.elementAt(1);
+            final Bond c = (Bond) back.get(1);
             check("bond", c.is(true, 1, MOUSE) && Packet.equal(c.key, b.key) && c.name.equals("One")
                 && Packet.equal(c.descriptor, SIMPLE));
         }

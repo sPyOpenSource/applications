@@ -64,8 +64,8 @@ final class LePairing {
             while (link.pairingPackets.size() == 0) {
                 host.pump(link, deadline);
             }
-            final byte[] p = (byte[]) link.pairingPackets.elementAt(0);
-            link.pairingPackets.removeElementAt(0);
+            final byte[] p = (byte[]) link.pairingPackets.get(0);
+            link.pairingPackets.remove(0);
             if (p.length == 1 + length && p[0] == code) {
                 return Packet.tail(p, 1);
             }
@@ -97,7 +97,7 @@ final class LePairing {
      * @return the keys, with the identity address of the device
      */
     Bond pair(Link link, byte[] ownAddress) throws BluetoothException {
-        link.pairingPackets.removeAllElements();
+        link.pairingPackets.clear();
         final byte[] request = {PAIRING_REQUEST, NO_INPUT_NO_OUTPUT, 0, BONDING | SECURE_CONNECTIONS, 16, 0,
             KEY_ENCRYPTION | KEY_IDENTITY};
         send(link, PAIRING_REQUEST, Packet.tail(request, 1));

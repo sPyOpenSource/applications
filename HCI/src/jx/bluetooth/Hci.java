@@ -1,6 +1,6 @@
 package jx.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * Commands to the controller and packets to the devices. It sends one command after the other, and
@@ -83,9 +83,9 @@ final class Hci {
 
     private final HciTransport transport;
     /** Packets that arrived while a command was waiting for its answer */
-    private final Vector deferred = new Vector();
+    private final ArrayList deferred = new ArrayList();
     /** The connections, for the count of the packets that are on their way */
-    final Vector links = new Vector();
+    final ArrayList links = new ArrayList();
 
     private boolean mayCommand = true;
     private int aclSize = 27;
@@ -114,9 +114,9 @@ final class Hci {
 
     /** The next packet to handle, or null after this time */
     byte[] next(int millis) throws BluetoothException {
-        if (deferred.size() > 0) {
-            final byte[] p = (byte[]) deferred.elementAt(0);
-            deferred.removeElementAt(0);
+        if (!deferred.isEmpty()) {
+            final byte[] p = (byte[]) deferred.get(0);
+            deferred.remove(0);
             return p;
         }
         return receive(millis);
@@ -145,7 +145,7 @@ final class Hci {
 
     Link link(int handle) {
         for (int i = 0; i < links.size(); i++) {
-            final Link link = (Link) links.elementAt(i);
+            final Link link = (Link) links.get(i);
             if (link.handle == handle) {
                 return link;
             }
@@ -166,7 +166,7 @@ final class Hci {
     /** The connection is over, and with it the packets that were on their way */
     void remove(Link link) {
         release(link, link.unsent);
-        links.removeElement(link);
+        links.remove(link);
     }
 
     /**
@@ -202,7 +202,7 @@ final class Hci {
 
     private void keep(byte[] p) {
         if (p != null) {
-            deferred.addElement(p);
+            deferred.add(p);
         }
     }
 

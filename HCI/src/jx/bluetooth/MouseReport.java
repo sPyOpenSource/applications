@@ -1,6 +1,6 @@
 package jx.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * Finds the buttons and the movement in the reports of a mouse, from its report descriptor (HID
@@ -129,9 +129,9 @@ final class MouseReport {
      *         mouse with relative movements, or if the descriptor is damaged
      */
     static MouseReport[] parse(byte[] d) {
-        final Vector reports = new Vector();
+        final ArrayList reports = new ArrayList();
         final int[] bits = new int[256];
-        final Vector stack = new Vector();
+        final ArrayList stack = new ArrayList();
         final int[] usages = new int[64];
         Globals g = new Globals();
         int usageCount = 0;
@@ -174,12 +174,12 @@ final class MouseReport {
                     g.id = value & 0xff;
                     break;
                 case 0xa4: // push
-                    stack.addElement(g.copy());
+                    stack.add(g.copy());
                     break;
                 case 0xb4: // pop
-                    if (stack.size() > 0) {
-                        g = (Globals) stack.elementAt(stack.size() - 1);
-                        stack.removeElementAt(stack.size() - 1);
+                    if (!stack.isEmpty()) {
+                        g = (Globals) stack.get(stack.size() - 1);
+                        stack.remove(stack.size() - 1);
                     }
                     break;
                 case 0x08: // usage
@@ -246,15 +246,15 @@ final class MouseReport {
         return usable(reports);
     }
 
-    private static MouseReport find(Vector reports, int id) {
+    private static MouseReport find(ArrayList reports, int id) {
         for (int i = 0; i < reports.size(); i++) {
-            final MouseReport r = (MouseReport) reports.elementAt(i);
+            final MouseReport r = (MouseReport) reports.get(i);
             if (r.id == id) {
                 return r;
             }
         }
         final MouseReport r = new MouseReport(id);
-        reports.addElement(r);
+        reports.add(r);
         return r;
     }
 
@@ -272,11 +272,11 @@ final class MouseReport {
         }
     }
 
-    private static MouseReport[] usable(Vector reports) {
+    private static MouseReport[] usable(ArrayList reports) {
         boolean moves = false;
         int count = 0;
         for (int i = 0; i < reports.size(); i++) {
-            final MouseReport r = (MouseReport) reports.elementAt(i);
+            final MouseReport r = (MouseReport) reports.get(i);
             moves |= r.moves();
             if (r.moves() || r.hasButton()) {
                 count++;
@@ -285,7 +285,7 @@ final class MouseReport {
         final MouseReport[] result = new MouseReport[moves ? count : 0];
         int n = 0;
         for (int i = 0; i < reports.size() && n < result.length; i++) {
-            final MouseReport r = (MouseReport) reports.elementAt(i);
+            final MouseReport r = (MouseReport) reports.get(i);
             if (r.moves() || r.hasButton()) {
                 result[n] = r;
                 n++;

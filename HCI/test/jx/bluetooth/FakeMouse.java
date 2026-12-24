@@ -22,7 +22,7 @@ abstract class FakeMouse {
         this.le = le;
         this.addressType = addressType;
         this.address = address;
-        controller.mice.addElement(this);
+        controller.mice.add(this);
     }
 
     void advertise() {

@@ -21,7 +21,7 @@
 package org.jnode.fs.jfat;
 
 import java.io.IOException;
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.zero.Debug;
 import org.jnode.util.NumberUtils;
 
@@ -30,12 +30,12 @@ public class FatRecord {
     private static final int MAXLONGENTRIES = 20;
 
     private FatShortDirEntry shortEntry;
-    private final Vector<FatLongDirEntry> longEntries;
+    private final ArrayList<FatLongDirEntry> longEntries;
     private String longName;
 
     public FatRecord() {
         init();
-        longEntries = new Vector<>(MAXLONGENTRIES);
+        longEntries = new ArrayList<>(MAXLONGENTRIES);
     }
 
     public FatRecord(FatDirectory parent, FatName name) throws IOException {
@@ -52,10 +52,10 @@ public class FatRecord {
 
         if (name.isMangled()) {
             free = parent.getFatFreeEntries(n + 1);
-            longEntries = new Vector<>(n + 1);
+            longEntries = new ArrayList<>(n + 1);
         } else {
             free = parent.getFatFreeEntries(1);
-            longEntries = new Vector<>(0);
+            longEntries = new ArrayList<>(0);
         }
 
         s = new FatShortDirEntry(fs, name, free[free.length - 1].getIndex());
@@ -183,7 +183,7 @@ public class FatRecord {
         return shortEntry.getChkSum();
     }
 
-    public Vector<FatLongDirEntry> getLongEntries() {
+    public ArrayList<FatLongDirEntry> getLongEntries() {
         mustBeClose();
         return longEntries;
     }

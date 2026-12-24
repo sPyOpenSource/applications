@@ -1,6 +1,6 @@
 package jx.verifier;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.verifier.bytecode.*;
 
 public class Subroutines implements jx.zero.verifier.Subroutines {
@@ -10,7 +10,7 @@ public class Subroutines implements jx.zero.verifier.Subroutines {
     
     public void registerSrs(BCLinkList code) {
 	this.code = code;
-	Vector subs = new Vector(4);
+	ArrayList subs = new ArrayList(4);
 	BCBranch actJsr;
 	
     FOR:
@@ -22,7 +22,7 @@ public class Subroutines implements jx.zero.verifier.Subroutines {
 		//search SubroutineData for this jsr-target
 		SubroutineData srData;
 		for (int i=0; i< subs.size(); i++) {
-		    srData = (SubroutineData) subs.elementAt(i);
+		    srData = (SubroutineData) subs.get(i);
 		    if (srData.getBeginAddress() == actJsr.getTargetAddress()) {
 			srData.add(act);
 			continue FOR;
@@ -30,7 +30,7 @@ public class Subroutines implements jx.zero.verifier.Subroutines {
 		}
 		// no appropriate srData in subs. --> create new one.
 		srData = new SubroutineData(act);
-		subs.addElement(srData);
+		subs.add(srData);
 	    }
 		    
 		
@@ -38,7 +38,7 @@ public class Subroutines implements jx.zero.verifier.Subroutines {
 	//all subroutines are in subs-vector. save in SubroutineData-array
 	srs = new SubroutineData[subs.size()];
 	for (int i = 0; i < subs.size(); i++) {
-	    srs[i] = (SubroutineData) subs.elementAt(i);
+	    srs[i] = (SubroutineData) subs.get(i);
 	}
     }
 

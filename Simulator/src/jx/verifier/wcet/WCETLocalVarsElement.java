@@ -3,7 +3,7 @@ package jx.verifier.wcet;
 import jx.verifier.bytecode.*;
 import jx.verifier.*;
 import jx.zero.verifier.JVMLocalVarsElement;
-import java.util.Vector;
+import java.util.ArrayList;
 
 //Class is defined abstract, because it does not hold any information yet!
 // has to be added by subclasses (e.g. typecheck.TCOPStackElement

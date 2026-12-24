@@ -3,7 +3,7 @@ package jx.verifier.npa;
 import jx.verifier.VerifyException;
 import jx.verifier.CharIter;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 public class NPAValue implements jx.zero.verifier.npa.NPAValue {
     //everything we don't know anything about
@@ -92,7 +92,7 @@ public class NPAValue implements jx.zero.verifier.npa.NPAValue {
 
 
     public static NPAValue[] typeFromTypeDesc(String typeDesc) throws VerifyException {
-	Vector types = new Vector();
+	ArrayList types = new ArrayList();
 	NPAValue tmpValue[];
 	if (typeDesc.length() == 0) {
 	    return new NPAValue[0];
@@ -102,10 +102,10 @@ public class NPAValue implements jx.zero.verifier.npa.NPAValue {
 	    tmpValue = nextTypeFromTypeDesc(td);
 	    if (tmpValue == null) 
 		continue;
-	    for(int i = 0; i < tmpValue.length;i++) types.addElement(tmpValue[i]);
+	    for(int i = 0; i < tmpValue.length;i++) types.add(tmpValue[i]);
 	} while (td.next() != CharIter.DONE);
 	NPAValue ret[] = new NPAValue[types.size()];
-	types.copyInto(ret);
+	types.toArray(ret);
 	return ret;
     }
 

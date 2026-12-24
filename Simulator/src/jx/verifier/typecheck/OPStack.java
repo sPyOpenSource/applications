@@ -4,7 +4,7 @@ import jx.verifier.bytecode.*;
 import jx.verifier.VerifyException;
 import jx.verifier.JVMOPStack;
 import jx.zero.verifier.JVMOPStackElement;
-import java.util.Vector;
+import java.util.ArrayList;
 
 
 public class OPStack extends JVMOPStack{

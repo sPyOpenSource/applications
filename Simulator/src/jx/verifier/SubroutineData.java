@@ -1,16 +1,16 @@
 package jx.verifier;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.verifier.bytecode.BCBranch;
 import jx.verifier.bytecode.ByteCode;
 
 /** Class to hold data for one Subroutine.
- * each instance has a Vector of callers that call this subroutine, the JVMState just before the first instruction of the subroutine and the state just before the ret instruction.<br>
+ * each instance has a ArrayList of callers that call this subroutine, the JVMState just before the first instruction of the subroutine and the state just before the ret instruction.<br>
  * When a jsr to this subroutine is encountered, the subroutine is verified once. When other jsrs are encountered, the subroutine is only verified again, if the state before its execution changed. If that is the case, the resulting state is set at all points which already called the subroutine (of cause only if the resulting state changed).
  */
 
 public class SubroutineData  {
-    private final Vector jsrs;
+    private final ArrayList jsrs;
     private final int beginAddress;
     JVMState beforeState;
     JVMState afterState;
@@ -26,14 +26,14 @@ public class SubroutineData  {
     public SubroutineData (ByteCode jsr) {
 	BCBranch b = (BCBranch) jsr;
 	beginAddress = b.getTargetAddress();
-	jsrs = new Vector(1);
-	jsrs.addElement(jsr);
+	jsrs = new ArrayList(1);
+	jsrs.add(jsr);
     } 
 
     /**add jsr to list of callers.*/
     public void add(ByteCode jsr) {
 	//add(jsr.getAddress());
-	jsrs.addElement(jsr);
+	jsrs.add(jsr);
     }
 
     /**get the state just before execution of the subroutine.*/
@@ -68,7 +68,7 @@ public class SubroutineData  {
      */
     public void updateCallerStates() throws VerifyException {
 	for (int i = 0; i < jsrs.size(); i++) {
-	    ByteCode actJsr = (ByteCode) jsrs.elementAt(i);
+	    ByteCode actJsr = (ByteCode) jsrs.get(i);
 	    ByteCode nextBC = actJsr.next;
 	    //merge afterState and nextBC.beforeState - normal merge for stack,
 	    //apply for lVars.
@@ -102,7 +102,7 @@ public class SubroutineData  {
     public String toString() {
 	String ret = "\tbeginAddress: " + Integer.toHexString(beginAddress)+"\n";
 	for (int i=0; i < jsrs.size(); i++) {
-	    ByteCode tmp = (ByteCode) jsrs.elementAt(i);
+	    ByteCode tmp = (ByteCode) jsrs.get(i);
 	    ret += "\tcalled at address " + Integer.toHexString(tmp.getAddress()) + "\n";
 	}
 	return ret;

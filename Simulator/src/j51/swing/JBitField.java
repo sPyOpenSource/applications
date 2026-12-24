@@ -6,7 +6,7 @@ package j51.swing;
 import java.awt.*;
 import java.awt.event.*;
 import javax.swing.*;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * 
@@ -19,9 +19,9 @@ import java.util.Vector;
 public class JBitField extends JPanel implements ActionListener,UpdatableComponent
 {
 	private JCheckBox bits[] = new JCheckBox[8];
-	private Vector listeners = new Vector();
+	private ArrayList listeners = new ArrayList();
 	private int oldValue = -1,value;
-	private static Vector fields = null;
+	private static ArrayList fields = null;
 	
 	public JBitField(String title)
 	{
@@ -63,7 +63,7 @@ public class JBitField extends JPanel implements ActionListener,UpdatableCompone
 	{
 		for (int i = 0  ;i < listeners.size() ; i++)
 		{
-			ActionListener l = (ActionListener)listeners.elementAt(i);
+			ActionListener l = (ActionListener)listeners.get(i);
 			l.actionPerformed(e);
 		}
 		

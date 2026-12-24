@@ -1,6 +1,6 @@
 package org.jnode.driver.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.bluetooth.BluetoothException;
 import jx.bluetooth.FakeAdapter;
@@ -57,8 +57,8 @@ final class FakeUsb implements USBHostControllerAPI, USBHubAPI {
     private Pipe events;
     private Pipe in;
     /** Packets that are cut into pieces for the endpoints: byte[] */
-    private final Vector eventPieces = new Vector();
-    private final Vector inPieces = new Vector();
+    private final ArrayList eventPieces = new ArrayList();
+    private final ArrayList inPieces = new ArrayList();
 
     void plug(FakeAdapter a, boolean qualcomm) {
         this.adapter = a;
@@ -98,16 +98,16 @@ final class FakeUsb implements USBHostControllerAPI, USBHubAPI {
             for (int at = 1; at < p.length; at += size) {
                 final byte[] piece = new byte[Math.min(size, p.length - at)];
                 System.arraycopy(p, at, piece, 0, piece.length);
-                (event ? eventPieces : inPieces).addElement(piece);
+                (event ? eventPieces : inPieces).add(piece);
             }
             // Bulk: a short packet ends the transfer, here also an empty one
             if (!event) {
-                inPieces.addElement(new byte[0]);
+                inPieces.add(new byte[0]);
             }
             p = adapter.next(clock.getTimeInMillis() - start);
         }
         while (events != null && events.request != null && eventPieces.size() > 0) {
-            final byte[] piece = (byte[]) eventPieces.elementAt(0);
+            final byte[] piece = (byte[]) eventPieces.get(0);
             eventPieces.removeElementAt(0);
             final AbstractUSBDataRequest r = events.request;
             r.getDataPacket().getData().copyFromByteArray(piece, 0, 0, piece.length);
@@ -118,7 +118,7 @@ final class FakeUsb implements USBHostControllerAPI, USBHubAPI {
             in.request = null;
             int n = 0;
             while (inPieces.size() > 0 && n + 64 <= r.getTransferLength()) {
-                final byte[] piece = (byte[]) inPieces.elementAt(0);
+                final byte[] piece = (byte[]) inPieces.get(0);
                 inPieces.removeElementAt(0);
                 r.getDataPacket().getData().copyFromByteArray(piece, 0, n, piece.length);
                 n += piece.length;
@@ -137,7 +137,7 @@ final class FakeUsb implements USBHostControllerAPI, USBHubAPI {
 
     private final class Pipe implements USBDataPipe, USBControlPipe {
         private final USBEndPoint endPoint;
-        private final Vector listeners = new Vector();
+        private final ArrayList listeners = new ArrayList();
         private boolean open;
         AbstractUSBDataRequest request;
 
@@ -218,7 +218,7 @@ final class FakeUsb implements USBHostControllerAPI, USBHubAPI {
             r.setCompleted(true);
             irq.disableAll(); // as in an interrupt handler
             for (int i = 0; i < listeners.size(); i++) {
-                final USBPipeListener l = (USBPipeListener) listeners.elementAt(i);
+                final USBPipeListener l = (USBPipeListener) listeners.get(i);
                 if (status == 0) {
                     l.requestCompleted(r);
                 } else {
@@ -230,7 +230,7 @@ final class FakeUsb implements USBHostControllerAPI, USBHubAPI {
 
         @Override
         public void addListener(USBPipeListener listener) {
-            listeners.addElement(listener);
+            listeners.add(listener);
         }
 
         @Override

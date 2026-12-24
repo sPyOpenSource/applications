@@ -29,7 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.Vector;
+import java.util.ArrayList;
 
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
@@ -84,7 +84,7 @@ public abstract class AbstractFontProvider<F extends Font, FD> implements FontPr
     
     private final Class<F> fontClass;
     
-    private final List<FD> userFontDatas = new Vector<>();
+    private final List<FD> userFontDatas = new ArrayList<>();
 
     private Map<FD, Size> maxCharBounds = new HashMap<>(); 
         

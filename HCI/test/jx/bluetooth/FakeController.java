@@ -1,6 +1,6 @@
 package jx.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * A Bluetooth controller with the devices around it, without hardware. The time only goes on when
@@ -18,11 +18,11 @@ final class FakeController implements HciTransport {
         abstract void run() throws BluetoothException;
     }
 
-    private final Vector received = new Vector();
+    private final ArrayList received = new ArrayList();
     private final PacketAssembler events = new PacketAssembler(EVENT, received);
     private final PacketAssembler data = new PacketAssembler(ACL, received);
-    private final Vector actions = new Vector();
-    final Vector mice = new Vector();
+    private final ArrayList actions = new ArrayList();
+    final ArrayList mice = new ArrayList();
     private int time;
     private int nextHandle = 0x40;
     private boolean scanning;
@@ -40,7 +40,7 @@ final class FakeController implements HciTransport {
 
     void at(int delay, Action a) {
         a.time = time + delay;
-        actions.addElement(a);
+        actions.add(a);
     }
 
     void violated(String what) {
@@ -68,13 +68,13 @@ final class FakeController implements HciTransport {
                 throw new BluetoothException("the adapter is gone");
             }
             if (received.size() > 0) {
-                final byte[] p = (byte[]) received.elementAt(0);
+                final byte[] p = (byte[]) received.get(0);
                 received.removeElementAt(0);
                 return p;
             }
             Action next = null;
             for (int i = 0; i < actions.size(); i++) {
-                final Action a = (Action) actions.elementAt(i);
+                final Action a = (Action) actions.get(i);
                 if (next == null || a.time - next.time < 0) {
                     next = a;
                 }
@@ -108,12 +108,12 @@ final class FakeController implements HciTransport {
     }
 
     void raw(int type, byte[] p) {
-        received.addElement(new Packet().add8(type).add(p).toArray());
+        received.add(new Packet().add8(type).add(p).toArray());
     }
 
     FakeMouse mouse(byte[] address) {
         for (int i = 0; i < mice.size(); i++) {
-            final FakeMouse m = (FakeMouse) mice.elementAt(i);
+            final FakeMouse m = (FakeMouse) mice.get(i);
             if (Packet.equal(m.address, address)) {
                 return m;
             }
@@ -123,7 +123,7 @@ final class FakeController implements HciTransport {
 
     private FakeMouse mouse(int handle) {
         for (int i = 0; i < mice.size(); i++) {
-            final FakeMouse m = (FakeMouse) mice.elementAt(i);
+            final FakeMouse m = (FakeMouse) mice.get(i);
             if (m.handle == handle && m.connected) {
                 return m;
             }
@@ -172,7 +172,7 @@ final class FakeController implements HciTransport {
                 complete(opcode, ok);
                 if (scanning) {
                     for (int i = 0; i < mice.size(); i++) {
-                        ((FakeMouse) mice.elementAt(i)).advertise();
+                        ((FakeMouse) mice.get(i)).advertise();
                     }
                 }
                 return;
@@ -180,7 +180,7 @@ final class FakeController implements HciTransport {
                 status(opcode, 0);
                 inquiring = true;
                 for (int i = 0; i < mice.size(); i++) {
-                    ((FakeMouse) mice.elementAt(i)).inquired();
+                    ((FakeMouse) mice.get(i)).inquired();
                 }
                 at(5120, new Action() {
                     @Override

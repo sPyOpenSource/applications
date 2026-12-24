@@ -23,7 +23,7 @@ package org.jnode.fs.jfat;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.fs.Directory;
 import jx.fs.FileSystem;
@@ -47,8 +47,8 @@ public abstract class FatEntry extends FatObject implements Node
     private FatShortDirEntry entry;
     private FatDirectory parent;
     private FatChain chain;
-    protected Vector    overlayNames;
-    protected Vector    overlayInodes;
+    protected ArrayList    overlayNames;
+    protected ArrayList    overlayInodes;
     protected boolean   i_dirty, i_released;
     
     /*
@@ -66,8 +66,8 @@ public abstract class FatEntry extends FatObject implements Node
         this.entry = record.getShortEntry();
         this.parent = parent;
         this.chain = new FatChain(fs, entry.getStartCluster());
-        overlayNames = new Vector();
-        overlayInodes = new Vector();
+        overlayNames = new ArrayList();
+        overlayInodes = new ArrayList();
         i_dirty = false;
     }
 
@@ -76,8 +76,8 @@ public abstract class FatEntry extends FatObject implements Node
         this.record = null;
         this.entry = null;
         this.parent = null;
-        if (overlayNames == null) overlayNames = new Vector();
-        if (overlayInodes == null) overlayInodes = new Vector();
+        if (overlayNames == null) overlayNames = new ArrayList();
+        if (overlayInodes == null) overlayInodes = new ArrayList();
     }
 
     protected final void setRoot32(int startCluster) {
@@ -97,7 +97,7 @@ public abstract class FatEntry extends FatObject implements Node
         parent.setFatDirEntry(entry);
         entry.flush();
 
-        Vector<FatLongDirEntry> v = record.getLongEntries();
+        ArrayList<FatLongDirEntry> v = record.getLongEntries();
 
         for (int i = 0; i < v.size(); i++) {
             FatLongDirEntry l = v.get(i);
@@ -374,8 +374,8 @@ public abstract class FatEntry extends FatObject implements Node
             return parent;
         }
         for (int i = 0; i < overlayNames.size(); i++) {
-            if (name.equals((String)overlayNames.elementAt(i))) {
-                Node inode = (Node)overlayInodes.elementAt(i);
+            if (name.equals((String)overlayNames.get(i))) {
+                Node inode = (Node)overlayInodes.get(i);
                 inode.incUseCount();
                 return inode;
             }

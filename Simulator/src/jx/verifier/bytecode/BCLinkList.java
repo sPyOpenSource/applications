@@ -1,6 +1,6 @@
 package jx.verifier.bytecode;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Enumeration;
 import jx.verifier.Verifier;
 import jx.verifier.VerifyException;
@@ -10,7 +10,7 @@ import jx.classfile.MethodSource;
 
 public class BCLinkList {
     private ByteCode first;
-    public Vector exceptionHandlers; //holds all exception handlers of the method
+    public ArrayList exceptionHandlers; //holds all exception handlers of the method
 
     public ByteCode getFirst() {return first; }
     public void setFirst(ByteCode newFirst) {first = newFirst; }
@@ -26,7 +26,7 @@ public class BCLinkList {
 	this(method.getBytecode(), cPool);
 
 	//register Exception handlers
-	exceptionHandlers = new Vector(0);
+	exceptionHandlers = new ArrayList(0);
 	ExceptionHandlerData[] exceptions = method.getExceptionHandlers();
         for (ExceptionHandlerData exception : exceptions) {
             String eName;
@@ -36,7 +36,7 @@ public class BCLinkList {
                 eName = cPool.classEntryAt(exception.getCatchTypeCPIndex()).getClassName();
             }
             ExceptionHandler actHandler = new ExceptionHandler(eName, getBCAt(exception.getStartBCIndex()), getBCAt(exception.getEndBCIndex()), getBCAt(exception.getHandlerBCIndex()), exception.getCatchTypeCPIndex());
-            this.exceptionHandlers.addElement(actHandler);
+            this.exceptionHandlers.add(actHandler);
             //print exceptionhandlers
             Verifier.stdPrintln(1,actHandler.toString());
             //register exceptionhandler with the starting bytecode of the handler
@@ -145,8 +145,8 @@ public class BCLinkList {
 	if (exceptionHandlers.isEmpty()) {
 	    ret.append("(none)\n");
 	} else {
-	    for (Enumeration e = exceptionHandlers.elements();  e.hasMoreElements();) {
-		ret.append(e.nextElement());
+	    for (Object o : exceptionHandlers) {
+		ret.append(o);
 	    }
 	}
 	return ret.toString();

@@ -91,7 +91,7 @@ final class L2cap {
             if (cid == CID_ATTRIBUTES) {
                 host.gatt.received(link, data);
             } else if (cid == CID_PAIRING) {
-                link.pairingPackets.addElement(data);
+                link.pairingPackets.add(data);
             } else if (cid == CID_LE_SIGNALLING) {
                 signals(link, cid, data);
             }
@@ -104,7 +104,7 @@ final class L2cap {
         final Link.Channel c = link.channel(cid);
         if (c != null) {
             if (c.psm == PSM_SDP) {
-                c.received.addElement(data);
+                c.received.add(data);
             } else {
                 host.classicInput(link, c, data);
             }
@@ -178,7 +178,7 @@ final class L2cap {
                     final Link.Channel c = link.channel(Packet.get16(d, 0));
                     if (c != null && c.remote == Packet.get16(d, 2)) {
                         c.failed = true;
-                        link.channels.removeElement(c);
+                        link.channels.remove(c);
                         signal(link, DISCONNECTION_RESPONSE, id, d);
                     } else {
                         reject(link, id);
@@ -223,7 +223,7 @@ final class L2cap {
     /** Our request with this identifier was not understood */
     private void rejected(Link link, int id) {
         for (int i = 0; i < link.channels.size(); i++) {
-            final Link.Channel c = (Link.Channel) link.channels.elementAt(i);
+            final Link.Channel c = (Link.Channel) link.channels.get(i);
             if (c.identifier == id && !c.isOpen()) {
                 c.failed = true;
             }
@@ -268,7 +268,7 @@ final class L2cap {
     private Link.Channel create(Link link, int psm) {
         final Link.Channel c = new Link.Channel(psm, link.nextChannel);
         link.nextChannel++;
-        link.channels.addElement(c);
+        link.channels.add(c);
         return c;
     }
 
@@ -288,7 +288,7 @@ final class L2cap {
     /** The connection is secure now: the channels that had to wait can be opened */
     void secured(Link link) throws BluetoothException {
         for (int i = 0; i < link.channels.size(); i++) {
-            final Link.Channel c = (Link.Channel) link.channels.elementAt(i);
+            final Link.Channel c = (Link.Channel) link.channels.get(i);
             if (c.waitsForSecurity) {
                 accept(link, c);
             }
@@ -357,7 +357,7 @@ final class L2cap {
         final int deadline = hci.now() + OPEN_TIMEOUT;
         while (!c.isOpen()) {
             if (c.failed) {
-                link.channels.removeElement(c);
+                link.channels.remove(c);
                 throw new BluetoothException("the device refuses service " + Packet.hex(psm, 2));
             }
             host.pump(link, deadline);
@@ -369,7 +369,7 @@ final class L2cap {
     Link.Channel ensure(Link link, int psm) throws BluetoothException {
         final int deadline = hci.now() + OPEN_TIMEOUT / 2;
         for (int i = 0; i < link.channels.size(); i++) {
-            final Link.Channel c = (Link.Channel) link.channels.elementAt(i);
+            final Link.Channel c = (Link.Channel) link.channels.get(i);
             if (c.psm == psm) {
                 while (!c.isOpen() && !c.failed && deadline - hci.now() > 100) {
                     host.pump(link, deadline);
@@ -383,7 +383,7 @@ final class L2cap {
     }
 
     void close(Link link, Link.Channel c) throws BluetoothException {
-        link.channels.removeElement(c);
+        link.channels.remove(c);
         signal(link, DISCONNECTION_REQUEST, link.identifier(), new Packet().add16(c.remote).add16(c.local).toArray());
     }
 }

@@ -1,16 +1,16 @@
 package jx.verifier.wcet;
 
 import jx.verifier.bytecode.*;
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Enumeration;
 
 public class BasicBlockList {
-    private Vector list = new Vector();
+    private ArrayList list = new ArrayList();
     
     //get BB that starts at bytecode "start"
     public BasicBlock getBBlock(ByteCode start) {
-	for (Enumeration e = list.elements(); e.hasMoreElements();) {
-	    BasicBlock act = (BasicBlock) e.nextElement();
+	for (Object o : list) {
+	    BasicBlock act = (BasicBlock) o;
 	    if (act.getBegin() == start) return act;
 	}
 	return new BasicBlock(start);

@@ -2,12 +2,13 @@ package jx.verifier.wcet;
 
 import jx.verifier.bytecode.*;
 import jx.verifier.*;
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.Iterator;
 import jx.verifier.VerifierInterface;
 
 public class OpenIfList {
-    private Vector list;
+    private ArrayList list;
 
     //joins two lists. If one if is contained in the resulting list with both true and false
     //case, it is eliminated ("closed").
@@ -15,7 +16,7 @@ public class OpenIfList {
     private boolean join(OpenIfList other) {
 	/*	boolean retval = false;
 	if (list == null) {
-	    list = new Vector(1); 
+	    list = new ArrayList(1); 
 	    retval = true; // true because list changed from uninitialized to empty!
 	}
 	for (Enumeration e = other.getListEnum() ; e.hasMoreElements() ;) {
@@ -32,8 +33,8 @@ public class OpenIfList {
 	OpenIfListElement act;
 	int found = 0;
 	int max = 1; //if no branch is found, max > found...
-	for (Enumeration e = this.getListEnum() ; e.hasMoreElements() ;) {
-	    act = ((OpenIfListElement)e.nextElement());
+	for (Iterator e = this.getListEnum() ; e.hasNext() ;) {
+	    act = ((OpenIfListElement)e.next());
 	    if (act.sameIf(other)) {
 		max = act.branchCount;
 		found++;
@@ -58,9 +59,9 @@ public class OpenIfList {
     private boolean add(OpenIfListElement newElm) {
 	//search for if
 	boolean retval = false;
-	if (list == null) {list = new Vector(1); retval = true;}
-	for (Enumeration e = this.getListEnum() ; e.hasMoreElements() ;) {
-	    OpenIfListElement actElm = (OpenIfListElement)e.nextElement();
+	if (list == null) {list = new ArrayList(1); retval = true;}
+	for (Iterator e = this.getListEnum() ; e.hasNext() ;) {
+	    OpenIfListElement actElm = (OpenIfListElement)e.next();
 	    if (actElm.sameIf(newElm)) {
 		if (newElm.ifBranch == actElm.ifBranch)
 		    return retval; //already in list --> do nothing
@@ -77,7 +78,7 @@ public class OpenIfList {
 	    }
 	}
 	//If this point is reached, the if was not yet in the list. So add it!
-	list.addElement(newElm);
+	list.add(newElm);
 	return true;
     }
 
@@ -87,34 +88,34 @@ public class OpenIfList {
 	list = null;
     }
     //copy-constr.
-    private OpenIfList(Vector list) {
+    private OpenIfList(ArrayList list) {
 	this.list = list;
     }
 
     //returns empty enum, if list is null!
-    private Enumeration getListEnum() {
-	if (list == null) return (new Vector(0)).elements();
-	return list.elements();
+    private Iterator getListEnum() {
+	if (list == null) return (new ArrayList(0)).iterator();
+	return list.iterator();
     }
 
     //remove all entries with all cases in the list (true and false)
     private void cleanupList() {
 	if (list == null) return;
 	for(int i = 0;i<list.size(); i++) {
-	    Vector tmpList = new Vector(1); //holds all element with the current ifAddress
-	    OpenIfListElement e = (OpenIfListElement)list.elementAt(i);
-	    tmpList.addElement(e);
+	    ArrayList tmpList = new ArrayList(1); //holds all element with the current ifAddress
+	    OpenIfListElement e = (OpenIfListElement)list.get(i);
+	    tmpList.add(e);
 	    for (int j=i; j < list.size(); j++) {
-		OpenIfListElement e2 = (OpenIfListElement)list.elementAt(j);
+		OpenIfListElement e2 = (OpenIfListElement)list.get(j);
 		if (e.sameIf(e2) &&
 		    e != e2) {
-		    tmpList.addElement(e2);
+		    tmpList.add(e2);
 		}
 	    }
 	    if (tmpList.size() == e.branchCount) {
 		//al branches were in the list so the if is closed --> remove all entries
 		for (int j= 0; j < tmpList.size(); j++) {
-		    list.removeElement(tmpList.elementAt(j));
+		    list.removeElement(tmpList.get(j));
 		}
 		i--; //i-- because element i from 'list' has also been removed, so 
 		//the new element i must be checked  again.
@@ -135,11 +136,11 @@ public class OpenIfList {
 	    //FEHLER einfach einen Error schmeissen ist auch zu wenig, eigentlich msste
 	    //wenn sowas auftritt die simulation abgebrochen werden und statt dessen lz eingef.
 	    //werden.
-	    if (((OpenIfListElement)list.elementAt(i)).bcAddr < 0) {
-		throw new Error("Internal Error: Cannot simulate Exceptions (Handler @ " + (-1*((OpenIfListElement)list.elementAt(i)).bcAddr) + ")");
+	    if (((OpenIfListElement)list.get(i)).bcAddr < 0) {
+		throw new Error("Internal Error: Cannot simulate Exceptions (Handler @ " + (-1*((OpenIfListElement)list.get(i)).bcAddr) + ")");
 	    }
 	    //FEHLER der (MethodVerifier) Cast muss da weg!!!
-	    bc = ((MethodVerifier)mv).getCode().getBCAt(((OpenIfListElement)list.elementAt(i)).bcAddr);
+	    bc = ((MethodVerifier)mv).getCode().getBCAt(((OpenIfListElement)list.get(i)).bcAddr);
 	    //check if already marked
 	    if (((WCETState)bc.beforeState).necessary) {
                 //already marked, nothing to do
@@ -154,8 +155,8 @@ public class OpenIfList {
     @Override
     public String toString() {
 	StringBuilder ret = new StringBuilder(16);
-	for (Enumeration e = this.getListEnum() ; e.hasMoreElements() ;) {
-	    ret.append(e.nextElement());
+	for (Iterator e = this.getListEnum() ; e.hasNext() ;) {
+	    ret.append(e.next());
 	}
 	return ret.toString();
     }
@@ -163,7 +164,7 @@ public class OpenIfList {
     //returns a copy of this
     private  OpenIfList copy() {
 	if (list != null)
-	    return new OpenIfList((Vector)list.clone());
+	    return new OpenIfList((ArrayList)list.clone());
 	else 
 	    return new OpenIfList(null);
     }

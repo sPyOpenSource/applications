@@ -2,9 +2,9 @@ package jx.certbot;
 
 import java.io.IOException;
 import java.util.Hashtable;
-import java.util.Vector;
+import java.util.ArrayList;
 
-/** Reads JSON: objects become Hashtable, arrays Vector, everything else String (null is left out) */
+/** Reads JSON: objects become Hashtable, arrays ArrayList, everything else String (null is left out) */
 final class Json {
 
     private static final int MAX_DEPTH = 20;
@@ -31,9 +31,9 @@ final class Json {
     }
 
     /** @return empty if there is no such array */
-    static Vector array(Hashtable object, String name) {
+    static ArrayList array(Hashtable object, String name) {
         final Object v = object.get(name);
-        return v instanceof Vector ? (Vector) v : new Vector();
+        return v instanceof ArrayList ? (ArrayList) v : new ArrayList();
     }
 
     /** The text as a JSON string */
@@ -97,7 +97,7 @@ final class Json {
             }
         }
         if (c == '[') {
-            final Vector array = new Vector();
+            final ArrayList array = new ArrayList();
             at++;
             if (next() == ']') {
                 at++;
@@ -106,7 +106,7 @@ final class Json {
             while (true) {
                 final Object v = value(depth + 1);
                 if (v != null) {
-                    array.addElement(v);
+                    array.add(v);
                 }
                 if (next() == ']') {
                     at++;

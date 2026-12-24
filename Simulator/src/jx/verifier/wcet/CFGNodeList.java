@@ -1,6 +1,6 @@
 package jx.verifier.wcet;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Enumeration;
 import jx.verifier.bytecode.*;
 
@@ -11,7 +11,7 @@ public class CFGNodeList {
     private CFGNodeListEntry last = null;
     private CFGNodeListEntry act = null; //holds a pointer to the last element accessed. Just to save time when accessing nodes sequentially
     private CFGNode retNode = new CFGNode(null); //target node for all returns.
-    Vector newNodes = new Vector(0);
+    ArrayList newNodes = new ArrayList(0);
     
     public CFGNode getFirst() {return (first != null)? first.node : null;}
     //add new node with address 'address'; if such a node already exists, no new node is added
@@ -22,7 +22,7 @@ public class CFGNodeList {
 	    first.node= new CFGNode(bCode);
 	    act = first;
 	    last = first;
-	    newNodes.addElement(act.node);
+	    newNodes.add(act.node);
 	    return act.node;
 	}
 	//find position, where node should be put into
@@ -44,7 +44,7 @@ public class CFGNodeList {
 	    if (tmp.next != null) tmp.next.prev = tmp;
 	    tmp.node = new CFGNode(bCode);
 	    if (act.next == null) last = tmp;
-	    newNodes.addElement(tmp.node);
+	    newNodes.add(tmp.node);
 	    return tmp.node;
 	}
     }
@@ -57,7 +57,7 @@ public class CFGNodeList {
 	    first.node= newNode;
 	    act = first;
 	    last = first;
-	    newNodes.addElement(act.node);
+	    newNodes.add(act.node);
 	    return act.node;
 	}
 	//find position, where node should be put into
@@ -76,7 +76,7 @@ public class CFGNodeList {
 	if (tmp.next != null) tmp.next.prev = tmp;
 	tmp.node = newNode;
 	if (act.next == null) last = tmp;
-	newNodes.addElement(tmp.node);
+	newNodes.add(tmp.node);
 	return tmp.node;
 
     }

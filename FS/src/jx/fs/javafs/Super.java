@@ -1,7 +1,7 @@
 package jx.fs.javafs;
 
 import java.util.Hashtable;
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.zero.Debug;
 import jx.zero.Clock;
 import jx.fs.buffer.*;
@@ -12,11 +12,11 @@ import jx.fs.buffer.*;
  * das Konzept der Inode (als Hauptklasse des Packets <code>fs</code> hinausgehen.
  */
 public class Super {
-    private Vector         desc_vector;
-    private Vector         bitmap_cache;
+    private ArrayList         desc_vector;
+    private ArrayList         bitmap_cache;
     private BufferHead     sb_bh; // Superblock-BufferHead
     private SuperBlockData sb_data; // Superblock-Inhalt
-    private Vector         s_dirty;
+    private ArrayList         s_dirty;
     private boolean        s_readonly;
     private int            s_db_per_group, s_desc_per_block, s_itb_per_group;
     /** die Anzahl der Blockgruppen */
@@ -39,8 +39,8 @@ public class Super {
 
     public Super(FileSystem fileSystem, boolean s_readonly, BufferCache bufferCache, InodeCache inodeCache, Clock clock) {
 	this.fileSystem = fileSystem;
-	s_dirty = new Vector(10); // 100 ???
-	bitmap_cache = new Vector(16);
+	s_dirty = new ArrayList(10); // 100 ???
+	bitmap_cache = new ArrayList(16);
 	this.s_readonly = s_readonly;
 	this.bufferCache = bufferCache;
 	this.inodeCache = inodeCache;
@@ -97,19 +97,19 @@ public class Super {
 
 	rootInode.decUseCount();
 	for (int i = 0; i < desc_vector.size(); i++) {
-	    desc = (GroupData)desc_vector.elementAt(i);
+	    desc = (GroupData)desc_vector.get(i);
 	    if (desc.bh.getBlock() != blocknr) {
 		blocknr = desc.bh.getBlock();
 		bufferCache.brelse(desc.bh);
 	    }
 	}
-	desc_vector.removeAllElements();
+	desc_vector.clear();
 
 	for (int i = 0; i < bitmap_cache.size(); i++) {
-	    bitmap = (Bitmap)bitmap_cache.elementAt(i);
+	    bitmap = (Bitmap)bitmap_cache.get(i);
 	    bitmap.releaseBitmap();
 	}
-	bitmap_cache.removeAllElements();
+	bitmap_cache.clear();
 
 	bufferCache.brelse(sb_bh);
     }
@@ -148,14 +148,14 @@ public class Super {
         s_db_per_group = (s_groups_count + s_desc_per_block - 1) / s_desc_per_block;  // Anzahl Desc-Bloecke pro Gruppe
 	s_itb_per_group = sb_data.s_inodes_per_group() * sb_data.s_inode_size() / s_blocksize;
 
-	desc_vector = new Vector(s_groups_count);
+	desc_vector = new ArrayList(s_groups_count);
 
 	for (int i = 0; i < s_db_per_group; i++) {
 	    bh = bufferCache.bread(sb_data.s_first_data_block()+i+1);
 	    for (int j = 0; j < s_desc_per_block && i*s_desc_per_block+j < s_groups_count; j++) {
 		desc = new GroupData(bh, j * 32);
 		if (dumpDetails) Debug.out.println("  info: block/offset: " + desc.bh.getBlock() + "/" + desc.offset + " bbitmap: " + desc.bg_block_bitmap() + " ibitmap: " + desc.bg_inode_bitmap() + " itable: " + desc.bg_inode_table() + " free blocks: " + desc.bg_free_blocks_count() + " free inodes: " + desc.bg_free_inodes_count() + " used dirs: " + desc.bg_used_dirs_count());
-		desc_vector.addElement(desc);
+		desc_vector.add(desc);
 	    }
 	}
 	
@@ -212,7 +212,7 @@ public class Super {
         /* Zuerst wird der Cache durchsucht. Neue Objekte werden am Anfang der Liste eingefuegt, damit schnell
 	   darauf zugegriffen werden kann. */
 	for (int i = 0; i < bitmap_cache.size(); i++) {
-	    bitmap = (Bitmap)bitmap_cache.elementAt(i);
+	    bitmap = (Bitmap)bitmap_cache.get(i);
             if (bitmap.block_nr == block_nr) {
 		//Debug.out.println("loadBitmap(): cache hit 1");
 		return bitmap;
@@ -225,9 +225,9 @@ public class Super {
 	// Der Cache ist voll. Das letzte Element wird geloescht, um Platz fuer die gewuenschte Gruppe zu schaffen.
 	if (bitmap_cache.size() > 15) {
 	    try {
-		bitmap = (Bitmap)bitmap_cache.elementAt(15);
+		bitmap = (Bitmap)bitmap_cache.get(15);
 		bitmap.releaseBitmap();
-		bitmap_cache.removeElementAt(15);
+		bitmap_cache.remove(15);
 	    } catch (ArrayIndexOutOfBoundsException e) { /* kann nicht passieren */ }
 	}
 
@@ -236,7 +236,7 @@ public class Super {
 	
 	bitmap = new Bitmap(bufferCache, s_blocksize, block_nr);
 	try {
-	    bitmap_cache.insertElementAt(bitmap, 0);
+	    bitmap_cache.add(0, bitmap);
 	} catch (ArrayIndexOutOfBoundsException e) { /* kann nicht passieren */ }
 	bitmap.loadBitmap();
 	return bitmap;
@@ -256,7 +256,7 @@ public class Super {
 	    int desc_count = 0, bitmap_count = 0;
 
 	    for (int i = 0; i < s_groups_count; i++) {
-		desc = (GroupData)desc_vector.elementAt(i);
+		desc = (GroupData)desc_vector.get(i);
 		desc_count += desc.bg_free_inodes_count();
 		bitmap = loadBitmap(desc.bg_inode_bitmap());
 		if (bitmap == null)
@@ -285,7 +285,7 @@ public class Super {
 	    int desc_count = 0, bitmap_count = 0;
 	    
 	    for (int i = 0; i < s_groups_count; i++) {
-		desc = (GroupData)desc_vector.elementAt(i);
+		desc = (GroupData)desc_vector.get(i);
 		desc_count += desc.bg_free_blocks_count();
 		bitmap = loadBitmap(desc.bg_block_bitmap());
 		if (bitmap == null)
@@ -336,7 +336,7 @@ public class Super {
 		count -= overflow;
 	    }
 	    
-	    desc = (GroupData)desc_vector.elementAt(block_group);
+	    desc = (GroupData)desc_vector.get(block_group);
 	    bitmap = loadBitmap(desc.bg_block_bitmap());
 	    if (bitmap == null)
 		return;
@@ -403,7 +403,7 @@ public class Super {
         block_group = (ino - 1) / sb_data.s_inodes_per_group();
         bit = (ino - 1) % sb_data.s_inodes_per_group();
 
-	desc = (GroupData)desc_vector.elementAt(block_group);
+	desc = (GroupData)desc_vector.get(block_group);
 	bitmap = loadBitmap(desc.bg_inode_bitmap());
 	if (bitmap == null)
 	    return; 
@@ -456,7 +456,7 @@ public class Super {
 
         desc_blocks = (s_groups_count + s_desc_per_block - 1) / s_desc_per_block;
         for (int i = 0; i < s_groups_count; i++) {
-	    desc = (GroupData)desc_vector.elementAt(i);
+	    desc = (GroupData)desc_vector.get(i);
 
 	    desc_count += desc.bg_free_inodes_count();
 	    bitmap = loadBitmap(desc.bg_block_bitmap());
@@ -544,7 +544,7 @@ public class Super {
 	Bitmap bitmap;
 
 	for (int i = 0; i < s_groups_count; i++) {
-	    desc = (GroupData)desc_vector.elementAt(i);
+	    desc = (GroupData)desc_vector.get(i);
 
 	    desc_count += desc.bg_free_inodes_count();
 	    bitmap = loadBitmap(desc.bg_inode_bitmap());
@@ -617,7 +617,7 @@ public class Super {
         }
 	
 	if (dumpDetails) Debug.out.println("createInode: getting block group "+block_group);
-	desc = (GroupData)desc_vector.elementAt(block_group);
+	desc = (GroupData)desc_vector.get(block_group);
 
 
 	// Zuerste noch berprfen, ob die Inode mit der Inodenummer i_ino berhaupt 
@@ -676,7 +676,7 @@ public class Super {
 	       enthaelt. */
 	    avefreei = sb_data.s_free_inodes_count() / s_groups_count;
 	    for (j = 0; j < s_groups_count; j++) {
-		tmp_desc = (GroupData)desc_vector.elementAt(j);
+		tmp_desc = (GroupData)desc_vector.get(j);
 		//Debug.out.println("avefreei = " + avefreei + " / " + tmp_desc.bg_free_inodes_count());
 		if (tmp_desc != null && tmp_desc.bg_free_inodes_count() >= avefreei) {
 		    if (desc == null || tmp_desc.bg_free_blocks_count() > desc.bg_free_blocks_count()) {
@@ -689,7 +689,7 @@ public class Super {
 	    // es wird versucht, die Inode in die Blockgruppe ihres uebergeordnetes Verzeichnisses zu plazieren
 	    i = (dir.i_ino - 1) / sb_data.s_inodes_per_group();
 	    //Debug.out.println("parent - block_group = " + i);
-	    tmp_desc = (GroupData)desc_vector.elementAt(i);
+	    tmp_desc = (GroupData)desc_vector.get(i);
 	    if (tmp_desc != null && tmp_desc.bg_free_inodes_count() > 0)
 		desc = tmp_desc;
 	    else {
@@ -700,7 +700,7 @@ public class Super {
 		    i += j;
 		    if (i >= s_groups_count)
 			i -= s_groups_count;
-		    tmp_desc = (GroupData)desc_vector.elementAt(i);
+		    tmp_desc = (GroupData)desc_vector.get(i);
 		    if (tmp_desc != null && tmp_desc.bg_free_inodes_count() > 0) {
 			desc = tmp_desc;
 			break;
@@ -713,7 +713,7 @@ public class Super {
 		for (j = 2; j < s_groups_count; j++) {
 		    if (++i >= s_groups_count)
 			i = 0;
-		    tmp_desc = (GroupData)desc_vector.elementAt(i);
+		    tmp_desc = (GroupData)desc_vector.get(i);
 		    if (tmp_desc != null && tmp_desc.bg_free_inodes_count() > 0) {
 			desc = tmp_desc;
 			break;
@@ -855,7 +855,7 @@ public class Super {
 	    goal = sb_data.s_first_data_block();
         i = (goal - sb_data.s_first_data_block()) / sb_data.s_blocks_per_group();
 
-	desc = (GroupData)desc_vector.elementAt(i);
+	desc = (GroupData)desc_vector.get(i);
 
 	if (desc.bg_free_blocks_count() > 0) {
 	    j = (goal - sb_data.s_first_data_block()) % sb_data.s_blocks_per_group();
@@ -888,7 +888,7 @@ public class Super {
 		if (i >= s_groups_count)
 		    i = 0;
 		
-		desc = (GroupData)desc_vector.elementAt(i);		
+		desc = (GroupData)desc_vector.get(i);		
 		if (desc.bg_free_blocks_count() > 0)
 		    break;
 	    }

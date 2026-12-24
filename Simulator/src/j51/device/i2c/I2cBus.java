@@ -3,7 +3,7 @@
  */
 package j51.device.i2c;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.logging.Level;
 
 import j51.util.Logger;
@@ -57,7 +57,7 @@ public class I2cBus implements jCPU.MemoryWriteListener,MCS51Peripheral,ResetLis
 	private	boolean ignore;
 	private	int byteCount;
 	private	boolean lastByte;
-	private Vector<I2cSlave> slaves = new Vector<>();
+	private ArrayList<I2cSlave> slaves = new ArrayList<>();
 	
 	/**
 	 * Default constructor
@@ -167,7 +167,7 @@ public class I2cBus implements jCPU.MemoryWriteListener,MCS51Peripheral,ResetLis
 
 		for (int i = 0 ; i < slaves.size(); i++)
 		{
-			ph = slaves.elementAt(i);
+			ph = slaves.get(i);
 			
 			if (ph.i2cAddress(a))
 				return true;

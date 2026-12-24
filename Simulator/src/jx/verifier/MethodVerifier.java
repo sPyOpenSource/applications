@@ -1,6 +1,6 @@
 package jx.verifier;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.classfile.*;
 import jx.classfile.constantpool.*;
 import jx.verifier.bytecode.BCLinkList;
@@ -11,7 +11,7 @@ import jx.verifier.bytecode.ByteCode;
  * Method verification is initiated by a call to runChecks().
  */
 public class MethodVerifier implements VerifierInterface {
-    private Vector checkQueue;
+    private ArrayList checkQueue;
     private BCLinkList code;
     private MethodSource method;
     private String className;
@@ -93,7 +93,7 @@ public class MethodVerifier implements VerifierInterface {
 	    throw new Error("Internal Error: MethodVerifier.initialState has not yet been initialized!");
 	}
 
-	checkQueue = new Vector();
+	checkQueue = new ArrayList();
 	ByteCode actBC = code.getFirst();
 	actBC.beforeState = initialState.copy();
 	//make sure the state starts at actBC
@@ -121,7 +121,7 @@ public class MethodVerifier implements VerifierInterface {
 	    //Check Queue must be LIFO!!!
 	    //FEHLER stimmt das: 
 	    // Else Verification of one subroutine could be startet twice!!
-	    actBC = (ByteCode) checkQueue.lastElement();
+	    actBC = (ByteCode) checkQueue.get(checkQueue.size() - 1);
 	    checkQueue.removeElementAt(checkQueue.size()-1);
 	    actBC.mvCheckCount(0);
 	    try {//FEHLER debug
@@ -148,7 +148,7 @@ public class MethodVerifier implements VerifierInterface {
 	if (e.mvCheckCount() > 0)
 	    return; //e is already in checkQueue
 	e.mvCheckCount(e.mvCheckCount() + 1);
-	checkQueue.addElement(e);
+	checkQueue.add(e);
     }
    
     /** Stop verification and empty runQueue.
@@ -159,7 +159,7 @@ public class MethodVerifier implements VerifierInterface {
     public void endChecks() {
 	//empty the checkQueue
 	while (!checkQueue.isEmpty()) {
-	    ((ByteCode) checkQueue.lastElement()).mvCheckCount(0);
+	    ((ByteCode) checkQueue.get(checkQueue.size() - 1)).mvCheckCount(0);
 	    checkQueue.removeElementAt(checkQueue.size()-1);
 	}
     }

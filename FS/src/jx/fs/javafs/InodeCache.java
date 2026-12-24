@@ -1,6 +1,6 @@
 package jx.fs.javafs;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Hashtable;
 import java.util.Enumeration;
 import jx.zero.Debug;
@@ -11,8 +11,8 @@ import jx.fs.NotExistException;
  * Cache for inodes.
  */
 public class InodeCache {
-    private final Vector    inode_in_use;
-    private final Vector    inode_dirty;
+    private final ArrayList    inode_in_use;
+    private final ArrayList    inode_dirty;
     private final Hashtable inode_hashtable;
     private final int max_inodes = 16384;
     private int nr_inodes = 0;
@@ -20,8 +20,8 @@ public class InodeCache {
 
     public InodeCache() {
 	if (trace) Debug.out.println("Initialising InodeCache");
-	inode_in_use    = new Vector(100);
-	inode_dirty     = new Vector(100);
+	inode_in_use    = new ArrayList(100);
+	inode_dirty     = new ArrayList(100);
 	inode_hashtable = new Hashtable();
     }
 
@@ -41,24 +41,24 @@ public class InodeCache {
 		Debug.out.println(", clean");
 	}
 	for (int i = 0; i < inode_dirty.size(); i++) {
-	    InodeImpl inode = (InodeImpl)inode_dirty.elementAt(i);
+	    InodeImpl inode = (InodeImpl)inode_dirty.get(i);
 	    Debug.out.println("dirty-list: " + inode.i_ino);
 	}
 	for (int i = 0; i < inode_in_use.size(); i++) {
-	    InodeImpl inode = (InodeImpl)inode_in_use.elementAt(i);
+	    InodeImpl inode = (InodeImpl)inode_in_use.get(i);
 	    Debug.out.println("in-use-list: " + inode.i_ino);
 	}
     }
 
     private  void listDel(InodeImpl inode) {
 	if (inode.i_list != null) {
-	    inode.i_list.removeElement(inode); // inode.i_list hat auf jeden Fall einen gueltigen Wert
+	    inode.i_list.remove(inode); // inode.i_list hat auf jeden Fall einen gueltigen Wert
 	    inode.i_list = null;
 	}
     }
 
-    private  void listAdd(InodeImpl inode, Vector vec) {
-	vec.addElement(inode);
+    private  void listAdd(InodeImpl inode, ArrayList vec) {
+	vec.add(inode);
 	inode.i_list = vec;
     }
 
@@ -120,9 +120,9 @@ public class InodeCache {
 
 	//Debug.out.println("syncing Inodes of device " + device + ", size of dirty list: " + inode_dirty.size());
 
-	Vector dirty_clone = inode_dirty;
+	ArrayList dirty_clone = inode_dirty;
 	for (int i = 0; i < dirty_clone.size(); i++) {
-	    inode = (InodeImpl)dirty_clone.elementAt(i);
+	    inode = (InodeImpl)dirty_clone.get(i);
 	    syncOne(inode);
 	}
     }
@@ -137,15 +137,15 @@ public class InodeCache {
 	    syncOne(inode);
     }
 
-    private  void disposeList(Vector vec) {
+    private  void disposeList(ArrayList vec) {
 	InodeImpl inode;
         int count = vec.size();
 
 	for (int i = 0; i < count; i++) {
-	    inode = (InodeImpl)vec.firstElement();
+	    inode = (InodeImpl)vec.get(0);
 	    //Debug.out.println("disposeList: disposing inode " + inode.i_ino);
 	    waitOnInode(inode);
-	    vec.removeElementAt(0);
+	    vec.remove(0);
 	    inode.i_list = null;
 	    try {
 		inode.putNode();
@@ -154,13 +154,13 @@ public class InodeCache {
 	}
     }
 
-    private  boolean invalidateList(Vector vec, Vector dispose) {
+    private  boolean invalidateList(ArrayList vec, ArrayList dispose) {
         int i = 0;
 	boolean busy = false;
 	InodeImpl inode;
 
 	while (i < vec.size()) {
-	    inode = (InodeImpl)vec.elementAt(i);
+	    inode = (InodeImpl)vec.get(i);
 	    //Debug.out.println("invalidateList: examing inode " + inode.i_ino + " [" + metaxa.os.devices.ide.IDEDevice.deviceToName(inode.i_device) + "]");
 	    i++;
 	    /*
@@ -188,7 +188,7 @@ public class InodeCache {
      */
     public  boolean invalidateInodes() {
 	boolean busy;
-	Vector throw_away = new Vector(inode_in_use.size() + inode_dirty.size());
+	ArrayList throw_away = new ArrayList(inode_in_use.size() + inode_dirty.size());
 
 	///*System.out*/Debug.out.println("invalidateInodes(" + metaxa.os.devices.ide.IDEDevice.deviceToName(device) + ")");
 
@@ -203,12 +203,12 @@ public class InodeCache {
     }
 
     private  boolean freeInodes() {
-        Vector freeable = new Vector();
+        ArrayList freeable = new ArrayList();
 	InodeImpl inode;
 
 	int i = 0;
 	while (i < inode_in_use.size()) {
-	    inode = (InodeImpl)inode_in_use.elementAt(i);
+	    inode = (InodeImpl)inode_in_use.get(i);
 	    if (inode.i_count != 0) {
 		i++;
 		continue;
@@ -216,7 +216,7 @@ public class InodeCache {
 
 	    listDel(inode);
 	    removeInodeHash(inode);
-	    freeable.addElement(inode);
+	    freeable.add(inode);
         }
 	disposeList(freeable);
 

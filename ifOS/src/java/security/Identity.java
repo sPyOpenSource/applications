@@ -28,7 +28,7 @@ executable file might be covered by the GNU General Public License. */
 package java.security;
 
 import java.io.Serializable;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
    The Identity class is used to repsent people and companies that 
@@ -59,7 +59,7 @@ public abstract class Identity implements Principal, Serializable
   private IdentityScope scope;
   private PublicKey publicKey;
   private String info;
-  private Vector certificates;
+  private ArrayList certificates;
 
   /**
      Creates a new instance of Identity from Serialized Data
@@ -206,10 +206,10 @@ public abstract class Identity implements Principal, Serializable
     //Check public key of this certificate against the first one 
     //in the vector
     if( !certificates.isEmpty() ) {
-      if( ((Certificate)certificates.firstElement()).getPublicKey() != publicKey )
+      if( ((Certificate)certificates.get(0)).getPublicKey() != publicKey )
 	throw new KeyManagementException("Public key does not match");
     }
-    certificates.addElement( certificate );
+    certificates.add( certificate );
   }
 
   /**
@@ -235,7 +235,7 @@ public abstract class Identity implements Principal, Serializable
     if( certificates.contains( certificate ) == false )
       throw new KeyManagementException("Certificate not found");
 
-    certificates.removeElement( certificate );
+    certificates.remove( certificate );
   }
 
   /**
@@ -248,7 +248,7 @@ public abstract class Identity implements Principal, Serializable
     Certificate certs[] = new Certificate[ certificates.size() ];
     int max = certificates.size();
     for( int i = 0; i < max; i++)
-      certs[i] = (Certificate)certificates.elementAt( i );
+      certs[i] = (Certificate)certificates.get( i );
     return certs;
   }
 
