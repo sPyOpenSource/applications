@@ -175,27 +175,6 @@ public final class AI
             if (sound != null && !sound.isEmpty()) {
                 SoundService.start(sound, timerManager);
             }
-            // Verify the USB mass storage mount (waits for the USBFS portal)
-            /*new Thread(new Runnable() {
-            @Override
-            public void run() {
-            USBMassStorageTest.main(null);
-            }
-            }, "USBMassStorageTest").start();*/
-            // Media change / eject/insert test
-            /*new Thread(new Runnable() {
-            @Override
-            public void run() {
-            MediaChangeTest.main(null);
-            }
-            }, "MediaChangeTest").start();*/
-            // Large file / multi-sector transfer test
-            /*new Thread(new Runnable() {
-            @Override
-            public void run() {
-            LargeFileTest.main(null);
-            }
-            }, "LargeFileTest").start();*/
             System.out.println("AI running...");
             jx.init.Main.init(initialNaming);
         } catch (Exception ex) {
@@ -222,6 +201,27 @@ public final class AI
             }*/
             //AI instance = new AI();
             //instance.start();
+            // Verify the USB mass storage mount (waits for the USBFS portal)
+            /*new Thread(new Runnable() {
+            @Override
+            public void run() {
+            USBMassStorageTest.main(null);
+            }
+            }, "USBMassStorageTest").start();*/
+            // Media change / eject/insert test
+            /*new Thread(new Runnable() {
+            @Override
+            public void run() {
+            MediaChangeTest.main(null);
+            }
+            }, "MediaChangeTest").start();*/
+            // Large file / multi-sector transfer test
+            /*new Thread(new Runnable() {
+            @Override
+            public void run() {
+            LargeFileTest.main(null);
+            }
+            }, "LargeFileTest").start();*/
             //ConsoleImpl.init(InitialNaming.getInitialNaming());
         } catch (Exception ex) {
             //Logger.getLogger(AI.class.getName()).log(Level.SEVERE, null, ex);
