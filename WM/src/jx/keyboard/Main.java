@@ -36,9 +36,10 @@ public class Main
 	    }, "USBInputWait").start();
 	}
 	if (ps2) {
-	    // Use the USB mouse as the pointer: do not also start the PS/2 mouse listener,
-	    // otherwise both drivers deliver mouse events to the window manager.
+	    // Enable both PS/2 keyboard and PS/2 mouse alongside the USB input,
+	    // so USB mice/keyboards and PS/2 mice/keyboards all work at the same time.
 	    new KeyboardListener (m_cWindowManager, keyboard);
+	    new MouseListener (m_cWindowManager, keyboard);
 	}
     }
 }
