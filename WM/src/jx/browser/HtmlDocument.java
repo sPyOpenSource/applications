@@ -58,7 +58,7 @@ final class HtmlDocument {
 
         /** A selector fragment like "div#main.warning" for matching. */
         String fragment() {
-            StringBuffer b = new StringBuffer();
+            StringBuilder b = new StringBuilder();
             b.append(tag);
             if (id != null && id.length() > 0) {
                 b.append('#').append(id);
@@ -507,8 +507,7 @@ final class HtmlDocument {
             Item item = (Item) items.elementAt(k);
             if (item.elementPath != null) {
                 boolean found = false;
-                for (int i = 0; i < item.elementPath.length; i++) {
-                    String frag = item.elementPath[i];
+                for (String frag : item.elementPath) {
                     int hash = frag.indexOf('#');
                     if (hash >= 0) {
                         int end = hash + 1;
@@ -633,18 +632,22 @@ final class HtmlDocument {
                 if (c == '\r') {
                     continue;
                 }
-                if (c == '\n') {
-                    flushPre(word);
-                    add(BREAK, null);
-                    col = 0;
-                } else if (c == '\t') {
-                    do {
-                        word.append(' ');
+                switch (c) {
+                    case '\n':
+                        flushPre(word);
+                        add(BREAK, null);
+                        col = 0;
+                        break;
+                    case '\t':
+                        do {
+                            word.append(' ');
+                            col++;
+                        } while ((col & 7) != 0);
+                        break;
+                    default:
+                        word.append(c);
                         col++;
-                    } while ((col & 7) != 0);
-                } else {
-                    word.append(c);
-                    col++;
+                        break;
                 }
             }
             flushPre(word);
@@ -743,8 +746,7 @@ final class HtmlDocument {
         }
         // Compute CSS style: later rules override earlier ones
         CssStyle css = new CssStyle();
-        for (int k = 0; k < rules.length; k++) {
-            CssRule rule = rules[k];
+        for (CssRule rule : rules) {
             if (selectorMatches(rule.selector, item.elementPath)) {
                 for (int d = 0; d < rule.count; d++) {
                     applyDeclaration(css, rule.names[d], rule.values[d]);
@@ -1201,24 +1203,35 @@ final class HtmlDocument {
 
     /** Apply one CSS declaration to a style. Unknown properties/values are ignored. */
     private void applyDeclaration(CssStyle css, String name, String value) {
-        if (name.equals("color")) {
-            int c = parseColor(value);
-            if (c != -1) {
-                css.textColor = c;
-            }
-        } else if (name.equals("background-color")) {
-            int c = parseColor(value);
-            if (c != -1) {
-                css.bgColor = c;
-            }
-        } else if (name.equals("font-weight")) {
-            css.bold = value.equalsIgnoreCase("bold") || toInt(value, 0) >= 700;
-        } else if (name.equals("font-style")) {
-            css.italic = value.equalsIgnoreCase("italic");
-        } else if (name.equals("text-decoration")) {
-            css.underline = value.equalsIgnoreCase("underline");
-        } else if (name.equals("display")) {
-            css.displayNone = value.equalsIgnoreCase("none");
+        switch (name) {
+            case "color":
+                {
+                    int c = parseColor(value);
+                    if (c != -1) {
+                        css.textColor = c;
+                    }       break;
+                }
+            case "background-color":
+                {
+                    int c = parseColor(value);
+                    if (c != -1) {
+                        css.bgColor = c;
+                    }       break;
+                }
+            case "font-weight":
+                css.bold = value.equalsIgnoreCase("bold") || toInt(value, 0) >= 700;
+                break;
+            case "font-style":
+                css.italic = value.equalsIgnoreCase("italic");
+                break;
+            case "text-decoration":
+                css.underline = value.equalsIgnoreCase("underline");
+                break;
+            case "display":
+                css.displayNone = value.equalsIgnoreCase("none");
+                break;
+            default:
+                break;
         }
     }
 

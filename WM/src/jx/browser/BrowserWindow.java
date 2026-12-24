@@ -6,6 +6,7 @@ import jx.devices.fb.PixelPoint;
 import jx.devices.fb.PixelRect;
 import jx.sound.SoundSystem;
 import jx.sound.SystemSounds;
+
 import jx.wm.Keycode;
 import jx.wm.Qualifiers;
 import jx.wm.WWindow;
@@ -651,9 +652,9 @@ final class BrowserWindow extends WWindow {
         }
         final int[] thumb = thumb();
         box(x + 3, thumb[0], SCROLL_W - 6, thumb[1], THUMB, THUMB);
-        if (total < 0) {
+        /*if (total < 0) {
             return;
-        }
+        }*/
     }
 
     /** {y, height} of the scroll bar's thumb */
@@ -781,12 +782,16 @@ final class BrowserWindow extends WWindow {
             pressedButton = -1;
             final int bx = 4 + b * (BUTTON_W + 4);
             if (pos.m_nY < TOOLBAR_H && pos.m_nX >= bx && pos.m_nX < bx + BUTTON_W) {
-                if (b == 0) {
-                    back();
-                } else if (b == 1) {
-                    open(current, false);
-                } else {
-                    open(home, true);
+                switch (b) {
+                    case 0:
+                        back();
+                        break;
+                    case 1:
+                        open(current, false);
+                        break;
+                    default:
+                        open(home, true);
+                        break;
                 }
             }
             return;
