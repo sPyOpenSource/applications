@@ -1,6 +1,6 @@
 package jx.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * Bluetooth mice, classic and Low Energy: finds and pairs them when the user asks for it, and takes
@@ -80,7 +80,7 @@ public final class BluetoothHost {
     private int scan = SCAN_OFF;
     private boolean pageScan;
     private boolean inquiry;
-    private Vector candidates = new Vector();
+    private ArrayList candidates = new ArrayList();
     /** A paired Low Energy mouse that is calling: its address now */
     private byte[] callingAddress;
     private int callingType;
@@ -168,7 +168,7 @@ public final class BluetoothHost {
             }
         } finally {
             for (int i = 0; i < hci.links.size(); i++) {
-                release((Link) hci.links.elementAt(i));
+                release((Link) hci.links.get(i));
             }
         }
     }
@@ -183,7 +183,7 @@ public final class BluetoothHost {
             }
         }
         for (int i = 0; i < hci.links.size(); i++) {
-            final Link link = (Link) hci.links.elementAt(i);
+            final Link link = (Link) hci.links.get(i);
             if (link.task == Link.RECONNECTED) {
                 link.task = Link.IDLE;
                 reconnectedClassic(link);
@@ -335,7 +335,7 @@ public final class BluetoothHost {
     // ---------------------------------------------------------------- finding a new mouse
 
     private void search() throws BluetoothException {
-        candidates = new Vector();
+        candidates = new ArrayList();
         lePairing.prepare();
         say("Looking for a mouse. Switch it on and hold its pairing button until its light blinks.");
         final int end = hci.now() + PAIRING_MILLIS;
@@ -392,7 +392,7 @@ public final class BluetoothHost {
     /** The next device to try */
     private Candidate candidate() {
         for (int i = 0; i < candidates.size(); i++) {
-            final Candidate c = (Candidate) candidates.elementAt(i);
+            final Candidate c = (Candidate) candidates.get(i);
             if (c.mouse && c.discoverable && c.attempts < MAX_ATTEMPTS) {
                 return c;
             }
@@ -402,7 +402,7 @@ public final class BluetoothHost {
 
     private Candidate candidate(boolean le, int type, byte[] address) {
         for (int i = 0; i < candidates.size(); i++) {
-            final Candidate c = (Candidate) candidates.elementAt(i);
+            final Candidate c = (Candidate) candidates.get(i);
             if (c.le == le && c.addressType == type && Packet.equal(c.address, address)) {
                 return c;
             }
@@ -412,7 +412,7 @@ public final class BluetoothHost {
         c.addressType = type;
         c.address = address;
         if (candidates.size() < 200) {
-            candidates.addElement(c);
+            candidates.add(c);
         }
         return c;
     }
@@ -622,7 +622,7 @@ public final class BluetoothHost {
     /** The connection to this device, or null */
     private Link link(Bond bond) {
         for (int i = 0; i < hci.links.size(); i++) {
-            final Link link = (Link) hci.links.elementAt(i);
+            final Link link = (Link) hci.links.get(i);
             if (link.bond != null && link.bond.is(bond.le, bond.addressType, bond.address)) {
                 return link;
             }
@@ -772,7 +772,7 @@ public final class BluetoothHost {
 
     private void forget() throws BluetoothException {
         while (hci.links.size() > 0) {
-            disconnect((Link) hci.links.elementAt(0), REASON_USER);
+            disconnect((Link) hci.links.get(0), REASON_USER);
         }
         calling = null;
         say(bonds.clear() ? "All paired mice are removed." : "All paired mice are removed, but the USB stick is not there.");
@@ -1008,7 +1008,7 @@ public final class BluetoothHost {
         final boolean ours = connectAddress != null && (status != 0 && le || Packet.equal(connectAddress, address));
         if (status == 0) {
             final Link link = new Link(handle, le, type, address);
-            hci.links.addElement(link);
+            hci.links.add(link);
             if (ours) {
                 connected = link;
             } else if (!le) {

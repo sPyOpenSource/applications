@@ -22,22 +22,22 @@
 package org.jnode.fs.jfat;
 
 import java.util.Iterator;
-import java.util.Vector;
+import java.util.ArrayList;
 
 public class FatTable {
-    // Use a linear Vector instead of HashMap: the JCore runtime's HashMap
+    // Use a linear ArrayList instead of HashMap: the JCore runtime's HashMap
     // is not thread-safe and synchronized modifiers are ignored by the
     // compiler, so concurrent put() calls from multiple threads corrupt
     // its internal state.  Directory entry counts are small, so linear
     // search is acceptable.
-    private final Vector<FatEntry> entries = new Vector<>();
+    private final ArrayList<FatEntry> entries = new ArrayList<>();
 
     public FatTable() {
     }
 
     public FatEntry get(String name) {
         for (int i = 0; i < entries.size(); i++) {
-            FatEntry e = entries.elementAt(i);
+            FatEntry e = entries.get(i);
             if (FatUtils.compareIgnoreCase(e.getName(), name))
                 return e;
         }
@@ -47,14 +47,14 @@ public class FatTable {
     public FatEntry put(FatEntry entry) {
         if (get(entry.getName()) != null)
             throw new IllegalArgumentException("shouldn't happen");
-        entries.addElement(entry);
+        entries.add(entry);
         return entry;
     }
 
     public FatEntry remove(FatEntry entry) {
         for (int i = 0; i < entries.size(); i++) {
-            if (entries.elementAt(i) == entry) {
-                entries.removeElementAt(i);
+            if (entries.get(i) == entry) {
+                entries.remove(i);
                 return entry;
             }
         }
@@ -64,7 +64,7 @@ public class FatTable {
     public FatEntry put(String name, FatEntry entry) {
         if (get(name) != null)
             throw new IllegalArgumentException("shouldn't happen");
-        entries.addElement(entry);
+        entries.add(entry);
         return entry;
     }
 

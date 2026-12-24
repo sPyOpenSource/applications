@@ -1,6 +1,6 @@
 package jx.browser;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.zero.Debug;
 
@@ -26,6 +26,7 @@ final class HtmlDocument {
     static final int LINK = 8;
     static final int HEADING = 16;
     static final int CODE = 32;
+    static final int BUTTON = 64;
 
     // Kinds of items
     private static final int WORD = 0;
@@ -35,7 +36,7 @@ final class HtmlDocument {
     private static final int PARAGRAPH = 4; // an empty line before the next text
     private static final int RULE = 5;
 
-    private static final class Item {
+    static final class Item {
         int kind;
         String text;
         int style;
@@ -43,6 +44,10 @@ final class HtmlDocument {
         int indent;
         CssStyle css;          // computed CSS style for this item
         String[] elementPath;  // ancestor chain: tags from root to this item
+        boolean isHmx;         // this item is inside an htmx element (hx-get)
+        String hmxTarget;      // hx-target value for swap
+        String hmxSwap;        // hx-swap value for swap
+        String hmxTrigger;     // hx-trigger value (click, load, ...)
     }
 
     // One open element while parsing: tag, id and classes for CSS matching
@@ -53,7 +58,7 @@ final class HtmlDocument {
 
         /** A selector fragment like "div#main.warning" for matching. */
         String fragment() {
-            StringBuffer b = new StringBuffer();
+            StringBuilder b = new StringBuilder();
             b.append(tag);
             if (id != null && id.length() > 0) {
                 b.append('#').append(id);
@@ -78,7 +83,12 @@ final class HtmlDocument {
     // CSS rules gathered from <style> blocks and linked stylesheets
     private CssRule[] rules = new CssRule[0];
     // The stack of open elements while parsing
-    private final Vector elementStack = new Vector();
+    private final ArrayList elementStack = new ArrayList();
+    // htmx stacks: parallel to elementStack, one entry per open element
+    private final ArrayList hmxUrls = new ArrayList();    // hx-get URL or null
+    private final ArrayList hmxTargets = new ArrayList(); // hx-target or null
+    private final ArrayList hmxSwaps = new ArrayList();   // hx-swap or null
+    private final ArrayList hmxTriggers = new ArrayList();// hx-trigger or null
     // Text collected inside a <style> block
     private StringBuilder styleText;
 
@@ -89,6 +99,10 @@ final class HtmlDocument {
         int style;
         String href;
         CssStyle css;
+        boolean isHmx;
+        String hmxTarget;
+        String hmxSwap;
+        String hmxTrigger;
     }
 
     /** A line of the laid out page */
@@ -99,15 +113,15 @@ final class HtmlDocument {
 
     private String title = "";
     private boolean error;
-    private final Vector items = new Vector();
+    private final ArrayList items = new ArrayList();
     private Line[] lines = new Line[0];
     private int columns = -1;
 
     // Parser state
     private int bold, italic, underline, heading, code, pre;
     private int indent;
-    private final Vector links = new Vector();
-    private final Vector lists = new Vector(); // int[]{ordered ? 1 : 0, next number}
+    private final ArrayList links = new ArrayList();
+    private final ArrayList lists = new ArrayList(); // int[]{ordered ? 1 : 0, next number}
     private boolean cellInRow;
 
     private HtmlDocument() {
@@ -298,7 +312,29 @@ final class HtmlDocument {
         elem.tag = name;
         elem.id = attribute(tag, "id");
         elem.classes = attribute(tag, "class");
-        elementStack.addElement(elem);
+        elementStack.add(elem);
+
+        // --- htmx attributes ---
+        final String hxGet = attribute(tag, "hx-get");
+        final String hxTarget = attribute(tag, "hx-target");
+        final String hxSwap = attribute(tag, "hx-swap");
+        final String hxTrigger = attribute(tag, "hx-trigger");
+        final boolean hxBoost = "true".equalsIgnoreCase(attribute(tag, "hx-boost"));
+
+        String hmxUrl = null;
+        String hmxTgt = null;
+        String hmxSwp = null;
+        String hmxTrg = null;
+        if (hxGet != null || hxTarget != null || hxBoost || "load".equalsIgnoreCase(hxTrigger)) {
+            hmxUrl = hxGet != null ? decodeEntities(hxGet.trim()) : null;
+            hmxTgt = hxTarget != null ? hxTarget.trim() : null;
+            hmxSwp = hxSwap != null ? hxSwap.trim() : "innerHTML";
+            hmxTrg = hxTrigger != null ? hxTrigger.trim() : "click";
+        }
+        hmxUrls.add(hmxUrl);
+        hmxTargets.add(hmxTgt);
+        hmxSwaps.add(hmxSwp);
+        hmxTriggers.add(hmxTrg);
 
         if (name.equals("br")) {
             add(BREAK, null);
@@ -330,7 +366,7 @@ final class HtmlDocument {
             add(NEWLINE, null);
             indent += 4;
         } else if (name.equals("ul") || name.equals("ol")) {
-            add(lists.size() == 0 ? PARAGRAPH : NEWLINE, null);
+            add(lists.isEmpty() ? PARAGRAPH : NEWLINE, null);
             int first = 1;
             if (name.equals("ol")) {
                 final String start = attribute(tag, "start");
@@ -338,13 +374,13 @@ final class HtmlDocument {
                     first = toInt(start, 1);
                 }
             }
-            lists.addElement(new int[]{name.equals("ol") ? 1 : 0, first});
+            lists.add(new int[]{name.equals("ol") ? 1 : 0, first});
             indent += 4;
         } else if (name.equals("li")) {
             add(NEWLINE, null);
             String marker = "*";
             if (!lists.isEmpty()) {
-                final int[] list = (int[]) lists.lastElement();
+                final int[] list = (int[]) lists.get(lists.size() - 1);
                 if (list[0] == 1) {
                     marker = list[1] + ".";
                     list[1]++;
@@ -374,7 +410,7 @@ final class HtmlDocument {
             code++;
         } else if (name.equals("a")) {
             final String href = attribute(tag, "href");
-            links.addElement(href == null ? "" : decodeEntities(href.trim()));
+            links.add(href == null ? "" : decodeEntities(href.trim()));
         } else if (name.equals("img")) {
             final String alt = attribute(tag, "alt");
             word(alt != null && alt.trim().length() > 0 ? "[" + collapse(decodeEntities(alt)) + "]" : "[image]");
@@ -384,6 +420,18 @@ final class HtmlDocument {
             if (type != null && !type.equalsIgnoreCase("hidden")) {
                 word("[" + (value != null ? decodeEntities(value) : type) + "]");
             }
+        } else if (name.equals("button")) {
+            final String type = attribute(tag, "type");
+            if (type != null && type.equalsIgnoreCase("submit")) {
+                add(WORD, "submit", BUTTON);
+            } else {
+                add(WORD, "", BUTTON);
+            }
+        } else if (name.equals("span") || name.equals("html") || name.equals("head")
+                || name.equals("body") || name.equals("small") || name.equals("sub")
+                || name.equals("sup") || name.equals("mark")) {
+            // Inline or structural element: no layout effect, but stays on the
+            // element stack for CSS matching.
         }
     }
 
@@ -392,7 +440,8 @@ final class HtmlDocument {
         if (name.equals("script") || name.equals("style")) {
             return;
         }
-        if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")) {
+        if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")
+                || name.equals("button")) {
             add(PARAGRAPH, null);
         } else if (isHeading(name)) {
             heading = Math.max(0, heading - 1);
@@ -411,7 +460,7 @@ final class HtmlDocument {
             add(NEWLINE, null);
         } else if (name.equals("ul") || name.equals("ol")) {
             if (!lists.isEmpty()) {
-                lists.removeElementAt(lists.size() - 1);
+                lists.remove(lists.size() - 1);
             }
             indent = Math.max(0, indent - 4);
             add(lists.isEmpty() ? PARAGRAPH : NEWLINE, null);
@@ -431,12 +480,75 @@ final class HtmlDocument {
             code = Math.max(0, code - 1);
         } else if (name.equals("a")) {
             if (!links.isEmpty()) {
-                links.removeElementAt(links.size() - 1);
+                links.remove(links.size() - 1);
             }
         }
         // Pop this element from the stack
         if (!elementStack.isEmpty()) {
-            elementStack.removeElementAt(elementStack.size() - 1);
+            elementStack.remove(elementStack.size() - 1);
+        }
+        // Pop htmx stacks
+        if (!hmxUrls.isEmpty()) {
+            hmxUrls.remove(hmxUrls.size() - 1);
+            hmxTargets.remove(hmxTargets.size() - 1);
+            hmxSwaps.remove(hmxSwaps.size() - 1);
+            hmxTriggers.remove(hmxTriggers.size() - 1);
+        }
+    }
+
+    // ---------------------------------------------------------------- htmx
+
+    /** Find [first, last] item indices belonging to an element with the given id,
+     *  or null if no such element. Items are contiguous in the flat list. */
+    int[] findItemsRangeById(String id) {
+        int first = -1;
+        int last = -1;
+        for (int k = 0; k < items.size(); k++) {
+            Item item = (Item) items.get(k);
+            if (item.elementPath != null) {
+                boolean found = false;
+                for (String frag : item.elementPath) {
+                    int hash = frag.indexOf('#');
+                    if (hash >= 0) {
+                        int end = hash + 1;
+                        while (end < frag.length() && frag.charAt(end) != '.') {
+                            end++;
+                        }
+                        String fragId = frag.substring(hash + 1, end);
+                        if (fragId.equals(id)) {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (found) {
+                    if (first < 0) {
+                        first = k;
+                    }
+                    last = k;
+                }
+            }
+        }
+        if (first < 0) {
+            return null;
+        }
+        return new int[]{first, last};
+    }
+
+    /** Returns the items vector (for htmx swap from another document). */
+    ArrayList getItems() {
+        return items;
+    }
+
+    /** Replace items in [first, last] inclusive with the given new items. */
+    void replaceRange(int first, int last, ArrayList newItems) {
+        // Remove old items, from highest index down so indices stay valid
+        for (int k = last; k >= first; k--) {
+            items.remove(k);
+        }
+        // Insert new items at first
+        for (int k = 0; k < newItems.size(); k++) {
+            items.add(first + k, newItems.get(k));
         }
     }
 
@@ -520,18 +632,22 @@ final class HtmlDocument {
                 if (c == '\r') {
                     continue;
                 }
-                if (c == '\n') {
-                    flushPre(word);
-                    add(BREAK, null);
-                    col = 0;
-                } else if (c == '\t') {
-                    do {
-                        word.append(' ');
+                switch (c) {
+                    case '\n':
+                        flushPre(word);
+                        add(BREAK, null);
+                        col = 0;
+                        break;
+                    case '\t':
+                        do {
+                            word.append(' ');
+                            col++;
+                        } while ((col & 7) != 0);
+                        break;
+                    default:
+                        word.append(c);
                         col++;
-                    } while ((col & 7) != 0);
-                } else {
-                    word.append(c);
-                    col++;
+                        break;
                 }
             }
             flushPre(word);
@@ -571,9 +687,13 @@ final class HtmlDocument {
     }
 
     private void add(int kind, String text) {
+        add(kind, text, 0);
+    }
+
+    private void add(int kind, String text, int extraStyle) {
         if (kind == SPACE && pre == 0) {
             // One space between words is enough
-            if (items.isEmpty() || ((Item) items.lastElement()).kind != WORD) {
+            if (items.isEmpty() || ((Item) items.get(items.size() - 1)).kind != WORD) {
                 return;
             }
         }
@@ -581,7 +701,7 @@ final class HtmlDocument {
         item.kind = kind;
         item.text = text;
         item.indent = indent;
-        int style = 0;
+        int style = extraStyle;
         if (bold > 0) {
             style |= BOLD;
         }
@@ -598,10 +718,22 @@ final class HtmlDocument {
             style |= CODE;
         }
         if (!links.isEmpty()) {
-            final String href = (String) links.lastElement();
+            final String href = (String) links.get(links.size() - 1);
             if (href.length() > 0) {
                 style |= LINK;
                 item.href = href;
+            }
+        }
+        // Htmx: make hx-get elements clickable (unless already a regular link)
+        if ((style & LINK) == 0 && !hmxUrls.isEmpty()) {
+            final String hmxUrl = (String) hmxUrls.get(hmxUrls.size() - 1);
+            if (hmxUrl != null && hmxUrl.length() > 0) {
+                style |= LINK;
+                item.href = hmxUrl;
+                item.isHmx = true;
+                item.hmxTarget = (String) hmxTargets.get(hmxTargets.size() - 1);
+                item.hmxSwap = (String) hmxSwaps.get(hmxSwaps.size() - 1);
+                item.hmxTrigger = (String) hmxTriggers.get(hmxTriggers.size() - 1);
             }
         }
         item.style = style;
@@ -609,13 +741,12 @@ final class HtmlDocument {
         int stackSize = elementStack.size();
         item.elementPath = new String[stackSize];
         for (int k = 0; k < stackSize; k++) {
-            Elem e = (Elem) elementStack.elementAt(k);
+            Elem e = (Elem) elementStack.get(k);
             item.elementPath[k] = e.fragment();
         }
         // Compute CSS style: later rules override earlier ones
         CssStyle css = new CssStyle();
-        for (int k = 0; k < rules.length; k++) {
-            CssRule rule = rules[k];
+        for (CssRule rule : rules) {
             if (selectorMatches(rule.selector, item.elementPath)) {
                 for (int d = 0; d < rule.count; d++) {
                     applyDeclaration(css, rule.names[d], rule.values[d]);
@@ -623,26 +754,26 @@ final class HtmlDocument {
             }
         }
         item.css = css;
-        items.addElement(item);
+        items.add(item);
     }
 
     // ---------------------------------------------------------------- layout
 
     private Line[] wrap(int cols) {
-        final Vector result = new Vector();
-        final Vector runs = new Vector();
+        final ArrayList result = new ArrayList();
+        final ArrayList runs = new ArrayList();
         int col = 0;
         boolean atStart = true;
         boolean space = false;
         boolean blank = false;     // an empty line is wanted before the next text
         for (int k = 0; k < items.size(); k++) {
-            final Item item = (Item) items.elementAt(k);
+            final Item item = (Item) items.get(k);
             final int itemIndent = Math.min(item.indent, cols / 2);
             switch (item.kind) {
                 case WORD: {
                     if (blank) {
-                        if (!result.isEmpty() && !isEmpty((Line) result.lastElement())) {
-                            result.addElement(new Line());
+                        if (!result.isEmpty() && !isEmpty((Line) result.get(result.size() - 1))) {
+                            result.add(new Line());
                         }
                         blank = false;
                     }
@@ -712,7 +843,7 @@ final class HtmlDocument {
                     final Line rule = new Line();
                     rule.rule = true;
                     rule.runs = new Run[0];
-                    result.addElement(rule);
+                    result.add(rule);
                     space = false;
                     blank = false;
                     break;
@@ -726,7 +857,7 @@ final class HtmlDocument {
         }
         final Line[] out = new Line[result.size()];
         for (int i = 0; i < out.length; i++) {
-            out[i] = (Line) result.elementAt(i);
+            out[i] = (Line) result.get(i);
             if (out[i].runs == null) {
                 out[i].runs = new Run[0];
             }
@@ -739,24 +870,35 @@ final class HtmlDocument {
     }
 
     /** Adds text to the line; joins it with the previous run if that has the same style and link */
-    private static void addRun(Vector runs, int col, String text, Item item, boolean isSpace) {
-        final Run last = !runs.isEmpty() ? (Run) runs.lastElement() : null;
+    private static void addRun(ArrayList runs, int col, String text, Item item, boolean isSpace) {
+        final Run last = !runs.isEmpty() ? (Run) runs.get(runs.size() - 1) : null;
         int style = item.style;
         String href = item.href;
         CssStyle css = item.css;
+        boolean isHmx = item.isHmx;
+        String hmxTarget = item.hmxTarget;
+        String hmxSwap = item.hmxSwap;
+        String hmxTrigger = item.hmxTrigger;
         if (isSpace) {
             // A space between two words of the same link belongs to the link, other spaces are plain
-            if (last != null && last.href != null && same(last.href, href)) {
+            if (last != null && last.href != null && same(last.href, href) && last.isHmx == isHmx
+                && same(last.hmxTrigger, hmxTrigger)) {
                 style = last.style;
             } else {
                 style = 0;
                 href = null;
                 css = null;
+                isHmx = false;
+                hmxTarget = null;
+                hmxSwap = null;
+                hmxTrigger = null;
             }
         }
         if (last != null && last.col + last.text.length() == col
                 && last.style == style && same(last.href, href)
-                && sameCss(last.css, css)) {
+                && sameCss(last.css, css) && last.isHmx == isHmx
+                && same(last.hmxTarget, hmxTarget) && same(last.hmxSwap, hmxSwap)
+                && same(last.hmxTrigger, hmxTrigger)) {
             last.text = last.text + text;
             return;
         }
@@ -766,7 +908,11 @@ final class HtmlDocument {
         run.style = style;
         run.href = href;
         run.css = css;
-        runs.addElement(run);
+        run.isHmx = isHmx;
+        run.hmxTarget = hmxTarget;
+        run.hmxSwap = hmxSwap;
+        run.hmxTrigger = hmxTrigger;
+        runs.add(run);
     }
 
     private static boolean sameCss(CssStyle a, CssStyle b) {
@@ -784,14 +930,14 @@ final class HtmlDocument {
         return a == null ? b == null : a.equals(b);
     }
 
-    private static void endLine(Vector result, Vector runs) {
+    private static void endLine(ArrayList result, ArrayList runs) {
         final Line line = new Line();
         line.runs = new Run[runs.size()];
         for (int i = 0; i < line.runs.length; i++) {
-            line.runs[i] = (Run) runs.elementAt(i);
+            line.runs[i] = (Run) runs.get(i);
         }
-        runs.removeAllElements();
-        result.addElement(line);
+        runs.clear();
+        result.add(line);
     }
 
     // ---------------------------------------------------------------- text
@@ -958,24 +1104,24 @@ final class HtmlDocument {
 
     /** Split a selector into descendant parts on spaces. */
     private static String[] splitSelectorParts(String selector) {
-        Vector v = new Vector();
+        ArrayList v = new ArrayList();
         int start = 0;
         for (int i = 0; i < selector.length(); i++) {
             if (selector.charAt(i) == ' ') {
                 String part = selector.substring(start, i).trim();
                 if (part.length() > 0) {
-                    v.addElement(part);
+                    v.add(part);
                 }
                 start = i + 1;
             }
         }
         String last = selector.substring(start).trim();
         if (last.length() > 0) {
-            v.addElement(last);
+            v.add(last);
         }
         String[] out = new String[v.size()];
         for (int k = 0; k < out.length; k++) {
-            out[k] = (String) v.elementAt(k);
+            out[k] = (String) v.get(k);
         }
         return out;
     }
@@ -983,7 +1129,7 @@ final class HtmlDocument {
     /** Parse a selector part like "div#main.warning" into tag/id/classes. */
     private SelPart parseSelectorPart(String s) {
         SelPart p = new SelPart();
-        p.classes = new Vector();
+        p.classes = new ArrayList();
         int i = 0;
         int n = s.length();
         int tagEnd = n;
@@ -1003,22 +1149,28 @@ final class HtmlDocument {
         i = tagEnd;
         while (i < n) {
             char c = s.charAt(i);
-            if (c == '.') {
-                int end = i + 1;
-                while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
-                    end++;
-                }
-                p.classes.addElement(s.substring(i + 1, end));
-                i = end;
-            } else if (c == '#') {
-                int end = i + 1;
-                while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
-                    end++;
-                }
-                p.id = s.substring(i + 1, end);
-                i = end;
-            } else {
-                i++;
+            switch (c) {
+                case '.':
+                    {
+                        int end = i + 1;
+                        while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
+                            end++;
+                        }       p.classes.add(s.substring(i + 1, end));
+                        i = end;
+                        break;
+                    }
+                case '#':
+                    {
+                        int end = i + 1;
+                        while (end < n && s.charAt(end) != '.' && s.charAt(end) != '#') {
+                            end++;
+                        }       p.id = s.substring(i + 1, end);
+                        i = end;
+                        break;
+                    }
+                default:
+                    i++;
+                    break;
             }
         }
         return p;
@@ -1034,10 +1186,10 @@ final class HtmlDocument {
             return false;
         }
         for (int k = 0; k < part.classes.size(); k++) {
-            String c = (String) part.classes.elementAt(k);
+            String c = (String) part.classes.get(k);
             boolean found = false;
             for (int m = 0; m < f.classes.size(); m++) {
-                if (c.equals(f.classes.elementAt(m))) {
+                if (c.equals(f.classes.get(m))) {
                     found = true;
                     break;
                 }
@@ -1051,24 +1203,35 @@ final class HtmlDocument {
 
     /** Apply one CSS declaration to a style. Unknown properties/values are ignored. */
     private void applyDeclaration(CssStyle css, String name, String value) {
-        if (name.equals("color")) {
-            int c = parseColor(value);
-            if (c != -1) {
-                css.textColor = c;
-            }
-        } else if (name.equals("background-color")) {
-            int c = parseColor(value);
-            if (c != -1) {
-                css.bgColor = c;
-            }
-        } else if (name.equals("font-weight")) {
-            css.bold = value.equalsIgnoreCase("bold") || toInt(value, 0) >= 700;
-        } else if (name.equals("font-style")) {
-            css.italic = value.equalsIgnoreCase("italic");
-        } else if (name.equals("text-decoration")) {
-            css.underline = value.equalsIgnoreCase("underline");
-        } else if (name.equals("display")) {
-            css.displayNone = value.equalsIgnoreCase("none");
+        switch (name) {
+            case "color":
+                {
+                    int c = parseColor(value);
+                    if (c != -1) {
+                        css.textColor = c;
+                    }       break;
+                }
+            case "background-color":
+                {
+                    int c = parseColor(value);
+                    if (c != -1) {
+                        css.bgColor = c;
+                    }       break;
+                }
+            case "font-weight":
+                css.bold = value.equalsIgnoreCase("bold") || toInt(value, 0) >= 700;
+                break;
+            case "font-style":
+                css.italic = value.equalsIgnoreCase("italic");
+                break;
+            case "text-decoration":
+                css.underline = value.equalsIgnoreCase("underline");
+                break;
+            case "display":
+                css.displayNone = value.equalsIgnoreCase("none");
+                break;
+            default:
+                break;
         }
     }
 
@@ -1107,7 +1270,7 @@ final class HtmlDocument {
     private static final class SelPart {
         String tag;
         String id;
-        Vector classes;
+        ArrayList classes;
     }
 }
 

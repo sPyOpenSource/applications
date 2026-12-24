@@ -28,7 +28,7 @@ import charvax.swing.JFrame;
 import charvax.swing.JPanel;
 import charvax.swing.border.LineBorder;
 import charvax.swing.border.TitledBorder;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * @author blind
@@ -108,8 +108,8 @@ public class TC extends JFrame {
             resultPane = new ListPanel(75, 10) {
                 public void elementSelected(Object o) {
                     if (o != null) {
-                        final Vector<ListElement> newList = new Vector<>();
-                        newList.addElement(new ListElement(o, getElementLabel(o)));
+                        final ArrayList<ListElement> newList = new ArrayList<>();
+                        newList.add(new ListElement(o, getElementLabel(o)));
                         getRootObjectPanel().setList(newList);
                     }
                 }
@@ -123,12 +123,12 @@ public class TC extends JFrame {
     }
 
     protected void addResultItem(Object o) {
-        Vector<ListElement> resultList = getResultPane().getList();
+        ArrayList<ListElement> resultList = getResultPane().getList();
         if (resultList == null) {
-            resultList = new Vector<>();
+            resultList = new ArrayList<>();
         }
         String label = (o == null) ? "null" : o.getClass().getName() + " [" + o.toString() + "]";
-        resultList.addElement(new ListElement(o, label));
+        resultList.add(new ListElement(o, label));
         getResultPane().setList(resultList);
         getResultPane().positionToLastRow();
     }

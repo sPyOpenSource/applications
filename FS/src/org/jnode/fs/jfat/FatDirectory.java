@@ -24,7 +24,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.fs.Directory;
 import jx.fs.FSAttribute;
@@ -49,7 +49,7 @@ public class FatDirectory extends FatEntry
      * The map of ID -> entry.  A linear list is used because the runtime's
      * HashMap cannot reliably insert String keys in this domain.
      */
-    private final Vector<FatEntry> idEntries = new Vector<>();
+    private final ArrayList<FatEntry> idEntries = new ArrayList<>();
     private static final int MAX_INDEX_CACHE = 256;
     private final String[] indexCacheNames = new String[MAX_INDEX_CACHE];
     private final int[] indexCacheValues = new int[MAX_INDEX_CACHE];
@@ -338,7 +338,7 @@ public class FatDirectory extends FatEntry
 
     private FatEntry getIdEntry(String id) {
         for (int i = 0; i < idEntries.size(); i++) {
-            FatEntry entry = idEntries.elementAt(i);
+            FatEntry entry = idEntries.get(i);
             if (entry.getId().equals(id))
                 return entry;
         }
@@ -347,13 +347,13 @@ public class FatDirectory extends FatEntry
 
     private void putIdEntry(String id, FatEntry entry) {
         if (getIdEntry(id) == null)
-            idEntries.addElement(entry);
+            idEntries.add(entry);
     }
 
     private void removeIdEntry(String id) {
         for (int i = 0; i < idEntries.size(); i++) {
-            if (idEntries.elementAt(i).getId().equals(id)) {
-                idEntries.removeElementAt(i);
+            if (idEntries.get(i).getId().equals(id)) {
+                idEntries.remove(i);
                 return;
             }
         }
@@ -481,9 +481,9 @@ public class FatDirectory extends FatEntry
         FatEntry entry = children.put(file);
         putIdEntry(entry.getId(), entry);
         int startIndex = entry.getIndex();
-        java.util.Vector<FatLongDirEntry> longEntries = file.getRecord().getLongEntries();
+        java.util.ArrayList<FatLongDirEntry> longEntries = file.getRecord().getLongEntries();
         if (longEntries.size() > 0)
-            startIndex = ((FatLongDirEntry) longEntries.elementAt(0)).getIndex();
+            startIndex = ((FatLongDirEntry) longEntries.get(0)).getIndex();
         cacheEntry(name, startIndex);
         return entry;
     }

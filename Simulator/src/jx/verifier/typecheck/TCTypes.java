@@ -3,7 +3,7 @@ package jx.verifier.typecheck;
 import jx.verifier.bytecode.*;
 import jx.verifier.VerifyException;
 import jx.verifier.CharIter;
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.classfile.ClassData;
 
 public class TCTypes implements jx.zero.verifier.typecheck.TCTypes {
@@ -187,7 +187,7 @@ public class TCTypes implements jx.zero.verifier.typecheck.TCTypes {
     }
 
     public static TCTypes[] typeFromTypeDesc(String typeDesc) {
-	Vector types = new Vector();
+	ArrayList types = new ArrayList();
 	TCTypes tmpType;
 	if (typeDesc.length() == 0) {
 	    return new TCTypes[0];
@@ -197,15 +197,15 @@ public class TCTypes implements jx.zero.verifier.typecheck.TCTypes {
 	    tmpType = nextTypeFromTypeDesc(td);
 	    if (tmpType == null) 
 		continue;
-	    types.addElement(tmpType);
+	    types.add(tmpType);
 	    if (tmpType.getType() == TCTypes.LONG_L)
-		types.addElement(new TCTypes(TCTypes.LONG_U));
+		types.add(new TCTypes(TCTypes.LONG_U));
 	    if (tmpType.getType() == TCTypes.DOUBLE_L)
-		types.addElement(new TCTypes(TCTypes.DOUBLE_U));
+		types.add(new TCTypes(TCTypes.DOUBLE_U));
 
 	} while (td.next() != CharIter.DONE);
 	TCTypes ret[] = new TCTypes[types.size()];
-	types.copyInto(ret);
+	types.toArray(ret);
 	return ret;
     }
 

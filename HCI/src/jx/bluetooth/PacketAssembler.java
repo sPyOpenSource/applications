@@ -1,6 +1,6 @@
 package jx.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * Puts the packets of a controller together again: USB delivers an event in pieces of 16 or 64
@@ -13,7 +13,7 @@ public final class PacketAssembler {
 
     private final int type;
     private final int header;
-    private final Vector packets;
+    private final ArrayList packets;
     private byte[] buffer = new byte[300];
     private int length;
 
@@ -21,7 +21,7 @@ public final class PacketAssembler {
      * @param type EVENT or ACL of {@link HciTransport}
      * @param packets gets the complete packets, with their type in the first byte
      */
-    public PacketAssembler(int type, Vector packets) {
+    public PacketAssembler(int type, ArrayList packets) {
         this.type = type;
         this.header = type == HciTransport.EVENT ? EVENT_HEADER : ACL_HEADER;
         this.packets = packets;
@@ -50,7 +50,7 @@ public final class PacketAssembler {
                     final byte[] packet = new byte[1 + length];
                     packet[0] = (byte) type;
                     System.arraycopy(buffer, 0, packet, 1, length);
-                    packets.addElement(packet);
+                    packets.add(packet);
                     length = 0;
                 }
             }

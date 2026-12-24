@@ -35,6 +35,7 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
 
     private static final int KEYBOARD_REPORT = 8;
     private static final int MOUSE_REPORT = 3;
+    private static final int MOUSE_WHEEL_REPORT = 4;
     /** The keys follow the modifiers and a reserved byte */
     private static final int FIRST_KEY = 2;
     /** Smaller values are error codes, for example for too many keys */
@@ -57,10 +58,15 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
     private final int[] report = new int[KEYBOARD_REPORT];
     private final int[] lastReport = new int[KEYBOARD_REPORT];
     private int lastButtons;
+    /** Some wireless dongles keep a HID Report ID byte in front of the boot report. */
+    private int reportOffset;
+    private int idCandidates;
 
     private volatile boolean failed;
     private volatile int failures;
     private volatile boolean stopped;
+    private volatile int dbgReports;
+    private volatile int dbgMoves;
 
     private HIDBootDriver(USBDevice device, int interfaceNumber, boolean keyboard, USBEndPoint endPoint,
                           InputQueue queue) {
@@ -79,17 +85,32 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
     static HIDBootDriver find(USBDevice device, USBInterface intf, InputQueue queue) {
         final InterfaceDescriptor descr = intf.getDescriptor();
         final int protocol = descr.getInterfaceProtocol();
-        if (descr.getInterfaceClass() != USB_CLASS_HID || descr.getInterfaceSubClass() != SUBCLASS_BOOT
-            || (protocol != PROTOCOL_KEYBOARD && protocol != PROTOCOL_MOUSE)) {
+        if (descr.getInterfaceClass() != USB_CLASS_HID) {
             return null;
+        }
+        final boolean keyboard = protocol == PROTOCOL_KEYBOARD;
+        final boolean mouse = protocol == PROTOCOL_MOUSE;
+        if (!keyboard && !mouse) {
+            Debug.out.println("USB HID ignored: subclass " + descr.getInterfaceSubClass()
+                + ", protocol " + protocol);
+            return null;
+        }
+        if (descr.getInterfaceSubClass() != SUBCLASS_BOOT) {
+            Debug.out.println("USB HID " + (keyboard ? "keyboard" : "mouse")
+                + " uses no boot subclass (" + descr.getInterfaceSubClass() + "), trying anyway");
         }
         for (int i = 0; i < descr.getNumEndPoints(); i++) {
             final USBEndPoint ep = intf.getEndPoint(i);
             if (ep.getDescriptor().isIntTransfer() && ep.getDescriptor().isDirIn()) {
-                return new HIDBootDriver(device, descr.getInterfaceNumber(), protocol == PROTOCOL_KEYBOARD, ep, queue);
+                return new HIDBootDriver(device, descr.getInterfaceNumber(), keyboard, ep, queue);
             }
         }
+        Debug.out.println("USB HID " + (keyboard ? "keyboard" : "mouse") + " has no interrupt IN endpoint");
         return null;
+    }
+
+    boolean isKeyboard() {
+        return keyboard;
     }
 
     void start() throws USBException {
@@ -136,19 +157,71 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
         failures = 0;
         final int length = request.getActualLength();
         if (keyboard) {
-            for (int i = 0; i < KEYBOARD_REPORT; i++) {
-                report[i] = (i < length) ? data.get8(i) & 0xFF : 0;
+            if (reportOffset == 0 && length >= 4) {
+                // Plain boot report has 0 in the reserved byte 1 and key usages from byte 2.
+                // With a Report ID prefix, byte 1 is the modifier and byte 2 is reserved (0).
+                final int first = data.get8(0) & 0xFF;
+                if (first >= 1 && first <= 7 && data.get8(1) == 0 && data.get8(2) == 0
+                    && (data.get8(3) != 0 || data.get8(4) != 0 || data.get8(5) != 0
+                        || data.get8(6) != 0 || data.get8(7) != 0)) {
+                    if (++idCandidates >= 3) {
+                        reportOffset = 1;
+                        Debug.out.println("USB input: interface " + interfaceNumber
+                            + " uses Report ID prefix");
+                    }
+                } else {
+                    idCandidates = 0;
+                }
             }
-            if (length > FIRST_KEY) {
+            for (int i = 0; i < KEYBOARD_REPORT; i++) {
+                final int pos = reportOffset + i;
+                report[i] = (pos < length) ? data.get8(pos) & 0xFF : 0;
+            }
+            if (length > reportOffset + FIRST_KEY) {
                 keyboardReport();
             }
-        } else if (length >= MOUSE_REPORT) {
-            final int buttons = data.get8(0) & 7;
-            final int dx = data.get8(1);
-            final int dy = data.get8(2);
-            if (buttons != lastButtons || dx != 0 || dy != 0) {
-                lastButtons = buttons;
-                queue.mouse(buttons, dx, dy);
+        } else {
+            // A boot mouse report is at most 4 bytes; anything longer has a Report ID prefix.
+            if (reportOffset == 0) {
+                if (length >= MOUSE_WHEEL_REPORT + 1) {
+                    reportOffset = 1;
+                    Debug.out.println("USB input: interface " + interfaceNumber + " uses Report ID prefix");
+                } else if (length == MOUSE_WHEEL_REPORT) {
+                    // 4 bytes can be [buttons, dx, dy, wheel] or [ID, buttons, dx, dy].
+                    // A constant small first byte followed by zero buttons and movement means ID.
+                    final int first = data.get8(0) & 0xFF;
+                    final int second = data.get8(1) & 0xFF;
+                    if (first >= 1 && first <= 7 && second == 0
+                        && (data.get8(2) != 0 || data.get8(3) != 0)) {
+                        if (++idCandidates >= 4) {
+                            reportOffset = 1;
+                            Debug.out.println("USB input: interface " + interfaceNumber
+                                + " uses Report ID prefix");
+                        }
+                    } else {
+                        idCandidates = 0;
+                    }
+                }
+            }
+            if (length >= reportOffset + MOUSE_REPORT) {
+                final int off = reportOffset;
+                final int buttons = data.get8(off) & 7;
+                final int dx = data.get8(off + 1);
+                final int dy = data.get8(off + 2);
+                int wheel = 0;
+                if (length >= off + MOUSE_WHEEL_REPORT) {
+                    wheel = data.get8(off + 3);
+                }
+                final boolean moved = buttons != lastButtons || dx != 0 || dy != 0 || wheel != 0;
+                if (dbgReports < 20 || (moved && dbgMoves < 50)) {
+                    Debug.out.println("USB mouse report len=" + length
+                        + " b=" + buttons + " dx=" + dx + " dy=" + dy + " wheel=" + wheel);
+                    if (moved) dbgMoves++; else dbgReports++;
+                }
+                if (moved) {
+                    lastButtons = buttons;
+                    queue.mouse(buttons, dx, dy, wheel);
+                }
             }
         }
     }
@@ -201,7 +274,9 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
         if (failed) {
             recover();
         }
-        if (!stopped && hc.needsPolling()) {
+        // Poll the controller from the reader thread as well: some controllers never
+        // report needsPolling() but still deliver async interrupt completions here.
+        if (!stopped) {
             hc.poll();
             return true;
         }
@@ -237,8 +312,17 @@ final class HIDBootDriver implements USBPipeListener, USBConstants {
 
     /** The driver can not be started again. */
     void stop() {
+        if (stopped) {
+            return;
+        }
         stopped = true;
-        pipe.close();
+        try {
+            if (pipe != null) {
+                pipe.close();
+            }
+        } catch (Throwable t) {
+            // device may already be gone
+        }
         // Nothing stays pressed
         irq.disableAll();
         if (keyboard) {

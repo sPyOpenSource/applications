@@ -150,16 +150,24 @@ final class Htt extends MessageHandler {
     int failedFrames;
 
     /** Diagnostics for the received data frames, so many messages at most per join */
-    private static final int RX_DEBUG = 30;
+    private static final int RX_DEBUG = 0;
     private int rxDebug;
     private int rxMessages;
     private int rxMsdus;
 
     /** Diagnostics for the sent frames and their completions, so many lines at most per join */
-    private static final int TX_DEBUG = 40;
+    private static final int TX_DEBUG = 0;
     private int txDebug;
     private int txSent;
     private int txCompleted;
+
+    private boolean rxDebugEnabled() {
+        return rxDebug < RX_DEBUG;
+    }
+
+    private boolean txDebugEnabled() {
+        return txDebug < TX_DEBUG;
+    }
 
     private void debug(String message) {
         if (rxDebug < RX_DEBUG) {
@@ -324,12 +332,19 @@ final class Htt extends MessageHandler {
         if (failure != null) {
             throw new RuntimeException(failure);
         }
+        int now = 0;
         for (int i = 0; i < TX_SLOTS; i++) {
-            if (txState[i] == SENT && platform.now() - txTime[i] > TX_STUCK) {
-                throw new RuntimeException("the card does not send any more (slot " + i + ", age "
-                    + (platform.now() - txTime[i]) + " ms, flags0=0x" + Platform.hex(txFlags[i])
-                    + ", len=" + txFrameLength[i] + ", " + txSent + " sent, "
-                    + txCompleted + " completed)");
+            if (txState[i] == SENT) {
+                if (now == 0) {
+                    now = platform.now();
+                }
+                final int age = now - txTime[i];
+                if (age > TX_STUCK) {
+                    throw new RuntimeException("the card does not send any more (slot " + i + ", age "
+                        + age + " ms, flags0=0x" + Platform.hex(txFlags[i])
+                        + ", len=" + txFrameLength[i] + ", " + txSent + " sent, "
+                        + txCompleted + " completed)");
+                }
             }
         }
     }
@@ -358,7 +373,9 @@ final class Htt extends MessageHandler {
             rxList[i] = buffer;
         }
         if ((info & IN_ORDER_OFFLOAD) == 0) {
-            debug("in-order message, info=" + Platform.hex(info) + ", count=" + count);
+            if (rxDebugEnabled()) {
+                debug("in-order message, info=" + Platform.hex(info) + ", count=" + count);
+            }
             int first = 0;
             for (int i = 0; i < count; i++) {
                 final int descriptor = rxList[i] << RX_SHIFT;
@@ -371,7 +388,7 @@ final class Htt extends MessageHandler {
                 if ((msduEnd & LAST_FRAME) != 0) {
                     receiveGroup(data, offset + 8, first, i, (info & IN_ORDER_FRAGMENT) != 0);
                     first = i + 1;
-                } else if (i == count - 1) {
+                } else if (i == count - 1 && rxDebugEnabled()) {
                     debug("message without last frame: attention=" + Platform.hex(attention)
                         + ", msdu end=" + Platform.hex(msduEnd));
                 }
@@ -380,14 +397,16 @@ final class Htt extends MessageHandler {
         } else {
             // No rx descriptor: a short header holds the length; the protected bit says
             // whether the card decrypted the frame (it has already done so if it was encrypted)
-            debug("offload message, info=" + Platform.hex(info) + ", count=" + count);
+            if (rxDebugEnabled()) {
+                debug("offload message, info=" + Platform.hex(info) + ", count=" + count);
+            }
             for (int i = 0; i < count; i++) {
                 final int descriptor = rxList[i] << RX_SHIFT;
                 final int size = rxBuffers.getLittleEndian16(descriptor) & 0xFFFF;
-                final boolean encrypted = (rxBuffers.get8(descriptor + OFFLOAD_HEADER + 1) & 0x40) != 0;
+                final boolean decrypted = (rxBuffers.get8(descriptor + OFFLOAD_HEADER + 1) & 0x40) != 0;
                 rxMsdus++;
                 if (size > RX_SIZE - OFFLOAD_HEADER
-                    || !receiveFrame(descriptor + OFFLOAD_HEADER, size, encrypted)) {
+                    || !receiveFrame(descriptor + OFFLOAD_HEADER, size, decrypted)) {
                     droppedFrames++;
                 }
             }
@@ -406,8 +425,10 @@ final class Htt extends MessageHandler {
         rxMsdus += total;
         if (fragment || (attention & (ATTENTION_ERRORS | ATTENTION_MANAGEMENT)) != 0) {
             droppedFrames += total;
-            debug("drop group of " + total + ", fragment=" + fragment + ", attention="
-                + Platform.hex(attention));
+            if (rxDebugEnabled()) {
+                debug("drop group of " + total + ", fragment=" + fragment + ", attention="
+                    + Platform.hex(attention));
+            }
             return;
         }
         final boolean decrypted = encryption != ENCRYPTION_NONE;
@@ -415,11 +436,14 @@ final class Htt extends MessageHandler {
             final int descriptor = rxList[i] << RX_SHIFT;
             final int size = Le.get16(data, offset + 8 * i + 4);
             final int decap = rxBuffers.getLittleEndian32(descriptor + RX_MSDU_START_INFO1) >> 8 & 3;
-            if (decap != DECAP_NATIVE_WIFI || size > RX_SIZE - RX_FRAME
-                || !receiveFrame(descriptor + RX_FRAME, size, decrypted)) {
+            if (decap != DECAP_NATIVE_WIFI || size > RX_SIZE - RX_FRAME) {
                 droppedFrames++;
-                debug("drop frame: decap=" + decap + ", size=" + size + ", decrypted=" + decrypted
-                    + ", encryption=" + encryption);
+                if (rxDebugEnabled()) {
+                    debug("drop frame: decap=" + decap + ", size=" + size + ", decrypted=" + decrypted
+                        + ", encryption=" + encryption);
+                }
+            } else if (!receiveFrame(descriptor + RX_FRAME, size, decrypted)) {
+                droppedFrames++;
             }
         }
     }
@@ -427,38 +451,40 @@ final class Htt extends MessageHandler {
     /** @return false if the frame is not for the network stack */
     private boolean receiveFrame(int offset, int length, boolean decrypted) {
         if (length < WIFI_HEADER + LLC_HEADER) {
-            debug("frame too short: " + length);
+            if (rxDebugEnabled()) debug("frame too short: " + length);
             return false;
         }
         final byte[] h = rxHeader;
         rxBuffers.copyToByteArray(h, 0, offset, h.length);
         // Data without the address of a second access point, from an access point
         if ((h[0] & 0x0C) != 0x08 || (h[1] & 3) != 2 || !Le.equal(h, 10, bssid, 0, 6)) {
-            debug("not from the access point: control=" + hex(h, 0, 2) + ", addr2=" + hex(h, 10, 6));
+            if (rxDebugEnabled()) {
+                debug("not from the access point: control=" + hex(h, 0, 2) + ", addr2=" + hex(h, 10, 6));
+            }
             return false;
         }
         // Not what this computer has sent to all, which the access point repeats
         if (Le.equal(h, 16, address, 0, 6)) {
-            debug("repeated broadcast from this computer");
+            if (rxDebugEnabled()) debug("repeated broadcast from this computer");
             return false;
         }
         final boolean toAll = (h[4] & 1) != 0;
         if (!toAll && !Le.equal(h, 4, address, 0, 6)) {
-            debug("for another station: addr1=" + hex(h, 4, 6));
+            if (rxDebugEnabled()) debug("for another station: addr1=" + hex(h, 4, 6));
             return false;
         }
         // Also not the start of a manipulated group of frames (CVE-2020-24588)
         if (!isSnap(h, WIFI_HEADER) || isSnap(h, 4)) {
-            debug("no SNAP header: " + hex(h, WIFI_HEADER, LLC_HEADER));
+            if (rxDebugEnabled()) debug("no SNAP header: " + hex(h, WIFI_HEADER, LLC_HEADER));
             return false;
         }
         final int type = (h[WIFI_HEADER + 6] & 0xFF) << 8 | h[WIFI_HEADER + 7] & 0xFF;
         final int payload = length - WIFI_HEADER - LLC_HEADER;
         if (type == TYPE_EAPOL) {
             if (toAll) {
-                debug("EAPOL to all, ignored");
+                if (rxDebugEnabled()) debug("EAPOL to all, ignored");
             } else {
-                debug("EAPOL frame, " + payload + " bytes, decrypted=" + decrypted);
+                if (rxDebugEnabled()) debug("EAPOL frame, " + payload + " bytes, decrypted=" + decrypted);
                 final byte[] message = new byte[payload];
                 rxBuffers.copyToByteArray(message, 0, offset + WIFI_HEADER + LLC_HEADER, payload);
                 receiver.receiveEapol(message, decrypted);
@@ -509,10 +535,7 @@ final class Htt extends MessageHandler {
             slot = takeSlot();
         }
         final int target = slot * TX_SIZE + TX_FRAME;
-        putHeader(target, 0x4108);
-        for (int i = 0; i < 6; i++) {
-            txBuffers.set8(target + 16 + i, frame.get8(offset + i));
-        }
+        putDataHeader(target, frame, offset);
         putLlc(target + WIFI_HEADER, frame.get8(offset + 12), frame.get8(offset + 13));
         final int payload = length - ETHERNET_HEADER;
         if (payload > 0) {
@@ -527,7 +550,6 @@ final class Htt extends MessageHandler {
         final int slot = waitForSlot();
         final int target = slot * TX_SIZE + TX_FRAME;
         putHeader(target, encrypt ? 0x4108 : 0x0108);
-        txBuffers.copyFromByteArray(bssid, 0, target + 16, 6);
         putLlc(target + WIFI_HEADER, (byte) (TYPE_EAPOL >> 8), (byte) TYPE_EAPOL);
         txBuffers.copyFromByteArray(data, 0, target + WIFI_HEADER + LLC_HEADER, data.length);
         finish(slot, WIFI_HEADER + LLC_HEADER + data.length, MODE_NATIVE_WIFI, qos ? 0 : TID_NON_QOS, encrypt);
@@ -537,11 +559,15 @@ final class Htt extends MessageHandler {
 
     /** An empty frame, so that the access point does not forget this computer */
     void sendNull() {
-        final int slot = waitForSlot();
+        // Best effort: a keepalive must not block or restart the card when TX is busy.
+        final int slot = takeSlot();
+        if (slot < 0) {
+            return;
+        }
         final int target = slot * TX_SIZE + TX_FRAME;
         putHeader(target, 0x0148);
-        txBuffers.copyFromByteArray(bssid, 0, target + 16, 6);
         finish(slot, WIFI_HEADER, MODE_NATIVE_WIFI, TID_NON_QOS, false);
+        poll();
     }
 
     /** A complete management frame. @return the slot */
@@ -571,6 +597,16 @@ final class Htt extends MessageHandler {
         txBuffers.setLittleEndian16(target + 2, (short) 0);
         txBuffers.copyFromByteArray(bssid, 0, target + 4, 6);
         txBuffers.copyFromByteArray(address, 0, target + 10, 6);
+        txBuffers.copyFromByteArray(bssid, 0, target + 16, 6);
+        txBuffers.setLittleEndian16(target + 22, (short) 0);
+    }
+
+    private void putDataHeader(int target, Memory frame, int offset) {
+        txBuffers.setLittleEndian16(target, (short) 0x4108);
+        txBuffers.setLittleEndian16(target + 2, (short) 0);
+        txBuffers.copyFromByteArray(bssid, 0, target + 4, 6);
+        txBuffers.copyFromByteArray(address, 0, target + 10, 6);
+        txBuffers.copyFromMemory(frame, offset, target + 16, 6);
         txBuffers.setLittleEndian16(target + 22, (short) 0);
     }
 
@@ -621,11 +657,13 @@ final class Htt extends MessageHandler {
             txTime[slot] = platform.now();
             txState[slot] = SENT;
             txSent++;
-            txDebug("send slot " + slot + ", id=" + txBuffers.getLittleEndian16(base + TX_MESSAGE + 14)
-                + ", flags0=0x" + Platform.hex(txBuffers.get8(base + TX_MESSAGE + 9))
-                + ", flags1=0x" + Platform.hex(txBuffers.getLittleEndian16(base + TX_MESSAGE + 10))
-                + ", len=" + txBuffers.getLittleEndian32(base + 4)
-                + ", prefetch=" + txLength[slot]);
+            if (txDebugEnabled()) {
+                txDebug("send slot " + slot + ", id=" + txBuffers.getLittleEndian16(base + TX_MESSAGE + 14)
+                    + ", flags0=0x" + Platform.hex(txBuffers.get8(base + TX_MESSAGE + 9))
+                    + ", flags1=0x" + Platform.hex(txBuffers.getLittleEndian16(base + TX_MESSAGE + 10))
+                    + ", len=" + txBuffers.getLittleEndian32(base + 4)
+                    + ", prefetch=" + txLength[slot]);
+            }
             engine.send(address + TX_MESSAGE, TX_MESSAGE_LENGTH, 0, true);
             engine.send(address + TX_FRAME, txLength[slot], 0, false);
             txNext = slot + 1 & TX_SLOTS - 1;
@@ -642,10 +680,10 @@ final class Htt extends MessageHandler {
     private void complete(byte[] data, int offset, int length) {
         final int status = data[offset + 1] & 7;
         final int count = data[offset + 2] & 0xFF;
-        final StringBuffer slots = new StringBuffer();
+        final StringBuffer slots = txDebugEnabled() ? new StringBuffer() : null;
         for (int i = 0; i < count && 6 + 2 * i <= length; i++) {
             final int slot = Le.get16(data, offset + 4 + 2 * i);
-            slots.append(' ').append(slot);
+            if (slots != null) slots.append(' ').append(slot);
             if (slot < TX_SLOTS && txState[slot] == SENT) {
                 if (status == 0) {
                     sentFrames++;
@@ -657,7 +695,9 @@ final class Htt extends MessageHandler {
                 txCompleted++;
             }
         }
-        txDebug("complete status=" + status + ", count=" + count + ", slots=" + slots);
+        if (slots != null) {
+            txDebug("complete status=" + status + ", count=" + count + ", slots=" + slots);
+        }
     }
 
     /** Management frames are acknowledged by a separate message (htt_mgmt_tx_completion) */
@@ -667,7 +707,9 @@ final class Htt extends MessageHandler {
         }
         final int slot = Le.get32(data, offset + 4);
         final int status = Le.get32(data, offset + 8);
-        txDebug("mgmt complete slot " + slot + ", status=" + status);
+        if (txDebugEnabled()) {
+            txDebug("mgmt complete slot " + slot + ", status=" + status);
+        }
         if (slot >= 0 && slot < TX_SLOTS && txState[slot] == SENT) {
             if (status == 0) {
                 sentFrames++;

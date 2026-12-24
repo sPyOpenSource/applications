@@ -56,7 +56,7 @@ import java.util.Hashtable;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 import java.util.StringTokenizer;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  *
@@ -5549,7 +5549,7 @@ public class Thinlet extends Container
 			Object[] parentlist = null;
 			Object current = null;
 			Hashtable<String, String> attributelist = null;
-			Vector<Object> methods = (validate && !dom) ? new Vector<>() : null;
+			ArrayList<Object> methods = (validate && !dom) ? new ArrayList<>() : null;
 			StringBuilder text = new StringBuilder();
 			for (int c = reader.read(); c != -1;) {
 				if (c == '<') {
@@ -5618,7 +5618,7 @@ public class Thinlet extends Container
 						parentlist = new Object[] { current, parentlist, tagname };
 						if (validate) {
 							current = (current != null) ?
-								addElement(current, tagname) : create(tagname);
+								add(current, tagname) : create(tagname);
 						} else {
 							if (dom) {
 								Object parent = current;
@@ -5735,12 +5735,12 @@ public class Thinlet extends Container
 	/**
 	 *
 	 */
-	private void finishParse(Vector<Object> methods, Object root, Object handler) {
+	private void finishParse(ArrayList<Object> methods, Object root, Object handler) {
 		if (methods != null) {
 			for (int i = 0; i < methods.size(); i += 3) {
-				Object component = methods.elementAt(i);
-				Object[] definition = (Object[]) methods.elementAt(i + 1);
-				String value = (String) methods.elementAt(i + 2);
+				Object component = methods.get(i);
+				Object[] definition = (Object[]) methods.get(i + 1);
+				String value = (String) methods.get(i + 2);
 
 				if ("method" == definition[0]) {
 					Object[] method = getMethod(component, value, root, handler);
@@ -5812,7 +5812,7 @@ public class Thinlet extends Container
 	/**
 	 *
 	 */
-	private Object addElement(Object parent, String name) {
+	private Object add(Object parent, String name) {
 		Object component = create(name);
 		addImpl(parent, component, -1);
 		return component;
@@ -5822,7 +5822,7 @@ public class Thinlet extends Container
 	 *
 	 * @throws java.lang.IllegalArgumentException
 	 */
-	private void addAttribute(Object component, String key, String value, Vector<Object> lasts) {
+	private void addAttribute(Object component, String key, String value, ArrayList<Object> lasts) {
 		// replace value found in the bundle
 		if ((resourcebundle != null) && value.startsWith("i18n.")) {
 			value = resourcebundle.getString(value.substring(5));
@@ -5857,9 +5857,9 @@ public class Thinlet extends Container
 			set(component, key, getIcon(value));
 		}
 		else if (("method" == definition[0]) || ("component" == definition[0])) {
-			lasts.addElement(component);
-			lasts.addElement(definition);
-			lasts.addElement(value);
+			lasts.add(component);
+			lasts.add(definition);
+			lasts.add(value);
 		}
 		else if ("property" == definition[0]) {
 			StringTokenizer st = new StringTokenizer(value, ";");

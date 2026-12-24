@@ -1,25 +1,26 @@
 package jx.verifier;
 
-import java.util.Vector;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
 import jx.classfile.ClassData;
 import jx.classfile.MethodData;
 import jx.classfile.MethodSource;
 
 /** Elements of a ClassTree.
- * Every element has exactly one superClass (with exception of the top element, which is the ClassTree-Instance itself and has no parents), a <code>Vector</code> of subClasses and a reference to the classData of its class.
+ * Every element has exactly one superClass (with exception of the top element, which is the ClassTree-Instance itself and has no parents), a <code>ArrayList</code> of subClasses and a reference to the classData of its class.
  * @see ClassTree
- * @see java.util.Vector
+ * @see java.util.ArrayList
  */
 public class ClassTreeElement {
     protected ClassData classData;
     protected ClassTreeElement superClass;
-    protected Vector subClasses;
+    protected ArrayList subClasses;
     /**distance from java/lang/Object*/
     protected int height;
 
     /** Create new Element for class <code>classData</code>.
-     * subClasses becomes a Vector of size 0, and superClass is null.
+     * subClasses becomes a ArrayList of size 0, and superClass is null.
      * @param classData the ClassData for the class; must be nonnull, else an error is thrown.
      */
     public ClassTreeElement(ClassData classData) {
@@ -49,7 +50,7 @@ public class ClassTreeElement {
      * there is no Parameter, because there is no ClassData for "java/lang/Object"
      */
     protected ClassTreeElement() {	
-	subClasses = new Vector(0);
+	subClasses = new ArrayList(0);
     }
 
     /** get the Classname of this element.
@@ -63,7 +64,7 @@ public class ClassTreeElement {
      * @return Enumeration of all subclasses.
      */
     public Enumeration getSubClassEnum() {
-	return subClasses.elements();
+	return Collections.enumeration(subClasses);
     }
 
     /** check if <code>subClass</code> is a direct subclass of this element.
@@ -92,7 +93,7 @@ public class ClassTreeElement {
      */
     public void addSubClass(ClassTreeElement subClass) {
 	if (isSubClass(subClass.getClassData())) return;
-	subClasses.addElement(subClass);
+	subClasses.add(subClass);
     }
 
     /** set the superclass of this element.

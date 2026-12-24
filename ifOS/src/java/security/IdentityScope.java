@@ -197,7 +197,7 @@ public abstract class IdentityScope extends Identity
      Returns a string representing this IdentityScope.
      It includes the name, the scope name, and number of identities.
 
-     @returns a string representing this IdentityScope.
+     @return a string representing this IdentityScope.
   */
   @Override
   public String toString()

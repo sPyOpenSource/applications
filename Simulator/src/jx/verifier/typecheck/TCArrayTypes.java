@@ -2,7 +2,7 @@ package jx.verifier.typecheck;
 
 import jx.verifier.bytecode.*;
 import jx.verifier.VerifyException;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /* Class for Arrays
    NOTE: Basetype for LONGs is TCTypes.LONG_U, for DOUBLEs TCTypes.DOUBLE_U !!!

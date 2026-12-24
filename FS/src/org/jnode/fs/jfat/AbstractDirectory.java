@@ -25,7 +25,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.fs.Node;
 import jx.zero.Memory;
@@ -34,14 +34,14 @@ import jx.zero.Memory;
  * @author epr
  */
 public abstract class AbstractDirectory extends FatObject {
-    protected Vector<FatBasicDirEntry> entries = new Vector<>();
+    protected ArrayList<FatBasicDirEntry> entries = new ArrayList<>();
     private boolean _dirty;
     protected FatFile file;
 
     // for root
     protected AbstractDirectory(FatFileSystem fs, int nrEntries) {
         super(fs);
-        entries.setSize(nrEntries);
+        //entries.setSize(nrEntries);
         _dirty = false;
     }
 

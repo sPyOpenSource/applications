@@ -28,7 +28,7 @@ public class JXLabelPeer
     /** String containing text if in "normal" mode */
     private String text;
     /** String vector containing text if in multiple-line mode */
-    private Vector texts;
+    private ArrayList texts;
 
 
 
@@ -55,11 +55,11 @@ public class JXLabelPeer
     /**
      * Creates new vector containing all text lines from the string.
      */
-    private Vector getMultipleLines(String text) {
-	Vector v = new Vector();
+    private ArrayList getMultipleLines(String text) {
+	ArrayList v = new ArrayList();
 	StringTokenizer st = new StringTokenizer(text, newline);
 	while (st.hasMoreTokens())
-	    v.addElement(st.nextToken());
+	    v.add(st.nextToken());
 	return v;
     }
 
@@ -72,7 +72,7 @@ public class JXLabelPeer
 	    int lines = texts.size();
 	    int max = 0;
 	    for (int i = 0; i < texts.size(); i++) {
-		String s = (String) texts.elementAt(i);
+		String s = (String) texts.get(i);
 		if (s.length() > max)
 		    max = s.length();
 	    }
@@ -121,7 +121,7 @@ public class JXLabelPeer
 	    int x = BORDER;
 	    int y = BORDER;
 	    for (int i = 0; i < texts.size(); i++) {
-		String s = (String) texts.elementAt(i);
+		String s = (String) texts.get(i);
 		g.drawJXString(s, x, y);
 		y += CHARHEIGHT + BORDER;
 	    }

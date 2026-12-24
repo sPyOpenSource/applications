@@ -3,7 +3,7 @@ package jx.start;
 import jx.zero.*;
 import jx.zero.debug.*;
 import java.io.*;
-import java.util.Vector;
+import java.util.ArrayList;
 
 public class MonolithicApplicationStarter {
 
@@ -26,7 +26,7 @@ public class MonolithicApplicationStarter {
 
 	final CPUManager cpuManager = (CPUManager) naming.lookup("CPUManager");
 
-	Vector start = new Vector();
+	ArrayList start = new ArrayList();
 
 	for(int i = 0; i < args.length; i++) {
 	    StartInfo info = new StartInfo();
@@ -74,12 +74,12 @@ public class MonolithicApplicationStarter {
         }
 	    if (info.method==null) throw new Error("Method "+name + signature + " not found in class "+progName);
 	    
-	    start.addElement(info);
+	    start.add(info);
 	}
 
 
 	for(int i = 0; i < start.size(); i++) {
-	    final StartInfo info = (StartInfo)start.elementAt(i);
+	    final StartInfo info = (StartInfo)start.get(i);
 	    cpuManager.start(cpuManager.createCPUState(new ThreadEntry() {
                     @Override
 		    public void run() {

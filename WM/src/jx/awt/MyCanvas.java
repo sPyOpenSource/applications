@@ -33,14 +33,14 @@ public class MyCanvas
     private int x1;
     private int y1;
 
-    private Vector elements;
+    private ArrayList elements;
 
 
     public MyCanvas() {
 	super();
 	addMouseMotionListener(this);
 	addMouseListener(this);
-	elements = new Vector();
+	elements = new ArrayList();
 	x0 = y0 = x1 = y1 = -1;
     }
 
@@ -58,7 +58,7 @@ public class MyCanvas
     }
 
     public void reset() {
-	elements = new Vector();
+	elements = new ArrayList();
 	repaint();
     }
 
@@ -78,13 +78,13 @@ public class MyCanvas
 	g.setColor(Color.white);
 	g.fillRect(0, 0, getWidth() - 1, getHeight() - 1);
 	for (int i = 0; i < elements.size(); i++) {
-	    if (elements.elementAt(i) instanceof MyLine) {
-		MyLine m = (MyLine) elements.elementAt(i);
+	    if (elements.get(i) instanceof MyLine) {
+		MyLine m = (MyLine) elements.get(i);
 		g.setColor(m.c);
 		g.drawLine(m.l.x, m.l.y, m.l.width, m.l.height);
 	    }
-	    if (elements.elementAt(i) instanceof MyRectangle) {
-		MyRectangle m = (MyRectangle) elements.elementAt(i);
+	    if (elements.get(i) instanceof MyRectangle) {
+		MyRectangle m = (MyRectangle) elements.get(i);
 		g.setColor(m.c);
 		g.drawRect(m.r.x, m.r.y, m.r.width, m.r.height);
 	    }
@@ -122,13 +122,13 @@ public class MyCanvas
 	    MyRectangle m1 = new MyRectangle();
 	    m1.r = new Rectangle(a, b, c - a, d - b);
 	    m1.c = color;
-	    elements.addElement(m1);
+	    elements.add(m1);
 	    break;
 	case LINE:
 	    MyLine m2 = new MyLine();
 	    m2.l = new Rectangle(x0, y0, x1, y1);
 	    m2.c = color;
-	    elements.addElement(m2);
+	    elements.add(m2);
 	    break;
 	}
 	x0 = y0 = -1;

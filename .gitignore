@@ -12,3 +12,7 @@ private
 # The optional runtime logging configuration, read from the working directory.
 javara-log.properties
 /ifOS/dist/
+/FS/dist/
+/APP/dist/
+/HCI/dist/
+/NET/dist/

@@ -1,6 +1,6 @@
 package jx.fs.javafs;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.zero.Debug;
 import jx.zero.Memory;
 import jx.zero.Clock;
@@ -81,25 +81,25 @@ public class DirInode extends InodeImpl {
     @Override
     public String[] readdirNames() throws NoDirectoryInodeException, NotExistException  
     {
-	Vector dirs = readdirNames0();
+	ArrayList dirs = readdirNames0();
 	// copy into String array
 	String[] str = new String[dirs.size()];
-	dirs.copyInto(str);
+	dirs.toArray(str);
 	/*
 	String[] str = new String[dirs.size()];
 	for(int i=0; i<dirs.size(); i++) {
-	    str[i] = (String)dirs.elementAt(i);
+	    str[i] = (String)dirs.get(i);
 	}
 	*/
 	return str;
     }
     
-    private Vector readdirNames0() throws NoDirectoryInodeException, NotExistException  {
+    private ArrayList readdirNames0() throws NoDirectoryInodeException, NotExistException  {
 	    int error = 0;
 	    int offset = 0, blk, pos = 0, num;
 	    BufferHead bh = null, tmp, bha[] = new BufferHead[16];
 	    DirEntryData de_data;
-	    Vector dirs = new Vector();
+	    ArrayList dirs = new ArrayList();
 	    
 	    if (i_released)
 		throw new NotExistException();
@@ -160,7 +160,7 @@ public class DirInode extends InodeImpl {
 		    }
 		    offset += de_data.rec_len();
 		    if (de_data.inode() != 0)
-			dirs.addElement(de_data.name());
+			dirs.add(de_data.name());
 		    
 		    pos += de_data.rec_len();
 		}

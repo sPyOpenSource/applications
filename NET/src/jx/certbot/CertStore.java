@@ -1,7 +1,7 @@
 package jx.certbot;
 
 import java.util.StringTokenizer;
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.fs.FS;
 import jx.fs.InodeImpl;
@@ -134,7 +134,7 @@ public final class CertStore {
     Config readConfig() {
         final Config c = new Config();
         final String text = readText(CONFIG);
-        final Vector domains = new Vector();
+        final ArrayList domains = new ArrayList();
         boolean staging = false;
         String server = null;
         final StringTokenizer lines = new StringTokenizer(text == null ? "" : text, "\r\n");
@@ -157,7 +157,7 @@ public final class CertStore {
                     if (!isDomain(domain)) {
                         c.error = "\"" + domain + "\" is not a domain name that can be checked over HTTP";
                     } else if (!domains.contains(domain)) {
-                        domains.addElement(domain);
+                        domains.add(domain);
                     }
                 }
             } else if (name.equals("email")) {
@@ -175,7 +175,7 @@ public final class CertStore {
         c.server = server != null ? server : staging ? Config.STAGING : Config.LETS_ENCRYPT;
         c.domains = new String[domains.size()];
         for (int i = 0; i < c.domains.length; i++) {
-            c.domains[i] = (String) domains.elementAt(i);
+            c.domains[i] = (String) domains.get(i);
         }
         return c;
     }

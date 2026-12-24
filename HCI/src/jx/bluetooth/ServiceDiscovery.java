@@ -36,8 +36,8 @@ final class ServiceDiscovery {
                 }
                 host.pump(link, deadline);
             }
-            final byte[] p = (byte[]) c.received.elementAt(0);
-            c.received.removeElementAt(0);
+            final byte[] p = (byte[]) c.received.get(0);
+            c.received.remove(0);
             if (p.length < 5 || p[0] == ERROR_RESPONSE) {
                 break;
             }

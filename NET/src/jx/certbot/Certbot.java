@@ -1,7 +1,7 @@
 package jx.certbot;
 
 import java.io.IOException;
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.fs.FS;
 import jx.net.NetInit;
@@ -128,11 +128,11 @@ public final class Certbot implements AcmeClient.Waiter {
         if (pem == null) {
             return false;
         }
-        final Vector blocks = Pem.decode(pem, "CERTIFICATE");
-        if (blocks.size() == 0) {
+        final ArrayList blocks = Pem.decode(pem, "CERTIFICATE");
+        if (blocks.isEmpty()) {
             return false;
         }
-        final Certificates.Info info = Certificates.parse((byte[]) blocks.elementAt(0));
+        final Certificates.Info info = Certificates.parse((byte[]) blocks.get(0));
         final byte[] publicKey = P256.publicKey(privateKey);
         if (info == null || info.publicKey == null || info.publicKey.length != publicKey.length
                 || !Bytes.equal(info.publicKey, 0, publicKey, 0, publicKey.length)) {
@@ -140,7 +140,7 @@ public final class Certbot implements AcmeClient.Waiter {
         }
         final byte[][] chain = new byte[blocks.size()][];
         for (int i = 0; i < chain.length; i++) {
-            chain[i] = (byte[]) blocks.elementAt(i);
+            chain[i] = (byte[]) blocks.get(i);
         }
         identity = new TlsIdentity(chain, privateKey);
         certificate = info;
@@ -260,9 +260,9 @@ public final class Certbot implements AcmeClient.Waiter {
         final AcmeClient acme = new AcmeClient(config.server, accountKey, this);
         acme.register(config.email);
         final String pem = acme.order(config.domains, privateKey);
-        final Vector blocks = Pem.decode(pem, "CERTIFICATE");
-        final Certificates.Info info = blocks.size() == 0 ? null
-            : Certificates.parse((byte[]) blocks.elementAt(0));
+        final ArrayList blocks = Pem.decode(pem, "CERTIFICATE");
+        final Certificates.Info info = blocks.isEmpty() ? null
+            : Certificates.parse((byte[]) blocks.get(0));
         if (info == null || !covers(info, config.domains) || !useChain(pem)) {
             throw new IOException("the authority sent something else than our certificate");
         }

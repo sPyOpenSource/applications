@@ -1,6 +1,6 @@
 package jx.fs.javafs;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.zero.Debug;
 import jx.zero.Clock;
 import jx.fs.InodeIOException;
@@ -24,7 +24,7 @@ public abstract class InodeImpl extends jx.fs.InodeImpl {
     /** used by InodeCache */
     public    InodeHashKey i_hashkey;
     /** used by InodeCache */
-    public    Vector       i_list;
+    public    ArrayList       i_list;
     /** used by InodeCache */
     public    boolean      i_ishashed;
     /** used by InodeCache */

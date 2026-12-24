@@ -8,7 +8,7 @@ import jx.classfile.MethodData;
 import jx.classfile.FieldData;
 import jx.classfile.constantpool.*;
 
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Enumeration;
 
 /* Class for Objects
@@ -168,10 +168,8 @@ public class TCObjectTypes extends TCTypes {
 	String[] interfaces = null;
 	ClassData actClass = null;
     INTERFACE_FOR:
-	for (Enumeration enume = other.getInterfaces().elements();
-	     enume.hasMoreElements();
-	     ) {
-	    String iName = (String)enume.nextElement();
+	for (Object o : other.getInterfaces()) {
+	    String iName = (String) o;
 	    do {
 	    actClass = (ClassData) classFinder.findClass(cName);
 		if (actClass == null) {
@@ -259,8 +257,8 @@ public class TCObjectTypes extends TCTypes {
 
     //find first class that is superclass of both 'this' and 'other'
     public String findCommonSuperClass(TCObjectTypes other) {
-	Vector thisSuperClasses = new Vector(8);
-	Vector otherSuperClasses = new Vector(8);
+	ArrayList thisSuperClasses = new ArrayList(8);
+	ArrayList otherSuperClasses = new ArrayList(8);
 	
 	if (other.getClassName().equals(objectString) ||
 	    className.equals(objectString) ||
@@ -277,33 +275,33 @@ public class TCObjectTypes extends TCTypes {
 	}
 	// java/lang/Object cannot be found by classfinder
 	while(!(actClass.getSuperClassName().equals(objectString))) {
-	    thisSuperClasses.addElement(actClass);
+	    thisSuperClasses.add(actClass);
 	    cName = actClass.getSuperClassName();
 	    actClass = classFinder.findClass(cName);
 	    if (actClass == null) {
 		throw new Error ("Class " + cName + " needed by Verifier not found!");
 	    }
 	}
-	thisSuperClasses.addElement(actClass); 
+	thisSuperClasses.add(actClass); 
 
 	actClass = classFinder.findClass(other.getClassName());
 	while(!(actClass.getSuperClassName().equals(objectString))) {
-	    otherSuperClasses.addElement(actClass);
+	    otherSuperClasses.add(actClass);
 	    cName = actClass.getSuperClassName();
 	    actClass = classFinder.findClass(cName);
 	    if (actClass == null) {
 		throw new Error ("Class " + cName + " needed by Verifier not found!");
 	    }
 	}
-	otherSuperClasses.addElement(actClass);
+	otherSuperClasses.add(actClass);
 	
 
 	//find last common superclass, beginning with java.lang.Object (which is not
 	// part of thisSuperClasses or otherSuperclasses)
 	ClassData thisSC=null, otherSC=null;
 	while(thisSuperClasses.size() > 0 && otherSuperClasses.size() > 0){
-	    thisSC = (ClassData) thisSuperClasses.lastElement();
-	    otherSC = (ClassData) otherSuperClasses.lastElement();
+	    thisSC = (ClassData) thisSuperClasses.get(thisSuperClasses.size() - 1);
+	    otherSC = (ClassData) otherSuperClasses.get(otherSuperClasses.size() - 1);
 	    if (!thisSC.getClassName().equals(otherSC.getClassName())) {
 		return thisSC.getSuperClassName();
 	    }

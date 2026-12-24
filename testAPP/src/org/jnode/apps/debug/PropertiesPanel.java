@@ -22,7 +22,7 @@ package org.jnode.apps.debug;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * @author blind
@@ -40,14 +40,14 @@ public abstract class PropertiesPanel extends ListPanel {
     public void fillPanel(Object rootObject) {
         this.rootObject = rootObject;
 
-        final Vector<ListElement> list = new Vector<>();
+        final ArrayList<ListElement> list = new ArrayList<>();
 
         Class<?> parent = rootObject.getClass();
         //add the fields
         while (parent != null) {
             Field[] fields = parent.getDeclaredFields();
             for (Field field : fields) {
-                list.addElement(new ListElement(new ObjectFieldPair(rootObject, field), //" "+fields[i].getType()+
+                list.add(new ListElement(new ObjectFieldPair(rootObject, field), //" "+fields[i].getType()+
                         " " + field.getName()));
                 field.setAccessible(true);
             }
@@ -70,7 +70,7 @@ public abstract class PropertiesPanel extends ListPanel {
                         label += ',';
                 }
                 label += ")";
-                list.addElement(new ListElement(new ObjectMethodPair(rootObject, method), label));
+                list.add(new ListElement(new ObjectMethodPair(rootObject, method), label));
                 method.setAccessible(true);
             }
 

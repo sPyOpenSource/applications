@@ -1,6 +1,6 @@
 package org.jnode.driver.bluetooth;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.bluetooth.BluetoothException;
 import jx.bluetooth.HciTransport;
@@ -98,7 +98,7 @@ final class UsbHciTransport implements HciTransport, USBPipeListener, USBConstan
     /** Does somebody call {@link #tick}? Without it a time limit needs the CPU all the time */
     private volatile boolean ticking;
 
-    private final Vector packets = new Vector();
+    private final ArrayList packets = new ArrayList();
     private final PacketAssembler events = new PacketAssembler(EVENT, packets);
     private final PacketAssembler data = new PacketAssembler(ACL, packets);
     private final byte[] chunk = new byte[ACL_SIZE];
@@ -310,10 +310,10 @@ final class UsbHciTransport implements HciTransport, USBPipeListener, USBConstan
                 throw new BluetoothException("the adapter is gone");
             }
             drain();
-            if (packets.size() > 0) {
+            if (!packets.isEmpty()) {
                 failures = 0;
-                final byte[] p = (byte[]) packets.elementAt(0);
-                packets.removeElementAt(0);
+                final byte[] p = (byte[]) packets.get(0);
+                packets.remove(0);
                 return p;
             }
             if (eventFailed || inFailed) {

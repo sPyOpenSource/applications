@@ -42,8 +42,8 @@ public class JXMenuPeer
     
 
     private final JXMenuConnector connector;
-    private final Vector menuItems;
-    private final Vector menuItemSizes;
+    private final ArrayList menuItems;
+    private final ArrayList menuItemSizes;
     private MenuItem currentMenuItem;
     private Menu subMenu;
     
@@ -64,8 +64,8 @@ public class JXMenuPeer
 	super(parent, toolkit);
 	connector = new JXMenuConnector(parent, toolkit);
 	// read in all items and their sizes
-	menuItems = new Vector();
-	menuItemSizes = new Vector();
+	menuItems = new ArrayList();
+	menuItemSizes = new ArrayList();
 	for (int i = 0; i < parent.getItemCount(); i++)
 	    addItem(parent.getItem(i));
 	calculateSize();
@@ -110,13 +110,13 @@ public class JXMenuPeer
 	if (downwards) {
 	    do {
 		i = (i + 1) % menuItems.size();
-		m = (MenuItem) menuItems.elementAt(i);
+		m = (MenuItem) menuItems.get(i);
 	    } while (i != start && !isSelectable(m));
 	    return ((m.isEnabled()) ? m : null);
 	} else {
 	    do {
 		i = (i == 0) ? (menuItems.size() - 1) : (i - 1);
-		m = (MenuItem) menuItems.elementAt(i);
+		m = (MenuItem) menuItems.get(i);
 	    } while (i != start && !isSelectable(m));
 	    return ((m.isEnabled()) ? m : null);
 	}
@@ -163,7 +163,7 @@ public class JXMenuPeer
 	if (currentMenuItem == null)
 	    return;
 	int index = menuItems.indexOf(currentMenuItem);
-	Rectangle r = (Rectangle) menuItemSizes.elementAt(index);
+	Rectangle r = (Rectangle) menuItemSizes.get(index);
 	if (r.y < scrollOffset) {
 	    scrollOffset = r.y;
 	    redrawMenu();
@@ -396,9 +396,9 @@ public class JXMenuPeer
 	    my -= upperScroll.height - scrollOffset;
 	}
 	for (int i = 0; i < menuItems.size(); i++)
-	    if (((Rectangle) menuItemSizes.elementAt(i)).contains(mx, my) &&
-		!isSeparator((MenuItem) menuItems.elementAt(i)))
-		return ((MenuItem) menuItems.elementAt(i));
+	    if (((Rectangle) menuItemSizes.get(i)).contains(mx, my) &&
+		!isSeparator((MenuItem) menuItems.get(i)))
+		return ((MenuItem) menuItems.get(i));
 	return null;
     }
 
@@ -413,8 +413,8 @@ public class JXMenuPeer
 	Point p = getLocation();
 	Dimension s = toolkit.getScreenSize();
 	Dimension d = ((JXMenuPeer) subMenu.getPeer()).getMenuSize();
-	int x = p.x + ((Rectangle) menuItemSizes.elementAt(index)).width - 1;
-	int y = p.y + ((Rectangle) menuItemSizes.elementAt(index)).y;
+	int x = p.x + ((Rectangle) menuItemSizes.get(index)).width - 1;
+	int y = p.y + ((Rectangle) menuItemSizes.get(index)).y;
 	// adjust y coord if scroll buttons are visible
 	if (upperScroll != null)
 	    y += upperScroll.height - scrollOffset;
@@ -489,10 +489,10 @@ public class JXMenuPeer
 	height = 0;
 	// find out maximal width and height
 	for (int i = 0; i < menuItems.size(); i++) {
-	    int size = textWidth(((MenuItem) menuItems.elementAt(i)).getLabel());
+	    int size = textWidth(((MenuItem) menuItems.get(i)).getLabel());
 	    if (width < size)
 		width = size;
-	    height += ((Rectangle) menuItemSizes.elementAt(i)).height;
+	    height += ((Rectangle) menuItemSizes.get(i)).height;
 	}
 	// sets complete dimensions
 	width += 4 * BORDER + ARROWWIDTH + CHECKBOXWIDTH;
@@ -514,7 +514,7 @@ public class JXMenuPeer
 	// adjust menuitem width
 	// here the width is set the first time!
 	for (int i = 0; i < menuItems.size(); i++)
-	    ((Rectangle) menuItemSizes.elementAt(i)).width = width;
+	    ((Rectangle) menuItemSizes.get(i)).width = width;
     }
 
     public void dispose() {
@@ -530,15 +530,15 @@ public class JXMenuPeer
 	int oldY = BORDER;
 	if (isSeparator(item) || !menuItems.contains(item)) {
 	    // add only if separator or not already added
-	    menuItems.addElement(item);
+	    menuItems.add(item);
 	    if (!menuItemSizes.isEmpty())
 		// Calculate y coord for this entry
 		try {
-		    oldY = ((Rectangle) menuItemSizes.lastElement()).y +
-			((Rectangle) menuItemSizes.lastElement()).height;
+		    oldY = ((Rectangle) menuItemSizes.get(menuItemSizes.size() - 1)).y +
+			((Rectangle) menuItemSizes.get(menuItemSizes.size() - 1)).height;
 		} catch (Exception e) {}
 	    // add dimensions of new entry
-	    menuItemSizes.addElement(new Rectangle(0, oldY, 0,
+	    menuItemSizes.add(new Rectangle(0, oldY, 0,
 						   (isSeparator(item)) ?
 						    separatorHeight() :
 						    textHeight()));
@@ -581,11 +581,11 @@ public class JXMenuPeer
 	}
 	
 	for (int i = 0; i < menuItems.size(); i++) {
-	    Rectangle r = (Rectangle) menuItemSizes.elementAt(i);
+	    Rectangle r = (Rectangle) menuItemSizes.get(i);
 	    // paint only if in visible range!
 	    if (r.y + r.height > scrollOffset ||
 		r.y < scrollOffset + visibleHeight) {
-		MenuItem m = (MenuItem) menuItems.elementAt(i);
+		MenuItem m = (MenuItem) menuItems.get(i);
 		if (isSeparator(m)) {
 		    // draw separator
 		    FlatPainter.fill(g, 1, r.y + BORDER, width - 2, 1, JXColors.separatorColor);

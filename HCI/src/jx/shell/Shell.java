@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.util.Hashtable;
 import java.util.Enumeration;
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.zero.*;
 
 class Parser {
@@ -67,7 +67,7 @@ public class Shell {
     private PrintStream uout; // user output
     private String prompt = "> ";
     private Hashtable commands = new Hashtable();
-    private Vector history = new Vector();
+    private ArrayList history = new ArrayList();
 
     public Shell(Naming naming) {
     }
@@ -97,13 +97,12 @@ public class Shell {
 	    
 	    try {
 		if (command.equals("!!")) {
-		    HistoryElement h = (HistoryElement)history.lastElement();
+		    HistoryElement h = (HistoryElement)history.get(history.size() - 1);
 		    uout.println(h.line);
 		    h.action.command(uout, h.param);
 		} else if (command.equals("history")) {
-		    Enumeration e = history.elements();
-		    while(e.hasMoreElements()) {
-			HistoryElement h = (HistoryElement) e.nextElement();
+		    for (Object o : history) {
+			HistoryElement h = (HistoryElement) o;
 			uout.println(h.line);
 		    }
 		} else if (command.equals("help")) {
@@ -125,7 +124,7 @@ public class Shell {
 		    }
 		    Debug.out.println("YY ");
 		    action.command(uout, param);
-		    history.addElement(new HistoryElement(action, param, line));
+		    history.add(new HistoryElement(action, param, line));
 		}
 	    } catch(Exception ex) {
 		uout.println("Command has thrown exception " + ex);

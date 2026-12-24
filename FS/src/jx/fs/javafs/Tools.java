@@ -1,7 +1,7 @@
 package jx.fs.javafs;
 
 import java.util.Hashtable;
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.zero.Debug;
 import jx.zero.*;
 import jx.devices.bio.BlockIO;
@@ -20,7 +20,7 @@ class TooBigException extends Exception { }
  * und reparieren.
  */
 public class Tools {
-    private Vector desc_vector;
+    private ArrayList desc_vector;
     private int group_desc_count, desc_blocks, desc_per_block, inode_blocks_per_group;
     private SuperBlockData sb_data;
     private int block_size;
@@ -90,7 +90,7 @@ public class Tools {
 	BufferHead bh, dir_block;
 	int nr;
 
-	desc = (GroupData)desc_vector.firstElement();
+	desc = (GroupData)desc_vector.get(0);
 
 	// reservierte Inodes auf 0 setzen !!!!!
 
@@ -163,7 +163,7 @@ public class Tools {
 	GroupData desc;
 
 	for (int j = 0; j < desc_blocks; j++) {
-	    desc = (GroupData)desc_vector.elementAt(j*desc_per_block);
+	    desc = (GroupData)desc_vector.get(j*desc_per_block);
 	    //Debug.out.println("  writing blockgroup 0 (block " + desc.bh.b_block + ")");
 	    //Debug.out.println("  info: bbitmap: " + desc.bg_block_bitmap() + " ibitmap: " + desc.bg_inode_bitmap() + " itable: " + desc.bg_inode_table() + " free blocks: " + desc.bg_free_blocks_count() + " free inodes: " + desc.bg_free_inodes_count() + " used dirs: " + desc.bg_used_dirs_count());
 	    desc.bh.markDirty();
@@ -208,7 +208,7 @@ public class Tools {
 	}
 	blockbits -= 10;
 
-	desc_vector = new Vector();
+	desc_vector = new ArrayList();
 	block_size = blocksize;
 
 	if ((sb_bh = bufferCache.getblk(1)) == null) {
@@ -356,7 +356,7 @@ public class Tools {
 	    desc.bg_inode_bitmap(group_block + 1 + desc_blocks + 1);
 	    desc.bg_inode_table(group_block + 1 + desc_blocks + 2);
 	    Debug.out.println("  Gruppe " + i + " [block_bitmap: " + desc.bg_block_bitmap() + ", inode_bitmap: " + desc.bg_inode_bitmap() + ", inode_table: " + desc.bg_inode_table() + "]");
-	    desc_vector.addElement(desc);
+	    desc_vector.add(desc);
 
 	    bitmap = new Bitmap(bufferCache, block_size, desc.bg_block_bitmap());
 	    bitmap.loadBitmap();
@@ -383,7 +383,7 @@ public class Tools {
 	/*System.out*/Debug.out.print("Initialisiere Inodes "); // debug
 	// Inodetabellen initialisieren (auf 0 setzen)
 	for (int i = 0; i < group_desc_count; i++) {
-	    desc = (GroupData)desc_vector.elementAt(i);
+	    desc = (GroupData)desc_vector.get(i);
 
 	    /*System.out*/Debug.out.print(".");
 	    blk = desc.bg_inode_table();
@@ -411,7 +411,7 @@ public class Tools {
 	/*System.out*/Debug.out.println(""); // debug
 
 	// Die Inodes bis sb_data.s_first_ino reservieren
-	desc = (GroupData)desc_vector.firstElement();
+	desc = (GroupData)desc_vector.get(0);
 	bitmap = new Bitmap(bufferCache, block_size, desc.bg_inode_bitmap());
 	bitmap.loadBitmap();
 	for (int i = 0; i < sb_data.s_first_ino()-1; i++)
@@ -438,7 +438,7 @@ public class Tools {
 	    
 	    for (int j = 0; j < desc_blocks; j++) {
 		bh = bufferCache.getblk(group_block+1+j);
-		desc = (GroupData)desc_vector.elementAt(j*desc_per_block);
+		desc = (GroupData)desc_vector.get(j*desc_per_block);
 		desc.bh.getData().copyToMemory(bh.getData(), 0, 0, block_size);
 		
 		//Debug.out.println("  schreibe Blockgruppe " + i + " (block " + bh.b_block + ")");
@@ -461,7 +461,7 @@ public class Tools {
      * @param oracle
      */
     public void checkFS(AnswerMachine oracle) {
-	Vector desc_vector;
+	ArrayList desc_vector;
 	Super fs;
 	GroupData desc;
 	int block, offset, rb, ino, count;
@@ -470,12 +470,12 @@ public class Tools {
 	SuperBlockData sb_data;
 	BufferHead sb_bh;
 	Hashtable block_to_inode_map;
-	Vector duplicate_inodes, directories, duplicate_blocks;
+	ArrayList duplicate_inodes, directories, duplicate_blocks;
 
 	block_to_inode_map = new Hashtable();
-	duplicate_blocks = new Vector();
-	duplicate_inodes = new Vector();
-	directories = new Vector();
+	duplicate_blocks = new ArrayList();
+	duplicate_inodes = new ArrayList();
+	directories = new ArrayList();
 
 	Debug.out.println("Pass 1: Checking inodes, blocks, and sizes");
 
@@ -507,7 +507,7 @@ public class Tools {
 
 
 	fs = new Super(null, false, bufferCache, inodeCache, clock);
-	desc_vector = new Vector(fs.s_groups_count);
+	desc_vector = new ArrayList(fs.s_groups_count);
 
 	int s_desc_per_block = fs.s_blocksize / 32;
 	int s_db_per_group = (fs.s_groups_count + s_desc_per_block - 1) / s_desc_per_block;
@@ -516,12 +516,12 @@ public class Tools {
 	    bh = bufferCache.bread(fs.s_first_data_block+i+1);
 	    for (int j = 0; j < s_desc_per_block && i*s_desc_per_block+j < fs.s_groups_count; j++) {
 		desc = new GroupData(bh, j*32);
-		desc_vector.addElement(desc);
+		desc_vector.add(desc);
 	    }
 	}
 	
 	for (int i = 0; i < fs.s_groups_count; i++) {
-	    desc = (GroupData)desc_vector.elementAt(i);
+	    desc = (GroupData)desc_vector.get(i);
 	    bitmap = new Bitmap(bufferCache, fs.s_blocksize, desc.bg_inode_bitmap());
 	    try {
 		bitmap.loadBitmap();
@@ -567,7 +567,7 @@ public class Tools {
 		    }
 		    // TODO: check i_blocks also for other inode types
 		    if ((i_data.i_mode() & InodeImpl.S_IFMT) == InodeImpl.S_IFDIR)
-			directories.addElement(ino);
+			directories.add(ino);
 
 		    /*
 		    int nr_blocks = i_data.i_blocks()*512 / fs.s_blocksize;
@@ -586,8 +586,8 @@ public class Tools {
 			Integer rbkey = new Integer(rb);
 			if (block_to_inode_map.containsKey(rbkey)) {
 			    if (duplicate_blocks.contains(rbkey) == false) {
-				duplicate_inodes.addElement(new Integer(ino));
-				duplicate_blocks.addElement(rbkey);
+				duplicate_inodes.add(new Integer(ino));
+				duplicate_blocks.add(rbkey);
 			    }
 			}
 			else
@@ -644,8 +644,8 @@ public class Tools {
 	if (!duplicate_blocks.isEmpty()) {
 	    count = duplicate_blocks.size();
 	    for (int i = 0; i < count; i++) { // doppelten Block kopieren
-		block = ((Integer)duplicate_blocks.firstElement());
-		int inodenr = ((Integer)duplicate_inodes.firstElement());
+		block = ((Integer)duplicate_blocks.get(0));
+		int inodenr = ((Integer)duplicate_inodes.get(0));
 		i_data = fs.getInodeData(inodenr);
 		int newblock;
 		try {
@@ -660,8 +660,8 @@ public class Tools {
 		bufferCache.brelse(bhold);
 		bufferCache.brelse(bhnew);
 		bmapReplace(i_data, block, fs.s_blocksize, newblock);
-		duplicate_blocks.removeElementAt(0);
-		duplicate_inodes.removeElementAt(0);
+		duplicate_blocks.remove(0);
+		duplicate_inodes.remove(0);
 	    }
 	}
 
@@ -686,7 +686,7 @@ public class Tools {
     throw new Error();
   }
 
-    private void repairDirectories(Vector directories, int current, int parent, Super fs) {
+    private void repairDirectories(ArrayList directories, int current, int parent, Super fs) {
 	InodeData i_data;
 	DirEntryData de_data, de_data1;
 	BufferHead bh;
@@ -694,7 +694,7 @@ public class Tools {
 	String remove;
 	int blk, offset, pos, inode_to_remove;
 
-	directories.removeElement(current);
+	directories.remove(current);
 	i_data = fs.getInodeData(current);
 	inode = new DirInode(fs.fileSystem, fs, current, i_data, bufferCache, inodeCache, clock);
 	if (i_data.i_block(0) == 0) {
@@ -758,7 +758,7 @@ public class Tools {
         }	
     }
 
-    private void linkLostDirectories(Vector directories, Super fs) {
+    private void linkLostDirectories(ArrayList directories, Super fs) {
 	DirInode lost_and_found;
 	DirEntryData de_data;
 	InodeImpl inode;
@@ -782,7 +782,7 @@ public class Tools {
 	
 	for (int i = 0; i < directories.size(); i++) {
 	    String name = "lostfile"+i;
-	    inode = new FileInode(fs.fileSystem, fs, ((Integer)directories.elementAt(i)), null, bufferCache, inodeCache, clock);
+	    inode = new FileInode(fs.fileSystem, fs, ((Integer)directories.get(i)), null, bufferCache, inodeCache, clock);
 	    try {
 		de_data = lost_and_found.findDirEntry(name);
 		if (de_data != null)

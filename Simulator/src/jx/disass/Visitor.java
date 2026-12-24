@@ -65,7 +65,7 @@ public interface Visitor {
 		((IntValueSTEntry)entry).applyValue(code);
 		//entry.apply(code, codeBase);
 	    } else {
-		unresolvedEntries.addElement(entry); 
+		unresolvedEntries.add(entry); 
 	    }
 	}
 	symbolTable = unresolvedEntries; 

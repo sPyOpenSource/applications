@@ -23,8 +23,8 @@ public class ThreadActivityDiagram {
     long endTime;
 
     /* for text data (deprecated) */
-    Vector athreads = new Vector();
-    Vector aswitches = new Vector();
+    ArrayList athreads = new ArrayList();
+    ArrayList aswitches = new ArrayList();
 
     ThreadInfo[] threads;
     Switch[] switches;
@@ -350,8 +350,8 @@ public class ThreadActivityDiagram {
     void readSwitchesText(InputStream input) throws IOException {
 	DataInputStream in = new DataInputStream(input);
 	// read data
-	Vector switches0 = new Vector();
-	Vector threads0 = new Vector();
+	ArrayList switches0 = new ArrayList();
+	ArrayList threads0 = new ArrayList();
 	String s;
 	while((s=in.readLine()) != null) {
 	    s = s.trim();
@@ -374,11 +374,11 @@ public class ThreadActivityDiagram {
 		info.name = new String(c, i, c.length-i).trim();
 	    }
 	    //System.out.println(info);
-	    threads0.addElement(info);
+	    threads0.add(info);
 	}
 
 	threads = new ThreadInfo[threads0.size()];
-	threads0.copyInto(threads);
+	threads0.toArray(threads);
 	threads0 = null;
 	System.out.println(threads.length+" threads.");
 
@@ -409,10 +409,10 @@ public class ThreadActivityDiagram {
 	    }
 	    if (sw.to == null)  throw new Error();
 	    endTime += time;
-	    switches0.addElement(sw);
+	    switches0.add(sw);
 	}
 	switches = new Switch[switches0.size()];
-	switches0.copyInto(switches);
+	switches0.toArray(switches);
 	nswitches = switches.length;
 	System.out.println(switches.length+" switches.");
     }

@@ -63,7 +63,7 @@ import java.awt.event.WindowEvent;
 
 import java.net.URL;
 import java.util.Hashtable;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * @author Ewout Prangsma (epr@users.sourceforge.net)
@@ -122,13 +122,13 @@ public class AWTDemo {
 
         Hashtable<Button, SubWindow> windows;
 
-        Vector<Button> buttons;
+        ArrayList<Button> buttons;
 
         void addSubWindow(String name, SubWindow w) {
             Button b = new Button(name);
             b.addActionListener(this);
 
-            buttons.addElement(b);
+            buttons.add(b);
             windows.put(b, w);
         }
 
@@ -169,7 +169,7 @@ public class AWTDemo {
             add(closeButton, "South");
 
             windows = new Hashtable<>();
-            buttons = new Vector<>();
+            buttons = new ArrayList<>();
 
             addSubWindow("Buttons", new ButtonsWindow());
             addSubWindow("Cursors", new CursorsWindow());

@@ -40,7 +40,7 @@ package java.awt;
 
 import java.awt.peer.MenuPeer;
 import java.io.Serializable;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
   * This class represents a pull down or tear off menu in Java's AWT.
@@ -66,7 +66,7 @@ public class Menu extends MenuItem implements MenuContainer, Serializable
 /**
   * @serial The actual items in the menu
   */
-private Vector items = new Vector();
+private ArrayList items = new ArrayList();
 
 /**
   * @serial Flag indicating whether or not this menu is a tear off
@@ -191,7 +191,7 @@ count()
 public MenuItem
 getItem(int index)
 {
-  return((MenuItem)items.elementAt(index));
+  return((MenuItem)items.get(index));
 }
 
 /*************************************************************************/
@@ -213,7 +213,7 @@ add(MenuItem item)
   if (item.getLabel().equals(separator.getLabel()))
       item.parent = null;
 
-  items.addElement(item);
+  items.add(item);
   if (item.parent != null)
     {
       item.parent.remove(item);
@@ -261,7 +261,7 @@ insert(MenuItem item, int index)
   if (index < 0)
     throw new IllegalArgumentException("Index is less than zero");
 
-  items.insertElementAt(item, index);
+  items.add(index, item);
 
   //MenuPeer mp = (MenuPeer)getPeer();
   // FIXME: Need to add a peer method here.
@@ -327,7 +327,7 @@ insertSeparator(int index)
 public synchronized void
 remove(int index)
 {
-  items.removeElementAt(index);
+  items.remove(index);
 
   MenuPeer mp = (MenuPeer)getPeer();
   if (mp != null)

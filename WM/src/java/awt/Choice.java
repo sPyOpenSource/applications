@@ -42,7 +42,7 @@ import java.awt.peer.ChoicePeer;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
 import java.io.Serializable;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
   * This class implements a drop down choice list.
@@ -68,7 +68,7 @@ public class Choice extends Component implements ItemSelectable, Serializable
 /**
   * @serial A list of items for the choice box, which can be <code>null</code>.
   */
-private Vector pItems = new Vector();
+private ArrayList pItems = new ArrayList();
 
 /**
   * @serial The index of the selected item in the choice box.
@@ -136,7 +136,7 @@ countItems()
 public String
 getItem(int index)
 {
-  return((String)pItems.elementAt(index));
+  return((String)pItems.get(index));
 }
 
 /*************************************************************************/
@@ -152,7 +152,7 @@ add(String item)
   if (item == null)
     throw new IllegalArgumentException ("item must be non-null");
 
-  pItems.addElement(item);
+  pItems.add(item);
 
   int i = pItems.size () - 1;
   if (peer != null)
@@ -195,7 +195,7 @@ insert(String item, int index)
   if (index > getItemCount ())
     index = getItemCount ();
 
-  pItems.insertElementAt(item, index);
+  pItems.add(index, item);
 
   if (peer != null)
     {
@@ -237,7 +237,7 @@ remove(String item)
 public synchronized void
 remove(int index)
 {
-  pItems.removeElementAt(index);
+  pItems.remove(index);
 
   if (peer != null)
     {
@@ -281,7 +281,7 @@ getSelectedItem()
 {
   return (selectedIndex == -1
 	  ? null
-	  : ((String)pItems.elementAt(selectedIndex)));
+	  : ((String)pItems.get(selectedIndex)));
 }
 
 /*************************************************************************/
@@ -298,7 +298,7 @@ getSelectedObjects()
     return null;
 
   Object[] objs = new Object[1];
-  objs[0] = pItems.elementAt(selectedIndex);
+  objs[0] = pItems.get(selectedIndex);
 
   return(objs);
 }

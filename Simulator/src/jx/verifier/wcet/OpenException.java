@@ -2,7 +2,7 @@ package jx.verifier.wcet;
 
 import jx.verifier.bytecode.*;
 import jx.verifier.*;
-import java.util.Vector;
+import java.util.ArrayList;
 import java.util.Enumeration;
 
 //the same as OpenIfelement, only that every instance of an openException has an id

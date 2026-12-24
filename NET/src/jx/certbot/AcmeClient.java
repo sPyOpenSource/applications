@@ -2,7 +2,7 @@ package jx.certbot;
 
 import java.io.IOException;
 import java.util.Hashtable;
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.net.tls.Base64;
 import jx.net.tls.Bytes;
@@ -131,9 +131,9 @@ final class AcmeClient {
             throw new IOException("the authority gives no address for the order");
         }
         Hashtable order = Json.parse(answer.body);
-        final Vector authorizations = Json.array(order, "authorizations");
+        final ArrayList authorizations = Json.array(order, "authorizations");
         for (int i = 0; i < authorizations.size(); i++) {
-            authorize((String) authorizations.elementAt(i));
+            authorize((String) authorizations.get(i));
         }
         if (authorizations.size() > 0) {
             order = poll("order", orderUrl, "pending");
@@ -202,9 +202,9 @@ final class AcmeClient {
     }
 
     private static Hashtable httpChallenge(Hashtable authorization) {
-        final Vector challenges = Json.array(authorization, "challenges");
+        final ArrayList challenges = Json.array(authorization, "challenges");
         for (int i = 0; i < challenges.size(); i++) {
-            final Hashtable challenge = (Hashtable) challenges.elementAt(i);
+            final Hashtable challenge = (Hashtable) challenges.get(i);
             if ("http-01".equals(Json.string(challenge, "type"))) {
                 return challenge;
             }

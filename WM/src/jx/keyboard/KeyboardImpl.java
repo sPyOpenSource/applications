@@ -17,7 +17,7 @@ import jx.devices.Keyboard;
 import jx.devices.KeyListener;
 
 import java.io.IOException;
-import java.util.Vector;
+import java.util.ArrayList;
 import java.io.OutputStream;
 
 
@@ -303,7 +303,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     private KeyQueue queue = new KeyQueue(256);
     private KeyQueue auxQueue = new KeyQueue(256);
 
-    private Vector keyListeners = new Vector();
+    private ArrayList keyListeners = new ArrayList();
     private OutputStream localEcho;
 
     private Ports ports;
@@ -329,7 +329,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 
     public KeyboardImpl (OutputStream localEcho)
     {
-	; // Debug.out.println ("KeyboardImpl::KeyboardImpl()");
+	// Debug.out.println ("KeyboardImpl::KeyboardImpl()");
 	//if (instance != null) throw new Error("Keyboard already used");
 	//instance = this;
 	this.naming = InitialNaming.getInitialNaming();
@@ -345,13 +345,13 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     @Override
     public void addKeyListener (KeyListener listener)
     {
-	keyListeners.addElement (listener);
+	keyListeners.add (listener);
     }
 
     private void notifyKeyListeners (int scancode)
     {
 	for (int i = 0; i < keyListeners.size (); i++)
-            ((KeyListener) keyListeners.elementAt (i)).keyPressed (scancode);
+            ((KeyListener) keyListeners.get (i)).keyPressed (scancode);
     }
 	
     /** @return false if there is no mouse port */
@@ -386,7 +386,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
                 ok = auxCommand (AUX_ENABLE_DEV);
             }
             absolutePointer = ok && absolute;
-            ; // Debug.out.println (ok ? "PS/2 mouse enabled." : "PS/2 mouse does not answer.");
+            // Debug.out.println (ok ? "PS/2 mouse enabled." : "PS/2 mouse does not answer.");
             if (ok)
             {
                 kbdWriteCmd (AUX_INTS_ON);
@@ -398,7 +398,8 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 	return true;
     }
 
-    /** True when the mouse sends 10-bit absolute positions instead of relative motion. */
+    /** True when the mouse sends 10-bit absolute positions instead of relative motion.
+     * @return  */
     public boolean isAbsolutePointer ()
     {
 	return absolutePointer;
@@ -641,7 +642,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
                     ports.inb (REG_RDWR);
                     if ((status & STAT_AUX_OBUF_FUL) != 0)
                         {
-                            ; // Debug.out.println ("Detected PS/2 Mouse Port.");
+                            // Debug.out.println ("Detected PS/2 Mouse Port.");
                             retval = true;
                         }
                     break;
@@ -720,7 +721,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     
     private void wrCommand(int cb)
     {
-	; // Debug.out.println("wrCommand: " + cb);
+	// Debug.out.println("wrCommand: " + cb);
 	waitForKeyboard();
 	ports.outb_p(REG_CMD, CMD_WRITE);
 	waitForKeyboard();
@@ -769,30 +770,30 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 
     public void init()
     {
-	; // Debug.out.println ("KeyboardImpl.init()");
+	// Debug.out.println ("KeyboardImpl.init()");
 	int c, i;
 
 	// Turn off irq generation and the mouse: a touched touchpad must not disturb the reset
 	kbdWrite (REG_CMD, CMD_MOUSE_DISABLE);
 	wrCommand (CTRL_SCAN | CTRL_INHBOVR | CTRL_SETSYSF | KBD_MODE_DISABLE_MOUSE);
 
-	; // Debug.out.println("ClearBuffer:");
+	// Debug.out.println("ClearBuffer:");
 	clearKbdBuffer();
-	; // Debug.out.println("  OK.");
+	// Debug.out.println("  OK.");
 
-	; // Debug.out.println("Reset:");
+	// Debug.out.println("Reset:");
 	// Go on if the reset fails: the BIOS has set the keyboard up, so it may work nevertheless
 	if (!resetKeyboard())
 	    Debug.out.println("no answer to the keyboard reset");
 
-	; // Debug.out.println("ResetFinish: ");
+	// Debug.out.println("ResetFinish: ");
 	if (!resetKeyboardFinish())
             Debug.out.println("unable to reset keyboard");
 	else
             ; // Debug.out.println("Keyboard reset ok.");
 		 
 	hasAuxiliaryPort = detectAuxiliaryPort ();
-	; // Debug.out.println("PS/2 Mouse available: " + hasAuxiliaryPort);
+	// Debug.out.println("PS/2 Mouse available: " + hasAuxiliaryPort);
 
 	cpuManager.start (cpuManager.createCPUState (new ThreadEntry ()
 	    {
@@ -818,7 +819,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
 		}
 	    }
 	));
-	; // Debug.out.println ("Started IRQ handler.");
+	// Debug.out.println ("Started IRQ handler.");
 
 
 	// Turn on IRQ generation

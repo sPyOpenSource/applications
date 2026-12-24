@@ -67,7 +67,7 @@ class Platform {
     }
 
     void log(String message) {
-        Debug.out.println("WiFi: " + message);
+        //Debug.out.println("WiFi: " + message);
     }
 
     static String hex(int value) {
