@@ -398,6 +398,7 @@ public LargeInteger multiply(LargeInteger other) {
   }
 
   /**
+   * @param a
    * @return the index following the last nonzero element in the given array.
    */
   public static int getEnd(int[] a) {
@@ -407,6 +408,7 @@ public LargeInteger multiply(LargeInteger other) {
   }
 
   /**
+   * @param other
    * @return a 2-element array whose first element is <tt>this / other</tt> 
    * and whose second element is <tt>this % other</tt>.  Thus, if the two 
    * returned values are <tt>q</tt> and <tt>r</tt>, respectively, the following
@@ -528,6 +530,7 @@ public LargeInteger multiply(LargeInteger other) {
   }
 
   /**
+   * @param other
    * @return this LargeInteger raised to the power <var>other</var>.
    * Note that it is very easy to generate an OutOfMemoryError.
    * @throws  ArithmeticException  If <var>other</var> is negative.
@@ -544,6 +547,7 @@ public LargeInteger multiply(LargeInteger other) {
   }
 
   /**
+   * @param exp
    * @return this LargeInteger raised to the power <var>exp</var>.
    * @throws  ArithmeticException  If <var>exp</var> is negative.
    */
@@ -558,6 +562,8 @@ public LargeInteger multiply(LargeInteger other) {
   }
 
   /**
+   * @param a
+   * @param exp
    * @return <var>a</var> raised to the power <var>exp</var>.
    * @throws  ArithmeticException  If <var>exp</var> is negative.
    */
@@ -573,6 +579,9 @@ public LargeInteger multiply(LargeInteger other) {
   }
 
   /**
+   * @param a
+   * @param exp
+   * @param db
    * @return the LargeInteger <var>a<sup>exp</sup></var>, stored in base
    * <var>db</var>.
    * @throws ArithmeticException   If <var>exp</var> is negative.
@@ -589,6 +598,7 @@ public LargeInteger multiply(LargeInteger other) {
   }
 
   /**
+   * @param a
    * @return the product of this LargeInteger and <var>a</var>.
    */
   public LargeInteger multiply(int a) {
@@ -608,6 +618,7 @@ public LargeInteger multiply(LargeInteger other) {
   }
 
   /**
+   * @param a
    * @return an array whose first element is <tt>this / a</tt> and whose
    * second element is <tt>this % a</tt>.
    * @throws ArithmeticException  If <tt>a = 0</tt>.
@@ -657,6 +668,7 @@ public LargeInteger multiply(LargeInteger other) {
   
   /**
    * Compares this LargeInteger with the given Object.
+   * @param other
    * @return a negative integer, zero, or a positive integer as this
    * LargeInteger is less than, equal to, or greater than the specified
    * object.
