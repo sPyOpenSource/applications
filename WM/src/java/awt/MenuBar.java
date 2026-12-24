@@ -42,7 +42,6 @@ import java.awt.peer.MenuBarPeer;
 import java.awt.peer.MenuComponentPeer;
 
 import java.io.Serializable;
-import java.util.Enumeration;
 import java.util.ArrayList;
 
 /**
@@ -176,9 +175,9 @@ add(Menu menu)
 public synchronized void
 remove(int index)
 {
-  Menu m = null;//(Menu) menus.get (index);
-  menus.remove (index);
-  m.removeNotify ();
+  Menu m = (Menu) menus.get(index);
+  menus.remove(index);
+  m.removeNotify();
   m.parent = null;
 
   if (peer != null)
