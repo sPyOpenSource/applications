@@ -11,7 +11,7 @@ import java.awt.image.VolatileImage;
 import java.awt.peer.ComponentPeer;
 import java.awt.peer.ContainerPeer;
 import jx.awt.*;
-import java.util.Vector;
+import java.util.ArrayList;
 import sun.java2d.pipe.Region;
 
 
@@ -29,7 +29,7 @@ public class JXListPeer
     /** Number of characters visible in a text line */
     private final int INITPREFWIDTH = 20;
     
-    private Vector items;
+    private ArrayList items;
     private boolean multipleMode;
     private int cursor;
     private int offset;
@@ -43,7 +43,7 @@ public class JXListPeer
     public JXListPeer(List parent, JXToolkit toolkit) {
 	super(toolkit, parent);
 	setMultipleMode(parent.isMultipleMode());
-	items = new Vector();
+	items = new ArrayList();
 	for (int i = 0; i < parent.getItemCount(); i++)
 	    add(parent.getItem(i), i);
 	bar = new InternalScrollbar(this, toolkit);
@@ -265,11 +265,11 @@ public class JXListPeer
 	    if (selected) {
 		// delete old selections
 		for (int i = 0; i < items.size(); i++)
-		    if (i != index && ((JXListElement) items.elementAt(i)).selected)
-			((JXListElement) items.elementAt(i)).selected = false;
+		    if (i != index && ((JXListElement) items.get(i)).selected)
+			((JXListElement) items.get(i)).selected = false;
 	    } else {
 		// reselect unselected item
-		((JXListElement) items.elementAt(index)).selected = true;
+		((JXListElement) items.get(index)).selected = true;
 	    }
 	}
     }
@@ -278,7 +278,7 @@ public class JXListPeer
      * Flips the selection state of the chosen list entry.
      */
     private void flipSelection(int index) {
-	if (((JXListElement) items.elementAt(index)).selected)
+	if (((JXListElement) items.get(index)).selected)
 	    deselect(index);
 	else
 	    select(index);
@@ -289,14 +289,14 @@ public class JXListPeer
 	if (items.size() > 0) {
 	    queue = toolkit.getSystemEventQueue();
 	    queue.postEvent(new ActionEvent(parent, ActionEvent.ACTION_PERFORMED,
-					    ((JXListElement) items.elementAt(index)).text,
+					    ((JXListElement) items.get(index)).text,
 					    0));
 	}
     }
 
     /** Sends an item event. */
     private void sendItemEvent(int index) {
-	int newState = (((JXListElement) items.elementAt(index)).selected)
+	int newState = (((JXListElement) items.get(index)).selected)
 	    ? ItemEvent.SELECTED
 	    : ItemEvent.DESELECTED;
 	queue = toolkit.getSystemEventQueue();
@@ -313,9 +313,9 @@ public class JXListPeer
     public void add(String item, int index) {
 	JXListElement l = new JXListElement(item);
 	if (index == -1 || index >= items.size())
-	    items.addElement(l);
+	    items.add(l);
 	else
-	    items.insertElementAt(l, index);
+	    items.add(index, l);
     }
 
     public void addItem(String item, int index) {
@@ -324,17 +324,17 @@ public class JXListPeer
 
     public void delItems(int start_index, int end_index) {
 	for (int i = end_index; i >= start_index; i--)
-	    items.removeElementAt(i);
+	    items.remove(i);
     }
     
     public void select(int index) {
-	((JXListElement) items.elementAt(index)).selected = true;
+	((JXListElement) items.get(index)).selected = true;
 	validateSelection(index, true);
 	sendItemEvent(index);
     }
     
     public void deselect(int index) {
-	((JXListElement) items.elementAt(index)).selected = false;
+	((JXListElement) items.get(index)).selected = false;
 	validateSelection(index, false);
 	sendItemEvent(index);
     }
@@ -343,14 +343,14 @@ public class JXListPeer
 	// find number of selected rows
 	int count = 0;
 	for (int i = 0; i < items.size(); i++)
-	    if (((JXListElement) items.elementAt(i)).selected)
+	    if (((JXListElement) items.get(i)).selected)
 		count++;
 	// create result array
 	int[] selected = new int[count];
 	// fill array
 	count = 0;
 	for (int i = 0; i < items.size(); i++)
-	    if (((JXListElement) items.elementAt(i)).selected) {
+	    if (((JXListElement) items.get(i)).selected) {
 		selected[count] = i;
 		count++;
 	    }
@@ -371,7 +371,7 @@ public class JXListPeer
     }
 
     public void removeAll() {
-	items = new Vector();
+	items = new ArrayList();
 	cursor = 0;
 	offset = 0;
 	markStart = -1;
@@ -405,7 +405,7 @@ public class JXListPeer
 	int end = heightToRows(height - 2 * BORDER);
 	int y = BORDER;
 	for (int i = offset; (i < offset + end) && (i < items.size()); i++) {
-	    JXListElement l = (JXListElement) items.elementAt(i);
+	    JXListElement l = (JXListElement) items.get(i);
 	    if (l.selected) {
 		g.setColor(JXColors.menuSelBgColor);
 		g.fillRect(BORDER, y, width - bar.getPrefWidth() - 2 * BORDER - 1, CHARHEIGHT);

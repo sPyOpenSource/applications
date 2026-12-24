@@ -25,7 +25,7 @@ public class JXTextAreaPeer
     private InternalScrollbar rightBar;
     private InternalScrollbar lowerBar;
 
-    private Vector textStrings;
+    private ArrayList textStrings;
     private int lastRightArea;
     private int lastLowerArea;
     private int lastRightPressed;
@@ -208,12 +208,12 @@ public class JXTextAreaPeer
 	int x = 0;
 	int y = 0;
 	for (int i = 0; i < textStrings.size(); i++) {
-	    if (count <= caretPosition && count + ((String) textStrings.elementAt(i)).length() >= caretPosition) {
+	    if (count <= caretPosition && count + ((String) textStrings.get(i)).length() >= caretPosition) {
 		x = caretPosition - count;
 		break;
 	    }
 	    y++;
-	    count += ((String) textStrings.elementAt(i)).length() + 1;
+	    count += ((String) textStrings.get(i)).length() + 1;
 	}
 	// adjust offset
 	if (offsetX > x)
@@ -269,7 +269,7 @@ public class JXTextAreaPeer
 	int nRows = 0;
 	int nColumns = 0;
 	for (int i = 0; i < textStrings.size(); i++) {
-	    int l = ((String) textStrings.elementAt(i)).length();
+	    int l = ((String) textStrings.get(i)).length();
 	    if (l > nColumns)
 		nColumns = l;
 	}
@@ -314,10 +314,10 @@ public class JXTextAreaPeer
     protected void handleTextAltered() {
 	// Cut text buffer into its text lines. This should
 	// improve performance and resource handling.
-	textStrings = new Vector();
+	textStrings = new ArrayList();
 	StringTokenizer st = new StringTokenizer(text.toString(), newline);
 	while (st.hasMoreTokens())
-	    textStrings.addElement(st.nextToken());
+	    textStrings.add(st.nextToken());
     }
 
     public void dispose() {
@@ -402,7 +402,7 @@ public class JXTextAreaPeer
 	boolean selecting = false;
 	boolean endSelect = false;
 	for (int index = 0; index < textStrings.size(); index++) {
-	    String s = ((String) textStrings.elementAt(index));
+	    String s = ((String) textStrings.get(index));
 	    if (y + CHARHEIGHT > BORDER && y < textSpace.height - BORDER && x + textWidth(s) > BORDER) {
 		if (disabled)
 		    g.setColor(JXColors.disabledTextColor);

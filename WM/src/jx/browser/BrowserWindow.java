@@ -1,6 +1,6 @@
 package jx.browser;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.devices.fb.PixelPoint;
 import jx.devices.fb.PixelRect;
@@ -60,7 +60,7 @@ final class BrowserWindow extends WWindow {
     }
 
     private final String home;
-    private final Vector history = new Vector();
+    private final ArrayList history = new ArrayList();
     private String current;
     private HtmlDocument document = HtmlDocument.message("", "");
     private HtmlDocument.Line[] lines = new HtmlDocument.Line[0];
@@ -95,7 +95,7 @@ final class BrowserWindow extends WWindow {
     /** Button rect for hit testing (set during drawRun) */
     private int hoverButtonX, hoverButtonY, hoverButtonW, hoverButtonH;
     /** Htmx auto-load queue: String[]{url, target, swap} */
-    private final Vector hmxAutoLoadQueue = new Vector();
+    private final ArrayList hmxAutoLoadQueue = new ArrayList();
     private int hmxAutoLoadIndex;
 
     BrowserWindow(PixelRect frame, String home) {
@@ -113,7 +113,7 @@ final class BrowserWindow extends WWindow {
 
     private void open(String url, boolean addToHistory) {
         if (addToHistory && current != null && !current.equals(url)) {
-            history.addElement(current);
+            history.add(current);
         }
         current = url;
         address = url;
@@ -203,8 +203,8 @@ final class BrowserWindow extends WWindow {
 
     private void back() {
         if (!history.isEmpty()) {
-            final String url = (String) history.lastElement();
-            history.removeElementAt(history.size() - 1);
+            final String url = (String) history.get(history.size() - 1);
+            history.remove(history.size() - 1);
             if (debug) {
                 Debug.out.println("BrowserWindow: back to " + url);
             }
@@ -285,7 +285,7 @@ final class BrowserWindow extends WWindow {
             String id = target.substring(1);
             int[] range = document.findItemsRangeById(id);
             if (range != null) {
-                Vector newItems = incoming.getItems();
+                ArrayList newItems = incoming.getItems();
                 if ("outerHTML".equalsIgnoreCase(swap)) {
                     // Replace the target element and its contents: replace range with new items
                     document.replaceRange(range[0], range[1], newItems);
@@ -324,20 +324,20 @@ final class BrowserWindow extends WWindow {
 
     /** After a page loads, process hx-trigger="load" elements for auto-fetch. */
     private void processHtmxAutoLoad() {
-        hmxAutoLoadQueue.removeAllElements();
+        hmxAutoLoadQueue.clear();
         hmxAutoLoadIndex = 0;
         if (document == null) {
             return;
         }
-        Vector items = document.getItems();
+        ArrayList items = document.getItems();
         for (int k = 0; k < items.size(); k++) {
-            HtmlDocument.Item item = (HtmlDocument.Item) items.elementAt(k);
+            HtmlDocument.Item item = (HtmlDocument.Item) items.get(k);
             if (item.isHmx && "load".equalsIgnoreCase(item.hmxTrigger)
                     && item.href != null && item.href.length() > 0) {
                 // Deduplicate by URL
                 boolean dup = false;
                 for (int m = 0; m < hmxAutoLoadQueue.size(); m++) {
-                    String[] e = (String[]) hmxAutoLoadQueue.elementAt(m);
+                    String[] e = (String[]) hmxAutoLoadQueue.get(m);
                     if (e[0].equals(item.href)) {
                         dup = true;
                         break;
@@ -349,7 +349,7 @@ final class BrowserWindow extends WWindow {
                         item.hmxTarget != null ? item.hmxTarget : "body",
                         item.hmxSwap != null ? item.hmxSwap : "innerHTML"
                     };
-                    hmxAutoLoadQueue.addElement(entry);
+                    hmxAutoLoadQueue.add(entry);
                     if (debug) {
                         Debug.out.println("BrowserWindow: auto-load queued " + entry[0]
                             + " target=" + entry[1]);
@@ -367,7 +367,7 @@ final class BrowserWindow extends WWindow {
         if (hmxAutoLoadIndex >= hmxAutoLoadQueue.size()) {
             return;
         }
-        String[] entry = (String[]) hmxAutoLoadQueue.elementAt(hmxAutoLoadIndex++);
+        String[] entry = (String[]) hmxAutoLoadQueue.get(hmxAutoLoadIndex++);
         htmxLoad(entry[0], entry[1], entry[2]);
     }
 

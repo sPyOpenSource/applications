@@ -1,6 +1,6 @@
 package jx.browser;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 /** Parses a CSS stylesheet into CssRule objects. Handles comments, comma-separated
  *  selectors and simple selectors: type, .class, #id, * and space-separated
@@ -9,7 +9,7 @@ final class CssParser {
 
     /** Parse CSS text into an array of rules. */
     static CssRule[] parse(String css) {
-        Vector rules = new Vector();
+        ArrayList rules = new ArrayList();
         int i = 0;
         int n = css.length();
         while (i < n) {
@@ -47,13 +47,13 @@ final class CssParser {
                 CssRule rule = new CssRule(sel, 8);
                 parseDeclarations(decls, rule);
                 if (rule.count > 0) {
-                    rules.addElement(rule);
+                    rules.add(rule);
                 }
             }
         }
         CssRule[] out = new CssRule[rules.size()];
         for (int k = 0; k < out.length; k++) {
-            out[k] = (CssRule) rules.elementAt(k);
+            out[k] = (CssRule) rules.get(k);
         }
         return out;
     }
@@ -73,7 +73,7 @@ final class CssParser {
 
     /** Split a selector list on commas that are not inside () or []. */
     private static String[] splitSelectors(String s) {
-        Vector v = new Vector();
+        ArrayList v = new ArrayList();
         int start = 0;
         int depth = 0;
         for (int i = 0; i < s.length(); i++) {
@@ -83,22 +83,22 @@ final class CssParser {
             } else if (c == ')' || c == ']') {
                 depth--;
             } else if (c == ',' && depth == 0) {
-                v.addElement(s.substring(start, i));
+                v.add(s.substring(start, i));
                 start = i + 1;
             }
         }
-        v.addElement(s.substring(start));
+        v.add(s.substring(start));
         String[] out = new String[v.size()];
         for (int k = 0; k < out.length; k++) {
-            out[k] = (String) v.elementAt(k);
+            out[k] = (String) v.get(k);
         }
         return out;
     }
 
     /** Fill a rule's declarations from a declaration block string. */
     private static void parseDeclarations(String decls, CssRule rule) {
-        Vector names = new Vector();
-        Vector values = new Vector();
+        ArrayList names = new ArrayList();
+        ArrayList values = new ArrayList();
         int i = 0;
         int n = decls.length();
         while (i < n) {
@@ -119,16 +119,16 @@ final class CssParser {
             String value = decls.substring(i, semi).trim();
             i = semi + 1;
             if (name.length() > 0) {
-                names.addElement(name);
-                values.addElement(value);
+                names.add(name);
+                values.add(value);
             }
         }
         rule.names = new String[names.size()];
         rule.values = new String[names.size()];
         rule.count = names.size();
         for (int k = 0; k < names.size(); k++) {
-            rule.names[k] = (String) names.elementAt(k);
-            rule.values[k] = (String) values.elementAt(k);
+            rule.names[k] = (String) names.get(k);
+            rule.values[k] = (String) values.get(k);
         }
     }
 }

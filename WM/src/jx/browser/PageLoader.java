@@ -3,7 +3,7 @@ package jx.browser;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
-import java.util.Vector;
+import java.util.ArrayList;
 
 import jx.fs.FS;
 import jx.net.tls.Bytes;
@@ -191,13 +191,13 @@ final class PageLoader implements Runnable {
      *  relative to the current file's directory on the USB stick, and return the
      *  combined CSS rules. */
     private CssRule[] loadFileStyleSheets(String html, String currentFile, FS fs) {
-        Vector urls = extractStyleSheetUrls(html, currentFile);
+        ArrayList urls = extractStyleSheetUrls(html, currentFile);
         if (debug) {
             Debug.out.println("PageLoader: found " + urls.size() + " stylesheet(s) for file: " + currentFile);
         }
         StringBuffer allCss = new StringBuffer();
         for (int k = 0; k < urls.size(); k++) {
-            String resolved = (String) urls.elementAt(k);
+            String resolved = (String) urls.get(k);
             if (debug) {
                 Debug.out.println("PageLoader: reading stylesheet " + resolved);
             }
@@ -368,13 +368,13 @@ final class PageLoader implements Runnable {
     /** Fetch every <link rel="stylesheet" href="..."> referenced in html, resolved
      *  relative to base, and return the combined CSS rules. */
     private CssRule[] loadStyleSheets(String html, String base) {
-        Vector urls = extractStyleSheetUrls(html, base);
+        ArrayList urls = extractStyleSheetUrls(html, base);
         if (debug) {
             Debug.out.println("PageLoader: found " + urls.size() + " stylesheet(s) for " + base);
         }
         StringBuffer allCss = new StringBuffer();
         for (int k = 0; k < urls.size(); k++) {
-            String cssUrl = (String) urls.elementAt(k);
+            String cssUrl = (String) urls.get(k);
             if (debug) {
                 Debug.out.println("PageLoader: fetching stylesheet " + cssUrl);
             }
@@ -414,8 +414,8 @@ final class PageLoader implements Runnable {
     }
 
     /** Extract stylesheet URLs from HTML, resolved relative to base. */
-    private static Vector extractStyleSheetUrls(String html, String base) {
-        Vector urls = new Vector();
+    private static ArrayList extractStyleSheetUrls(String html, String base) {
+        ArrayList urls = new ArrayList();
         int i = 0;
         while (i < html.length()) {
             int link = html.indexOf("<link", i);
@@ -431,7 +431,7 @@ final class PageLoader implements Runnable {
             if ("stylesheet".equalsIgnoreCase(rel)) {
                 String href = HtmlDocument.attribute(tag, "href");
                 if (href != null && href.length() > 0) {
-                    urls.addElement(Url.resolve(base, href));
+                    urls.add(Url.resolve(base, href));
                 }
             }
             i = end + 1;

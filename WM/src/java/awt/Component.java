@@ -40,7 +40,7 @@ import java.awt.event.*;
 import java.awt.image.*;
 import java.io.PrintStream;
 import java.io.PrintWriter;
-import java.util.Vector;
+import java.util.ArrayList;
 import java.awt.peer.ComponentPeer;
 import java.awt.peer.LightweightPeer;
 
@@ -115,7 +115,7 @@ public abstract class Component implements ImageObserver, MenuContainer,
   boolean valid;
   boolean hasFocus;
   //DropTarget dropTarget;
-  Vector popups;
+  ArrayList popups;
   String name;
   boolean nameExplicitlySet;
   Dimension minSize;
@@ -1704,16 +1704,16 @@ public abstract class Component implements ImageObserver, MenuContainer,
 	if (! EventListener.class.isAssignableFrom(listenerType))
 	throw new ClassCastException();
 	
-	Vector v = new Vector();
+	ArrayList v = new ArrayList();
 	if (el != null)
 	getListenerList (el, v);    
 	EventListener[] el_a = (EventListener[]) Array.newInstance(listenerType, 
 	v.size());
-	v.copyInto(el_a);
+	v.toArray(el_a);
 	return el_a;
 	}
 	
-	static void getListenerList(EventListener el, Vector v)
+	static void getListenerList(EventListener el, ArrayList v)
 	{
 	if (el instanceof AWTEventMulticaster)
 	{
@@ -1722,7 +1722,7 @@ public abstract class Component implements ImageObserver, MenuContainer,
 	getListenerList(mc.b, v);
 	}
 	else
-	v.addElement(el);      
+	v.add(el);      
 	}*/
 
   // The input method framework is currently unimplemented.  
@@ -2210,7 +2210,7 @@ public abstract class Component implements ImageObserver, MenuContainer,
     // their peers
     if (popups != null)
 	for (int i = 0; i < popups.size(); i++)
-	    ((PopupMenu) popups.elementAt(i)).addNotify();
+	    ((PopupMenu) popups.get(i)).addNotify();
 
     /* Now that all the children has gotten their peers, we should
        have the event mask needed for this component and its
@@ -2241,7 +2241,7 @@ public abstract class Component implements ImageObserver, MenuContainer,
     // their peers
     if (popups != null)
 	for (int i = 0; i < popups.size(); i++)
-	    ((PopupMenu) popups.elementAt(i)).removeNotify();
+	    ((PopupMenu) popups.get(i)).removeNotify();
 
   }
   
@@ -2332,18 +2332,18 @@ public abstract class Component implements ImageObserver, MenuContainer,
     public synchronized void add(PopupMenu popup)
     {
 	if (popups == null)
-	    popups = new Vector();
-	popups.addElement(popup);
+	    popups = new ArrayList();
+	popups.add(popup);
     }
 
   /**
    * Removes the specified popup menu from this component.
    *
-   * @param menu The popup menu to remove.
+   * @param popup The popup menu to remove.
    */
     public synchronized void remove(MenuComponent popup)
     {
-	popups.removeElement(popup);
+	popups.remove(popup);
     }
     
   /**

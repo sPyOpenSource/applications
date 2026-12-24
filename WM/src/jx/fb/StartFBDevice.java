@@ -4,7 +4,7 @@ import jx.zero.*;
 import jx.devices.*;
 import jx.devices.fb.*;
 
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * Query all framebuffer drivers for a device.
@@ -30,14 +30,14 @@ public class StartFBDevice {
 	    String libName = args[i++];
 	    Debug.out.println("Trying class " + className + " in component " + libName);
 
-	    Vector dargs = new Vector();
+	    ArrayList dargs = new ArrayList();
 	    while(! args[i].equals("null")) {
 		Debug.out.println("DRIVER ARG: "+args[i]);
-		dargs.addElement(args[i++]);
+		dargs.add(args[i++]);
 	    }
 	    i++;
 	    String[] devargs = new String [dargs.size()]; 
-	    dargs.copyInto(devargs);
+	    dargs.toArray(devargs);
 
 	    componentManager.load(libName);
 	    try {

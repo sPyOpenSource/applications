@@ -44,7 +44,7 @@ import java.awt.event.ActionListener;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
 import java.awt.peer.ListPeer;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
   * Class that implements a listbox widget
@@ -72,7 +72,7 @@ public class List extends Component implements ItemSelectable, Serializable
 /**
   * @serial The items in the list.
   */
-private Vector items = new Vector();
+private ArrayList items = new ArrayList();
 
 /**
   * @serial Indicates whether or not multiple items can be selected
@@ -195,7 +195,7 @@ getItems()
 {
   String[] l_items = new String[getItemCount()];
  
-  items.copyInto(l_items);
+  items.toArray(l_items);
   return(l_items);
 }
 
@@ -211,7 +211,7 @@ getItems()
 public String
 getItem(int index)
 {
-  return((String)items.elementAt(index));
+  return((String)items.get(index));
 }
 
 /*************************************************************************/
@@ -472,9 +472,9 @@ public void
 add(String item, int index)
 {
   if ((index == -1) || (index >= items.size()))
-    items.addElement(item);
+    items.add(item);
   else
-    items.insertElementAt(item, index);
+    items.add(index, item);
 
   if (peer != null)
     {
@@ -529,7 +529,7 @@ delItem(int index) throws IllegalArgumentException
 public void
 remove(int index) throws IllegalArgumentException
 {
-  items.removeElementAt (index);
+  items.remove (index);
   if (peer != null)
     {
       ListPeer l = (ListPeer) peer;
@@ -560,7 +560,7 @@ delItems(int start, int end) throws IllegalArgumentException
 
   // We must run the loop in reverse direction.
   for (int i = end; i >= start; --i)
-    items.removeElementAt (i);
+    items.remove (i);
   if (peer != null)
     {
       ListPeer l = (ListPeer) peer;
@@ -690,7 +690,7 @@ getSelectedItem()
   if (index == -1)
     return(null);
 
-  return((String)items.elementAt(index));
+  return((String)items.get(index));
 }
 
 /*************************************************************************/
@@ -710,7 +710,7 @@ getSelectedItems()
   String[] retvals = new String[indexes.length];
   if (retvals.length > 0)
     for (int i = 0 ; i < retvals.length; i++)
-       retvals[i] = (String)items.elementAt(indexes[i]);
+       retvals[i] = (String)items.get(indexes[i]);
 
   return(retvals);
 }
@@ -733,7 +733,7 @@ getSelectedObjects()
   Object[] retvals = new Object[indexes.length];
   if (retvals.length > 0)
     for (int i = 0 ; i < retvals.length; i++)
-       retvals[i] = items.elementAt(indexes[i]);
+       retvals[i] = items.get(indexes[i]);
 
   return(retvals);
 }

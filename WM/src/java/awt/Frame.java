@@ -41,7 +41,7 @@ package java.awt;
 import java.awt.peer.FramePeer;
 import java.io.Serializable;
 import java.util.Enumeration;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
   * This class is a top-level window with a title bar and window
@@ -169,7 +169,7 @@ private MenuBar menuBar;
 /**
   * @serial A list of other top-level windows owned by this window.
   */
-Vector ownedWindows = new Vector();
+ArrayList ownedWindows = new ArrayList();
 
 /**
   * @serial Indicates whether or not this frame is resizable.
@@ -424,12 +424,10 @@ addNotify()
 public void
 dispose()
 {
-    Enumeration e = ownedWindows.elements();
-    while(e.hasMoreElements())
-	{
-	    Window w = (Window)e.nextElement();
-	    w.dispose();
-	}
+    for (Object o : ownedWindows) {
+	Window w = (Window) o;
+	w.dispose();
+    }
     
     super.dispose();
 }

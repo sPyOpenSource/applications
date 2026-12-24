@@ -18,8 +18,8 @@ public class JXMenuBarPeer
     private final int BORDER = 2;
 
     private Menu currentMenu;
-    private Vector menus;
-    private Vector menuSizes;
+    private ArrayList menus;
+    private ArrayList menuSizes;
     private Menu helpMenu;
     private int barHeight;
     private int barWidth;
@@ -30,8 +30,8 @@ public class JXMenuBarPeer
     /** Creates a new JXMenuBarPeer instance */
     public JXMenuBarPeer(MenuBar parent, JXToolkit toolkit) {
 	super(parent, toolkit);
-	menus = new Vector();
-	menuSizes = new Vector();
+	menus = new ArrayList();
+	menuSizes = new ArrayList();
 	// import all menus added until now, including the help menu
 	for (int i = 0; i < parent.getMenuCount(); i++)
 	    addMenu(parent.getMenu(i));
@@ -107,13 +107,13 @@ public class JXMenuBarPeer
 	if (downwards) {
 	    do {
 		i = (i + 1) % menus.size();
-		m = (Menu) menus.elementAt(i);
+		m = (Menu) menus.get(i);
 	    } while (i != start && !m.isEnabled());
 	    return ((m.isEnabled()) ? m : null);
 	} else {
 	    do {
 		i = (i == 0) ? (menus.size() - 1) : (i - 1);
-		m = (Menu) menus.elementAt(i);
+		m = (Menu) menus.get(i);
 	    } while (i != start && !m.isEnabled());
 	    return ((m.isEnabled()) ? m : null);
 	}
@@ -167,8 +167,8 @@ public class JXMenuBarPeer
 	paintMenuBackground(g);
 	// draw every entry
 	for (int i = 0; i < menus.size(); i++) {
-	    Menu m = (Menu) menus.elementAt(i);
-	    Rectangle r = (Rectangle) menuSizes.elementAt(i);
+	    Menu m = (Menu) menus.get(i);
+	    Rectangle r = (Rectangle) menuSizes.get(i);
 	    g.setClip(r);
 	    paintMenuEntry(g, m, r, (m == aktMenu));
 	}
@@ -177,9 +177,9 @@ public class JXMenuBarPeer
     /** Gets the menu bar entry currently lying under (mx, my). */
     public Menu getMenuEntry(int mx, int my) {
 	for (int i = 0; i < menuSizes.size(); i++) {
-	    Rectangle r = (Rectangle) menuSizes.elementAt(i);
-	    if (r.contains(mx, my) && isSelectable((Menu) menus.elementAt(i)))
-		return ((Menu) menus.elementAt(i));
+	    Rectangle r = (Rectangle) menuSizes.get(i);
+	    if (r.contains(mx, my) && isSelectable((Menu) menus.get(i)))
+		return ((Menu) menus.get(i));
 	}
 	return null;
     }
@@ -210,8 +210,8 @@ public class JXMenuBarPeer
 	// being set in a line (--> infinite loop!)
 	for (int i = 0; i < menuSizes.size(); i++)
 	    // the help menu entry is not laid out!
-	    if (menus.elementAt(i) != helpMenu) {
-		Rectangle r = (Rectangle) menuSizes.elementAt(i);
+	    if (menus.get(i) != helpMenu) {
+		Rectangle r = (Rectangle) menuSizes.get(i);
 		if (once && (x + r.width > width)) {
 		    y += menuHeight();
 		    x = 0;
@@ -232,7 +232,7 @@ public class JXMenuBarPeer
 	if (index == -1)
 	    return null;
 	else
-	    return ((Rectangle) menuSizes.elementAt(index));
+	    return ((Rectangle) menuSizes.get(index));
     }
     
     /** Gets the width in pixels of the string. */
@@ -252,8 +252,8 @@ public class JXMenuBarPeer
     public void addMenu(Menu m) {
 	// add only if not yet added
 	if (!menus.contains(m)) {
-	    menus.addElement(m);
-	    menuSizes.addElement(new Rectangle(0, 0,
+	    menus.add(m);
+	    menuSizes.add(new Rectangle(0, 0,
 					       menuWidth(m.getLabel()),
 					       menuHeight()));
 	}
@@ -267,7 +267,7 @@ public class JXMenuBarPeer
     }
     
     public void delMenu(int index) {
-	if (menus.elementAt(index) == helpMenu)
+	if (menus.get(index) == helpMenu)
 	    helpMenu = null;
 	menus.remove(index);
 	menuSizes.remove(index);

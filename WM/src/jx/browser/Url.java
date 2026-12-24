@@ -188,7 +188,7 @@ final class Url {
         if (path.length() == 0 || path.charAt(0) != '/') {
             path = "/" + path;
         }
-        final java.util.Vector parts = new java.util.Vector();
+        final java.util.ArrayList parts = new java.util.ArrayList();
         int i = 1;
         while (i <= path.length()) {
             int j = path.indexOf('/', i);
@@ -198,16 +198,16 @@ final class Url {
             final String part = path.substring(i, j);
             if (part.equals("..")) {
                 if (!parts.isEmpty()) {
-                    parts.removeElementAt(parts.size() - 1);
+                    parts.remove(parts.size() - 1);
                 }
             } else if (!part.equals(".") && !(part.length() == 0 && j < path.length())) {
-                parts.addElement(part);
+                parts.add(part);
             }
             i = j + 1;
         }
         final StringBuffer b = new StringBuffer(root);
         for (int k = 0; k < parts.size(); k++) {
-            b.append('/').append((String) parts.elementAt(k));
+            b.append('/').append((String) parts.get(k));
         }
         final boolean dir = path.endsWith("/") || path.endsWith("/.") || path.endsWith("/..");
         if (parts.isEmpty() || (dir && !b.toString().endsWith("/"))) {

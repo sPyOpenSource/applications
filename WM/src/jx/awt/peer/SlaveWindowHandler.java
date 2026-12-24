@@ -12,12 +12,12 @@ import jx.awt.*;
  */
 public class SlaveWindowHandler {
 
-    /** The Vector containing all registered windows */
-    private Vector windows;
+    /** The ArrayList containing all registered windows */
+    private ArrayList windows;
 
     /** Creates a new SlaveWindowHandler instance */
     public SlaveWindowHandler() {
-	windows = new Vector();
+	windows = new ArrayList();
     }
 
 
@@ -25,7 +25,7 @@ public class SlaveWindowHandler {
     /** Registers a mother window to be handled when it closes. */
     public void registerWindow(JXComponentPeer peer) {
 	if (peer != null)
-	    windows.addElement(peer);
+	    windows.add(peer);
     }
 
     /** Tells whether there are registered windows or not */
@@ -39,9 +39,9 @@ public class SlaveWindowHandler {
      * the mother window is unregistered.
      */
     public void performCloseOperation() {
-	while (windows.size() > 0) {
-	    if (windows.firstElement() instanceof JXChoicePeer)
-		((JXChoicePeer) windows.firstElement()).abortChoice();
+	while (!windows.isEmpty()) {
+	    if (windows.get(0) instanceof JXChoicePeer)
+		((JXChoicePeer) windows.get(0)).abortChoice();
 	    windows.remove(0);
 	}
     }

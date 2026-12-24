@@ -17,7 +17,7 @@ import jx.devices.Keyboard;
 import jx.devices.KeyListener;
 
 import java.io.IOException;
-import java.util.Vector;
+import java.util.ArrayList;
 import java.io.OutputStream;
 
 
@@ -303,7 +303,7 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     private KeyQueue queue = new KeyQueue(256);
     private KeyQueue auxQueue = new KeyQueue(256);
 
-    private Vector keyListeners = new Vector();
+    private ArrayList keyListeners = new ArrayList();
     private OutputStream localEcho;
 
     private Ports ports;
@@ -345,13 +345,13 @@ public class KeyboardImpl implements Keyboard, FirstLevelIrqHandler, Service
     @Override
     public void addKeyListener (KeyListener listener)
     {
-	keyListeners.addElement (listener);
+	keyListeners.add (listener);
     }
 
     private void notifyKeyListeners (int scancode)
     {
 	for (int i = 0; i < keyListeners.size (); i++)
-            ((KeyListener) keyListeners.elementAt (i)).keyPressed (scancode);
+            ((KeyListener) keyListeners.get (i)).keyPressed (scancode);
     }
 	
     /** @return false if there is no mouse port */

@@ -43,7 +43,7 @@ import java.awt.peer.MenuComponentPeer;
 
 import java.io.Serializable;
 import java.util.Enumeration;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
   * This class implements a menu bar in the AWT system.
@@ -76,7 +76,7 @@ private Menu helpMenu;
 /**
   * @serial The menus contained in this menu bar.
   */
-private Vector menus = new Vector();
+private ArrayList menus = new ArrayList();
 
 /*************************************************************************/
 
@@ -155,7 +155,7 @@ add(Menu menu)
     menu.parent.remove (menu);
 
   menu.parent = this;
-  menus.addElement(menu);
+  menus.add(menu);
 
   if (peer != null)
     {
@@ -246,7 +246,7 @@ countMenus()
 public Menu
 getMenu(int index)
 {
-  return((Menu)menus.elementAt(index));
+  return((Menu)menus.get(index));
 }
 
 /*************************************************************************/
@@ -279,20 +279,17 @@ removeNotify()
   *
   * @return A list of all shortcuts for the menus in this menu bar.
   */
-public synchronized Enumeration
+public synchronized ArrayList
 shortcuts()
 {
-  Vector shortcuts = new Vector();
-  Enumeration e = menus.elements();
+  ArrayList shortcuts = new ArrayList();
+  for (Object o : menus) {
+    Menu menu = (Menu) o;
+    if (menu.getShortcut() != null)
+      shortcuts.add(menu.getShortcut());
+  }
 
-  while (e.hasMoreElements())
-    {
-      Menu menu = (Menu)e.nextElement();
-      if (menu.getShortcut() != null)
-        shortcuts.addElement(menu.getShortcut());
-    }
-
-  return(shortcuts.elements());
+  return shortcuts;
 }
 
 /*************************************************************************/
@@ -308,15 +305,12 @@ shortcuts()
 public MenuItem
 getShortcutMenuItem(MenuShortcut shortcut)
 {
-  Enumeration e = menus.elements();
-
-  while (e.hasMoreElements())
-    {
-      Menu menu = (Menu)e.nextElement();
-      MenuShortcut s = menu.getShortcut();
-      if ((s != null) && (s.equals(shortcut)))
-        return(menu);
-    }
+  for (Object o : menus) {
+    Menu menu = (Menu) o;
+    MenuShortcut s = menu.getShortcut();
+    if ((s != null) && (s.equals(shortcut)))
+      return(menu);
+  }
 
   return(null);
 }

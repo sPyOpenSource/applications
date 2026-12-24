@@ -3,7 +3,7 @@ package jx.wm;
 import jx.collections.*;
 import jx.zero.*;
 import jx.devices.fb.*;
-import java.util.Vector;
+import java.util.ArrayList;
 import jx.wm.message.*;
 
 class ClippingRect
@@ -1589,10 +1589,10 @@ public class WView
 					cRegion.makeEmpty ();
 					continue;
 				}
-				Vector cVector = new Vector (nCount);
+				ArrayList cArrayList = new ArrayList (nCount);
 				for (int i = 0; i < nCount; i++)
-					cVector.addElement (acClips[i]);
-				QuickSort qsort = new QuickSort (new SortCmp(), cVector);
+					cArrayList.add (acClips[i]);
+				QuickSort qsort = new QuickSort (new SortCmp(), cArrayList);
 				//qsort (acClips, nCount, sizeof (ClipRect), SortCmp);
 				
 				for (int i = 0; i < nCount; ++i)

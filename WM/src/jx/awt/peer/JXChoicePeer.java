@@ -33,7 +33,7 @@ public class JXChoicePeer
     
     private int selectedIndex;
     private int tempIndex;
-    private Vector items;
+    private ArrayList items;
     private boolean windowOpen;
     private JXChoiceConnector connector;
     private Rectangle windowSize;
@@ -49,7 +49,7 @@ public class JXChoicePeer
     /** Creates a new JXChoicePeer instance */
     public JXChoicePeer(Choice parent, JXToolkit toolkit) {
 	super(toolkit, parent);
-	items = new Vector();
+	items = new ArrayList();
 	for (int i = 0; i < parent.getItemCount(); i++)
 	    add(parent.getItem(i), i);
 	select(parent.getSelectedIndex());
@@ -193,7 +193,7 @@ public class JXChoicePeer
     private int getPrefWidth() {
 	int w = 0;
 	for (int i = 0; i < items.size(); i++) {
-	    int l = CHARWIDTH * ((String) items.elementAt(i)).length();
+	    int l = CHARWIDTH * ((String) items.get(i)).length();
 	    if (w < l)
 		w = l;
 	}
@@ -236,7 +236,7 @@ public class JXChoicePeer
 	queue = toolkit.getSystemEventQueue();
 	queue.postEvent(new ItemEvent((ItemSelectable) parent,
 				      ItemEvent.ITEM_STATE_CHANGED,
-				      items.elementAt(selectedIndex),
+				      items.get(selectedIndex),
 				      ItemEvent.SELECTED));
     }
 
@@ -386,7 +386,7 @@ public class JXChoicePeer
      **********************************************************/
 
     public void add(String item, int index) {
-	items.insertElementAt(item, index);
+	items.add(index, item);
     }
     
     public void addItem(String item, int index) {
@@ -417,7 +417,7 @@ public class JXChoicePeer
 	    FlatPainter.fill(g, px, 1, BUTTONWIDTH - 1, height - 2,
 			     pressed ? JXColors.buttonPressedColor : JXColors.buttonHoverColor);
 	// draw text
-	String s = ((String) items.elementAt(selectedIndex));
+	String s = ((String) items.get(selectedIndex));
 	if (disabled)
 	    g.setColor(JXColors.disabledTextColor);
 	else
@@ -444,7 +444,7 @@ public class JXChoicePeer
 		    g.setColor(JXColors.menuSelTextColor);
 		} else
 		    g.setColor(JXColors.normalTextColor);
-		g.drawJXString((String) items.elementAt(i), BORDER, y);
+		g.drawJXString((String) items.get(i), BORDER, y);
 		y += CHARHEIGHT + TEXTBORDER;
 	    }
 	// paint scrollbar
@@ -456,7 +456,7 @@ public class JXChoicePeer
 
     public void removeAll() {
 
-    	items.removeAllElements();
+    	items.clear();
 	selectedIndex = 0;
 
     }
