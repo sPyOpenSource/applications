@@ -36,8 +36,9 @@ public class Main
 	    }, "USBInputWait").start();
 	}
 	if (ps2) {
+	    // Use the USB mouse as the pointer: do not also start the PS/2 mouse listener,
+	    // otherwise both drivers deliver mouse events to the window manager.
 	    new KeyboardListener (m_cWindowManager, keyboard);
-	    new MouseListener (m_cWindowManager, keyboard);
 	}
     }
 }
