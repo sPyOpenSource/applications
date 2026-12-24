@@ -211,36 +211,42 @@ public class TCPWebWorker {
         }
         Node node = fs.lookup(fsPath);
 
-        if (op.equals("vfs/readfile")) {
-            int len = node.getLength();
-            byte[] data = new byte[len];
-            int pos = 0, total = 0;
-            while (pos < len) {
-                int n = node.read(pos, buffer1, 0, Math.min(len - pos, buffer1.size()));
-                if (n <= 0) break;
-                buffer1.copyToByteArray(data, pos, 0, n);
-                pos += n;
-                total += n;
-            }
-            byte[] header = ("HTTP/1.0 200 OK\n" + dateHeader()
-                + "Content-Length: " + total + "\nContent-Type: application/json\n\n").getBytes();
-            ostream.write(header);
-            ostream.write(data, 0, total);
-        } else if (op.equals("vfs/readdir")) {
-            String[] names = node.readdirNames();
-            StringBuilder sb = new StringBuilder("[");
-            for (int i = 0; i < names.length; i++) {
-                if (i > 0) sb.append(",");
-                sb.append("\"").append(names[i]).append("\"");
-            }
-            sb.append("]");
-            byte[] data = sb.toString().getBytes();
-            byte[] header = ("HTTP/1.0 200 OK\n" + dateHeader()
-                + "Content-Length: " + data.length + "\nContent-Type: application/json\n\n").getBytes();
-            ostream.write(header);
-            ostream.write(data);
-        } else {
-            ostream.write(constructErrorReply().getBytes());
+        switch (op) {
+            case "vfs/readfile":
+                {
+                    int len = node.getLength();
+                    byte[] data = new byte[len];
+                    int pos = 0, total = 0;
+                    while (pos < len) {
+                        int n = node.read(pos, buffer1, 0, Math.min(len - pos, buffer1.size()));
+                        if (n <= 0) break;
+                        buffer1.copyToByteArray(data, pos, 0, n);
+                        pos += n;
+                        total += n;
+                    }       byte[] header = ("HTTP/1.0 200 OK\n" + dateHeader()
+                            + "Content-Length: " + total + "\nContent-Type: application/json\n\n").getBytes();
+                    ostream.write(header);
+                    ostream.write(data, 0, total);
+                    break;
+                }
+            case "vfs/readdir":
+                {
+                    String[] names = node.readdirNames();
+                    StringBuilder sb = new StringBuilder("[");
+                    for (int i = 0; i < names.length; i++) {
+                        if (i > 0) sb.append(",");
+                        sb.append("\"").append(names[i]).append("\"");
+                    }       sb.append("]");
+                    byte[] data = sb.toString().getBytes();
+                    byte[] header = ("HTTP/1.0 200 OK\n" + dateHeader()
+                            + "Content-Length: " + data.length + "\nContent-Type: application/json\n\n").getBytes();
+                    ostream.write(header);
+                    ostream.write(data);
+                    break;
+                }
+            default:
+                ostream.write(constructErrorReply().getBytes());
+                break;
         }
     }
 
