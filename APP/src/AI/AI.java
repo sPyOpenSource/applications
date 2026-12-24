@@ -4,7 +4,6 @@ import jx.devices.pci.PCIAccess;
 import jx.devices.pci.PCIDevice;
 import jx.netmanager.NetInit;
 import jx.netmanager.NetworkService;
-
 import jx.timer.TimerManager;
 
 import jx.zero.Debug;

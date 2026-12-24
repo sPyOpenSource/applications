@@ -12,9 +12,9 @@ public class IOZoneDiagram {
     }
     class FileSize {
 	int filesize;
-	Vector results = new Vector();
+	ArrayList results = new ArrayList();
     }
-    Vector results = new Vector();
+    ArrayList results = new ArrayList();
 
     boolean opt_deviation = false;
     boolean opt_recordsizes = false;
@@ -138,26 +138,26 @@ public class IOZoneDiagram {
                 }   if (first==-1||second==-1||first>second) throw new Error("no first set or no second set");
                 String[] names0 = new String[second-first-1];
                 System.arraycopy(args, first+1, names0, 0, names0.length);
-                Vector results0;
+                ArrayList results0;
                 results0 = readDataSet(names0, first_bin);
                 String[] names1 = new String[args.length-second-1];
                 System.arraycopy(args, second+1, names1, 0, names1.length);
-                Vector results1 = readDataSet(names1, second_bin);
-                results = new Vector();
+                ArrayList results1 = readDataSet(names1, second_bin);
+                results = new ArrayList();
                 if (results0.size() != results1.size()) throw new Error("different result set sizes");
                 for(int i=0; i<results0.size(); i++) {
-                    FileSize f0 = (FileSize) results0.elementAt(i);
-                    FileSize f1 = (FileSize) results1.elementAt(i);
+                    FileSize f0 = (FileSize) results0.get(i);
+                    FileSize f1 = (FileSize) results1.get(i);
                     if (f0.results.size() != f1.results.size()) throw new Error("different result set sizes for one file size");
                     FileSize f = new FileSize();
-                    f.results = new Vector();
+                    f.results = new ArrayList();
                     f.filesize = f0.filesize;
-                    results.addElement(f);
+                    results.add(f);
                     for(int j=0; j<f0.results.size(); j++) {
-                        Result r0 = (Result)f0.results.elementAt(j);
-                        Result r1 = (Result)f1.results.elementAt(j);
+                        Result r0 = (Result)f0.results.get(j);
+                        Result r1 = (Result)f1.results.get(j);
                         Result r = new Result();
-                        f.results.addElement(r);
+                        f.results.add(r);
                         r.filesize = r0.filesize;
                         r.recordsize = r0.recordsize;
                         if (better) {
@@ -216,7 +216,7 @@ public class IOZoneDiagram {
 
 	int n=0;
 	for(int i=0; i<results.size(); i++) {
-	    FileSize f = (FileSize) results.elementAt(i);
+	    FileSize f = (FileSize) results.get(i);
 	    n += f.results.size() + 1;
 	}
 
@@ -248,11 +248,11 @@ public class IOZoneDiagram {
 	}
 
 	for(int i=0; i<results.size(); i++) {
-	    FileSize f = (FileSize) results.elementAt(i);	    
+	    FileSize f = (FileSize) results.get(i);	    
 	    int wi = 1000 *  f.results.size() / n;
 	    vcanon.drawText(""+f.filesize, 1000 * k / n + wi/2, filesize_y, filesize_h, Visualizer.ALIGN_CENTER);
 	    for(int j=0; j<f.results.size(); j++) {
-		Result r = (Result)f.results.elementAt(j);
+		Result r = (Result)f.results.get(j);
 		if (compare) {
 		    v.drawRect(1000 * k / n, 0, 1000 * 1 / n, (int)r.reread_compare, fill[j]);
 		} else {
@@ -276,7 +276,7 @@ public class IOZoneDiagram {
     }
 
 
-    Vector readIOZone(InputStream din) throws IOException {
+    ArrayList readIOZone(InputStream din) throws IOException {
 	if (binary) {
 	    return readIOZoneBinary(din);
 	} else {
@@ -284,10 +284,10 @@ public class IOZoneDiagram {
 	}
     }
 
-    Vector readIOZoneText(InputStream din) throws IOException {
+    ArrayList readIOZoneText(InputStream din) throws IOException {
 	DataInputStream in = new DataInputStream(din);
 	// read data
-	Vector results = new Vector();
+	ArrayList results = new ArrayList();
 	String s;
 	int curfilesize=0;
 	FileSize fs=null;
@@ -311,43 +311,43 @@ public class IOZoneDiagram {
 		curfilesize = r.filesize;
 		fs = new FileSize();
 		fs.filesize = r.filesize;
-		results.addElement(fs);
+		results.add(fs);
 	    }
-	    fs.results.addElement(r);
+	    fs.results.add(r);
 	}
 	if (results.isEmpty()) return null;
 	return results;
     }    
 
-    Vector readIOZoneBinary(InputStream din) throws IOException {
+    ArrayList readIOZoneBinary(InputStream din) throws IOException {
 	LittleEndianInputStream in = new LittleEndianInputStream(din);
 	int KILOBYTES_START = in.readInt();
 	int KILOBYTES_END = in.readInt();
 	int RECLEN_START = in.readInt();
 	int RECLEN_END = in.readInt();
 
-	Vector results = new Vector();
+	ArrayList results = new ArrayList();
 	FileSize fs=null;
 	int j=0;
 	for(int kilo=KILOBYTES_START; kilo<=KILOBYTES_END; kilo *= 2) {
 	    fs = new FileSize();
 	    fs.filesize = kilo;
-	    results.addElement(fs);
+	    results.add(fs);
 	    for(int reclen=RECLEN_START; reclen <= RECLEN_END && reclen <= kilo*1024; reclen *= 2) {
 		Result r = new Result();
 		r.filesize = kilo;
 		r.recordsize = reclen;
 		r.reread = (int)((kilo*1024.0*1024.0)/in.readInt()); 
-		fs.results.addElement(r);
+		fs.results.add(r);
 	    }
 	}
 	return results;
     }    
 
 
-    Vector readDataSet(String[] names, boolean binary) throws IOException {
-	Vector all = new Vector();
-	Vector r;
+    ArrayList readDataSet(String[] names, boolean binary) throws IOException {
+	ArrayList all = new ArrayList();
+	ArrayList r;
 	int k=0;
 	if (opt_verbose) System.out.println("---- ");
         for (String name : names) {
@@ -358,39 +358,39 @@ public class IOZoneDiagram {
             if (binary) r = readIOZoneBinary(in);
             else r = readIOZoneText(in);
             in.close();
-            all.addElement(r);
+            all.add(r);
         }
 	// compute median and variance
-	Vector results = new Vector();
-	for(int i=0; i<((Vector) all.elementAt(0)).size(); i++) {
-	    FileSize f0 = ((FileSize) ((Vector)all.elementAt(0)).elementAt(i));
+	ArrayList results = new ArrayList();
+	for(int i=0; i<((ArrayList) all.get(0)).size(); i++) {
+	    FileSize f0 = ((FileSize) ((ArrayList)all.get(0)).get(i));
 	    int size = f0.results.size();
 	    int filesize = f0.filesize;
 	    FileSize fsize = new FileSize();
 	    fsize.filesize = filesize;
-	    results.addElement(fsize);
+	    results.add(fsize);
 	    for(int j=0; j<size; j++) {
-		int recordsize = ((Result)f0.results.elementAt(j)).recordsize;
+		int recordsize = ((Result)f0.results.get(j)).recordsize;
 		if (opt_verbose) System.out.print(filesize+":"+recordsize+":");
 		Result res = new Result();
 		// compute median
 		for(int a=0; a<all.size(); a++) {
-		    Vector resultsx = (Vector) all.elementAt(a);
-		    FileSize f = (FileSize) resultsx.elementAt(i);	    
-		    Result r0 = (Result)f.results.elementAt(j);
+		    ArrayList resultsx = (ArrayList) all.get(a);
+		    FileSize f = (FileSize) resultsx.get(i);	    
+		    Result r0 = (Result)f.results.get(j);
 		    if (opt_verbose) System.out.print(" "+r0.reread);
 		    res.reread += r0.reread;
 		}
 		res.reread /= all.size();
 		res.filesize = filesize;
 		res.recordsize = recordsize;
-		fsize.results.addElement(res);
+		fsize.results.add(res);
 		if (opt_verbose) System.out.print(" -> "+res.reread);
 		// compute variance
 		for(int a=0; a<all.size(); a++) {
-		    Vector results0 = (Vector) all.elementAt(a);
-		    FileSize f = (FileSize) results0.elementAt(i);	    
-		    Result r0 = (Result)f.results.elementAt(j);
+		    ArrayList results0 = (ArrayList) all.get(a);
+		    FileSize f = (FileSize) results0.get(i);	    
+		    Result r0 = (Result)f.results.get(j);
 		    float diffFromMedian = r0.reread-res.reread;
 		    if (opt_verbose) System.out.print(" "+diffFromMedian);
 		    res.variance += diffFromMedian*diffFromMedian / all.size();

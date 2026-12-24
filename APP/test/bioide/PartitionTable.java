@@ -2,7 +2,7 @@ package bioide;
 
 import jx.zero.*;
 import jx.zero.debug.*;
-import java.util.Vector;
+import java.util.ArrayList;
 
 /**
  * Partition table of a drive.
@@ -48,13 +48,13 @@ class PartitionTable {
      */
     private void readPartitionTable() {
 	if (Env.verbosePT) Debug.out.println("READ PARTIONTABLE");
-	Vector entries = new Vector();
+	ArrayList entries = new ArrayList();
 	MBRData mbr_data;
 	PartitionEntry part_entry;
 	int start_ext_sector, ext_sector, old_ext_sector, found = 0, ext_found = 0;
 
 	part_entry = new PartitionEntry(drive, 0, drive.getCapacity(), false, -1);
-	entries.addElement(part_entry);
+	entries.add(part_entry);
 	Memory buffer = Env.memoryManager.allocAligned(512, 8);
 	drive.readSectors(0, 1, buffer, true);
 	mbr_data = new MBRData(buffer);
@@ -69,7 +69,7 @@ class PartitionTable {
 	    PartitionData part_data = new PartitionData(buffer, 446 + i * 16);
 	    if (!isExtended(part_data.os_indicator()) && (part_data.os_indicator() != 0) && (part_data.length_in_sectors() > 0)) {
 		part_entry = new PartitionEntry(drive, part_data.start_sector(), part_data.length_in_sectors(), true, part_data.os_indicator());
-		entries.addElement(part_entry);
+		entries.add(part_entry);
 		if (Env.verbosePT) Debug.out.println("found partition");
 		found++;
 	    }
@@ -82,10 +82,10 @@ class PartitionTable {
 		ext_sector = part_data.start_sector();
 		if (ext_sector > 0) {
 		    part_entry = new PartitionEntry(drive, ext_sector, part_data.length_in_sectors(), false, part_data.os_indicator());
-		    entries.addElement(part_entry);
+		    entries.add(part_entry);
 		    found++;
 		    for (int j = found; j < 4; j++)
-			entries.addElement(null);
+			entries.add(null);
 		}
 		if (Env.verbosePT) Debug.out.println("extended partition found");
 		while ((ext_sector > 0) && (ext_found < 5)) {
@@ -104,7 +104,7 @@ class PartitionTable {
 			    (part_data.length_in_sectors() > 0)) {
 			    part_entry = new PartitionEntry(drive, ext_sector + part_data.start_sector(), part_data.length_in_sectors(), true, part_data.os_indicator());
 			    //part_entry = new PartitionEntry(start_ext_sector + part_data.start_sector(), part_data.length_in_sectors());
-			    entries.addElement(part_entry);
+			    entries.add(part_entry);
 			    if (Env.verbosePT) Debug.out.println("found partition");
 			    ext_found++;
 			}
@@ -128,15 +128,15 @@ class PartitionTable {
 	/*
 	  for (int i = 1; i < found+1; i++) {
 	  for (int j = i+1; j < found+1; j++)
-	  ((PartitionEntry)entries.elementAt(i)).swapWithPartition((PartitionEntry)entries.elementAt(j));
+	  ((PartitionEntry)entries.get(i)).swapWithPartition((PartitionEntry)entries.get(j));
 	  }
 	  for (int i = 0; i < ext_found; i++) {
 	  for (int j = i+1; j < ext_found; j++)
-	  ((PartitionEntry)entries.elementAt(i+5)).swapWithPartition((PartitionEntry)entries.elementAt(j+5));
+	  ((PartitionEntry)entries.get(i+5)).swapWithPartition((PartitionEntry)entries.get(j+5));
 	  }
 	*/
 	partitions = new PartitionEntry[entries.size()];
-	entries.copyInto(partitions);
+	entries.toArray(partitions);
     }
     public void dump() {
 	Debug.out.println("Partitiontable:");
