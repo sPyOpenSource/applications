@@ -17,12 +17,10 @@ import org.jnode.driver.bus.usb.USBHubMonitor;
 public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListener {
 
     private final InputQueue queue = new InputQueue();
-    private HIDBootDriver lastKeyboard;
-    private HIDBootDriver lastMouse;
 
     public USBInputStarter(String portalName) {
         InitialNaming.getInitialNaming().registerPortal(queue, portalName);
-        Debug.out.println("USB input: ready (using last attached keyboard/mouse)");
+        Debug.out.println("USB input: ready (all attached keyboards/mice)");
     }
 
     /**
@@ -65,21 +63,6 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
                     }
                     found = true;
                     driver.start();
-                    if (driver.isKeyboard()) {
-                        if (lastKeyboard != null) {
-                            Debug.out.println("USB input: replacing previous keyboard");
-                            queue.removeDriver(lastKeyboard);
-                            lastKeyboard.stop();
-                        }
-                        lastKeyboard = driver;
-                    } else {
-                        if (lastMouse != null) {
-                            Debug.out.println("USB input: replacing previous mouse");
-                            queue.removeDriver(lastMouse);
-                            lastMouse.stop();
-                        }
-                        lastMouse = driver;
-                    }
                     queue.addDriver(driver);
                 } catch (Throwable t) {
                     Debug.out.println("USB input device not started: " + t);
@@ -97,12 +80,6 @@ public final class USBInputStarter implements USBHubMonitor.USBDeviceAttachListe
 
     @Override
     public void deviceDetached(USBDevice device) {
-        if (lastKeyboard != null && lastKeyboard.belongsTo(device)) {
-            lastKeyboard = null;
-        }
-        if (lastMouse != null && lastMouse.belongsTo(device)) {
-            lastMouse = null;
-        }
         queue.removeDrivers(device);
     }
 }
