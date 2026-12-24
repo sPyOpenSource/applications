@@ -3,7 +3,6 @@ package jx.verifier.wcet;
 import jx.verifier.bytecode.*;
 import jx.verifier.*;
 import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.Iterator;
 import jx.verifier.VerifierInterface;
 
@@ -115,7 +114,7 @@ public class OpenIfList {
 	    if (tmpList.size() == e.branchCount) {
 		//al branches were in the list so the if is closed --> remove all entries
 		for (int j= 0; j < tmpList.size(); j++) {
-		    list.removeElement(tmpList.get(j));
+		    list.remove(tmpList.get(j));
 		}
 		i--; //i-- because element i from 'list' has also been removed, so 
 		//the new element i must be checked  again.

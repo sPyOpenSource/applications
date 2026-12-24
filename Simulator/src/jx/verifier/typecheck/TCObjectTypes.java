@@ -1,7 +1,6 @@
 package jx.verifier.typecheck;
 
 import jx.verifier.VerifyException;
-import jx.verifier.bytecode.*;
 import jx.classstore.ClassFinder;
 import jx.classfile.ClassData;
 import jx.classfile.MethodData;
@@ -9,7 +8,6 @@ import jx.classfile.FieldData;
 import jx.classfile.constantpool.*;
 
 import java.util.ArrayList;
-import java.util.Enumeration;
 
 /* Class for Objects
 */
@@ -305,8 +303,8 @@ public class TCObjectTypes extends TCTypes {
 	    if (!thisSC.getClassName().equals(otherSC.getClassName())) {
 		return thisSC.getSuperClassName();
 	    }
-	    thisSuperClasses.removeElementAt(thisSuperClasses.size()-1);
-	    otherSuperClasses.removeElementAt(otherSuperClasses.size()-1);
+	    thisSuperClasses.remove(thisSuperClasses.size()-1);
+	    otherSuperClasses.remove(otherSuperClasses.size()-1);
 	}
 
 	if (thisSC == null) {   

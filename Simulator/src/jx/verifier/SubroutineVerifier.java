@@ -73,7 +73,7 @@ public class SubroutineVerifier implements VerifierInterface {
 	    //Check Queue must be LIFO!!!
 	    // Else Verification of one subroutine could be startet twice!!
 	    actBC = (ByteCode) checkQueue.get(checkQueue.size() - 1);
-	    checkQueue.removeElementAt(checkQueue.size()-1);
+	    checkQueue.remove(checkQueue.size()-1);
 	    actBC.svCheckCount(0);
 	    
 	    if (actBC.getOpCode() == ByteCode.RET) {

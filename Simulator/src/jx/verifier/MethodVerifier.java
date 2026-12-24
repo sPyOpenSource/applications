@@ -122,7 +122,7 @@ public class MethodVerifier implements VerifierInterface {
 	    //FEHLER stimmt das: 
 	    // Else Verification of one subroutine could be startet twice!!
 	    actBC = (ByteCode) checkQueue.get(checkQueue.size() - 1);
-	    checkQueue.removeElementAt(checkQueue.size()-1);
+	    checkQueue.remove(checkQueue.size()-1);
 	    actBC.mvCheckCount(0);
 	    try {//FEHLER debug
 	    try {
@@ -160,7 +160,7 @@ public class MethodVerifier implements VerifierInterface {
 	//empty the checkQueue
 	while (!checkQueue.isEmpty()) {
 	    ((ByteCode) checkQueue.get(checkQueue.size() - 1)).mvCheckCount(0);
-	    checkQueue.removeElementAt(checkQueue.size()-1);
+	    checkQueue.remove(checkQueue.size()-1);
 	}
     }
 }

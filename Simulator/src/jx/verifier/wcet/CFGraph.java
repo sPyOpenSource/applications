@@ -23,8 +23,8 @@ public class CFGraph {
 	
 	//create edges for all new nodes
 	while(!nodes.newNodes.isEmpty()) {
-	    CFGNode act = (CFGNode)nodes.newNodes.firstElement();
-	    nodes.newNodes.removeElementAt(0);
+	    CFGNode act = (CFGNode)nodes.newNodes.get(0);
+	    nodes.newNodes.remove(0);
 
 	    // check if the node is an if-node or a normal node.
 	    if (act.getBCode().getTargets().length == 2) {
@@ -134,7 +134,7 @@ public class CFGraph {
 		}
 		newNode.oEdges = new ArrayList(1);
 		newNode.oEdges.add(changeEdge);
-		actNode.oEdges.removeElement(changeEdge);
+		actNode.oEdges.remove(changeEdge);
 		changeEdge.setSource(newNode);
 		newNode.type = changeEdge.type;
 	    }
@@ -259,7 +259,7 @@ public class CFGraph {
 		//unify edges
 		CFGEdge newEdge = new CFGR2aEdge(out0, out1);
 		//replac oEdge in source
-		node.oEdges.removeAllElements(); //all Elements can be removed as there are only two Elements: out0 and out1
+		node.oEdges.clear(); //all Elements can be removed as there are only two Elements: out0 and out1
 		node.oEdges.add(newEdge);
 		//replace iEdge in Target
 		newEdge.getTarget().replaceIEdges(out0, out1, newEdge);
@@ -283,8 +283,8 @@ public class CFGraph {
 		}
 		//mark node and remove edge from node
 		node.markIf();
-		node.oEdges.removeElement(loop);
-		node.iEdges.removeElement(loop);
+		node.oEdges.remove(loop);
+		node.iEdges.remove(loop);
 
 		//create new composite edge
 		CFGEdge newEdge = new CFGR2bEdge(loop, exit);
@@ -368,7 +368,7 @@ public class CFGraph {
 	    CFGEdge newEdge = new CFGBBEdge(newNode, branch1.getTarget(), null, CFGNode.NORMAL);
 	    //newNode.registerOEdge(newEdge); //-done by CFGBBEdge
 	    branch1.getTarget().replaceIEdge(branch1, newEdge);
-	    branch2.getTarget().iEdges.removeElement(branch2);
+	    branch2.getTarget().iEdges.remove(branch2);
 
 	    //create new edge from newNode to other target of if2
 	    newEdge = new CFGBBEdge(newNode, exit.getTarget(), null, CFGNode.NORMAL);

@@ -2,7 +2,6 @@ package jx.verifier.wcet;
 
 import jx.verifier.bytecode.*;
 import java.util.ArrayList;
-import java.util.Enumeration;
 
 public class CFGNode {
     //Types
@@ -47,24 +46,24 @@ public class CFGNode {
 
     //replace  outgoing edge with new edge
     public void replaceOEdge(CFGEdge oldEdge, CFGEdge newEdge) {
-	oEdges.removeElement(oldEdge);
+	oEdges.remove(oldEdge);
 	oEdges.add(newEdge);
     }
     //replace outgoing edges with new edge
     public void replaceOEdges(CFGEdge oldEdge1, CFGEdge oldEdge2, CFGEdge newEdge) {
-	oEdges.removeElement(oldEdge1);
-	oEdges.removeElement(oldEdge2);
+	oEdges.remove(oldEdge1);
+	oEdges.remove(oldEdge2);
 	oEdges.add(newEdge);
     }
     //replace oldEdge with newEdge; oldEdge MUST be in inEdges
     public void replaceIEdge(CFGEdge oldEdge, CFGEdge newEdge) {
-	iEdges.removeElement(oldEdge);
+	iEdges.remove(oldEdge);
 	iEdges.add(newEdge);
     }
     //replace oldEdge with newEdge; oldEdge MUST be in inEdges
     public void replaceIEdges(CFGEdge oldEdge1, CFGEdge oldEdge2, CFGEdge newEdge) {
-	iEdges.removeElement(oldEdge1);
-	iEdges.removeElement(oldEdge2);
+	iEdges.remove(oldEdge1);
+	iEdges.remove(oldEdge2);
 	iEdges.add(newEdge);
     }
     
