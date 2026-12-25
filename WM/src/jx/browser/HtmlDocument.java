@@ -202,11 +202,6 @@ final class HtmlDocument {
         return lines;
     }
 
-    /** Legacy one-argument layout; assumes 8 pixels per column. */
-    Line[] layout(int cols) {
-        return layout(cols, cols * 8);
-    }
-
     /** Force the next layout() to recompute lines (image state or content changes). */
     void invalidateLayout() {
         layoutDirty = true;
