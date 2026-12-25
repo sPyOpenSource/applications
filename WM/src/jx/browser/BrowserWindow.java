@@ -2,6 +2,8 @@ package jx.browser;
 
 import java.util.ArrayList;
 
+import jx.devices.fb.ColorSpace;
+import jx.devices.fb.DrawingMode;
 import jx.devices.fb.PixelPoint;
 import jx.devices.fb.PixelRect;
 import jx.sound.SoundSystem;
@@ -9,6 +11,7 @@ import jx.sound.SystemSounds;
 
 import jx.wm.Keycode;
 import jx.wm.Qualifiers;
+import jx.wm.WBitmap;
 import jx.wm.WWindow;
 import jx.wm.WindowFlags;
 import jx.wm.message.WMessage;
@@ -36,6 +39,7 @@ final class BrowserWindow extends WWindow {
     private static final int STATUS_H = 18;
     private static final int SCROLL_W = 14;
     private static final int MARGIN = 8;
+    private static final int CONTENT_MARGIN_TOP = 4;
     private static final int BUTTON_W = 26;
 
     // the flat look's colors (FlatLaf light), as 0xRRGGBB
@@ -52,10 +56,24 @@ final class BrowserWindow extends WWindow {
     private static final int MSG_LOADED = 0x1001;
     private static final int MSG_STATUS = 0x1002;
     private static final int MSG_START = 0x1003;
+    private static final int MSG_IMAGE = 0x1004;
 
     private static final class BrowserMessage extends WMessage {
         BrowserMessage(int code) {
             super(code);
+        }
+    }
+
+    private static final class ImageMessage extends WMessage {
+        final ImageStore store;
+        final ImageResource resource;
+        final DecodedImage decoded;
+
+        ImageMessage(ImageStore store, ImageResource resource, DecodedImage decoded) {
+            super(MSG_IMAGE);
+            this.store = store;
+            this.resource = resource;
+            this.decoded = decoded;
         }
     }
 
@@ -64,7 +82,10 @@ final class BrowserWindow extends WWindow {
     private String current;
     private HtmlDocument document = HtmlDocument.message("", "");
     private HtmlDocument.Line[] lines = new HtmlDocument.Line[0];
-    private int top;
+    private int[] lineTops = new int[0];
+    private int contentHeight = 4;
+    private int scrollY;
+    private ImageStore imageStore = new ImageStore();
 
     private String address = "";
     private int cursor;
@@ -150,8 +171,59 @@ final class BrowserWindow extends WWindow {
         postMessage(new BrowserMessage(MSG_STATUS));
     }
 
-    /** From the image loader thread; replaced by message posting in Task 6. */
+    /** From the image loader thread */
     void imageResult(ImageStore store, ImageResource resource, DecodedImage decoded) {
+        postMessage(new ImageMessage(store, resource, decoded));
+    }
+
+    /** Start a fresh image store for a whole document and resolve its images. */
+    private void useDocumentImages(HtmlDocument doc, String baseUrl) {
+        imageStore.close();
+        imageStore = new ImageStore();
+        imageStore.resolveDocument(doc, baseUrl);
+    }
+
+    private void startImageLoader() {
+        new ImageLoader(this, imageStore).start();
+    }
+
+    private void handleImage(ImageStore store, ImageResource resource, DecodedImage decoded) {
+        if (store != imageStore || store.isClosed() || resource == null
+                || resource.state != ImageResource.PENDING) {
+            return;
+        }
+        if (decoded != null) {
+            try {
+                resource.bitmap = createBitmap(decoded);
+                resource.width = decoded.width;
+                resource.height = decoded.height;
+                resource.pixels = null;
+                resource.state = ImageResource.LOADED;
+            } catch (Throwable t) {
+                resource.bitmap = null;
+                resource.state = ImageResource.FAILED;
+            }
+        } else {
+            resource.state = ImageResource.FAILED;
+        }
+        document.invalidateLayout();
+        relayout();
+        redrawPage();
+    }
+
+    private static WBitmap createBitmap(DecodedImage image) {
+        final WBitmap bitmap = WBitmap.createWBitmap(image.width, image.height,
+            new ColorSpace(ColorSpace.CS_RGB16));
+        final int bpl = bitmap.bytesPerLine();
+        for (int y = 0; y < image.height; y++) {
+            final int row = y * image.width;
+            final int off = y * bpl;
+            for (int x = 0; x < image.width; x++) {
+                bitmap.set16(off + x * 2,
+                    DecodedImage.rgb16OverWhite(image.pixels[row + x]));
+            }
+        }
+        return bitmap;
     }
 
     @Override
@@ -178,8 +250,10 @@ final class BrowserWindow extends WWindow {
                 if (!editing) {
                     address = current;
                     cursor = address.length();
-                }   top = 0;
-                lines = document.layout(columns());
+                }
+                useDocumentImages(document, page.url);
+                scrollY = 0;
+                relayout();
                 final String title = document.getTitle();
                 status = title.length() > 0 ? title : "Done";
                 if (page.security != null) {
@@ -187,6 +261,7 @@ final class BrowserWindow extends WWindow {
                 }
                 setTitle(title.length() > 0 ? title + " - Browser" : "Browser");
                 redrawAll();
+                startImageLoader();
                 if (debug) {
                     Debug.out.println("BrowserWindow: page loaded " + page.url + " title=\""
                         + title + "\" lines=" + lines.length + " security=" + page.security);
@@ -200,6 +275,11 @@ final class BrowserWindow extends WWindow {
                     status = text;
                     redrawStatus();
                 }   break;
+            case MSG_IMAGE: {
+                final ImageMessage image = (ImageMessage) msg;
+                handleImage(image.store, image.resource, image.decoded);
+                break;
+            }
             default:
                 break;
         }
@@ -275,11 +355,13 @@ final class BrowserWindow extends WWindow {
         }
         HtmlDocument incoming = page.document;
         if ("body".equals(target)) {
-            // Replace the entire document
+            // Replace the entire document and image store
             document = incoming;
-            lines = document.layout(columns());
-            top = 0;
+            useDocumentImages(document, page.url);
+            scrollY = 0;
+            relayout();
             redrawAll();
+            startImageLoader();
             status = "Done";
             redrawStatus();
             processNextHtmxAutoLoad();
@@ -290,6 +372,7 @@ final class BrowserWindow extends WWindow {
             int[] range = document.findItemsRangeById(id);
             if (range != null) {
                 ArrayList newItems = incoming.getItems();
+                imageStore.resolveItems(newItems, page.url);
                 if ("outerHTML".equalsIgnoreCase(swap)) {
                     // Replace the target element and its contents: replace range with new items
                     document.replaceRange(range[0], range[1], newItems);
@@ -303,8 +386,9 @@ final class BrowserWindow extends WWindow {
                         document.replaceRange(range[0], range[0], newItems);
                     }
                 }
-                lines = document.layout(columns());
+                relayout();
                 redrawPage();
+                startImageLoader();
                 status = "Done";
                 redrawStatus();
                 processNextHtmxAutoLoad();
@@ -397,16 +481,38 @@ final class BrowserWindow extends WWindow {
         return width() - SCROLL_W;
     }
 
+    private int contentWidth() {
+        return Math.max(1, scrollX() - 2 * MARGIN);
+    }
+
     private int columns() {
-        return Math.max(10, (scrollX() - 2 * MARGIN) / CHAR_W);
+        return Math.max(10, contentWidth() / CHAR_W);
     }
 
-    private int visibleLines() {
-        return Math.max(1, (contentBottom() - contentTop() - 4) / LINE_H);
+    private int viewportHeight() {
+        return Math.max(1, contentBottom() - contentTop());
     }
 
-    private int maxTop() {
-        return Math.max(0, lines.length - visibleLines());
+    private int maxScroll() {
+        return Math.max(0, contentHeight - viewportHeight());
+    }
+
+    /** Lay out lines for the current width and recompute cumulative pixel tops. */
+    private void relayout() {
+        lines = document.layout(columns(), contentWidth());
+        lineTops = new int[lines.length];
+        int y = CONTENT_MARGIN_TOP;
+        for (int i = 0; i < lines.length; i++) {
+            lineTops[i] = y;
+            y += Math.max(1, lines[i].height);
+        }
+        contentHeight = y;
+        if (scrollY > maxScroll()) {
+            scrollY = maxScroll();
+        }
+        if (scrollY < 0) {
+            scrollY = 0;
+        }
     }
 
     private int addressX() {
@@ -417,10 +523,7 @@ final class BrowserWindow extends WWindow {
 
     @Override
     public void paint(PixelRect update) {
-        lines = document.layout(columns());
-        if (top > maxTop()) {
-            top = maxTop();
-        }
+        relayout();
         paintToolbar();
         paintContent();
         paintScrollbar();
@@ -429,10 +532,7 @@ final class BrowserWindow extends WWindow {
 
     @Override
     public void windowResized(PixelRect frame) {
-        lines = document.layout(columns());
-        if (top > maxTop()) {
-            top = maxTop();
-        }
+        relayout();
     }
 
     private void redrawAll() {
@@ -501,26 +601,71 @@ final class BrowserWindow extends WWindow {
         final int y0 = contentTop();
         final int y1 = contentBottom();
         final int w = scrollX();
-        // A margin at the top, then the lines; each line clears its own background
-        fill(0, y0, w, 4, 255, 255, 255);
-        int y = y0 + 4;
-        for (int i = top; y + LINE_H <= y1; i++, y += LINE_H) {
-            fill(0, y, w, LINE_H, 255, 255, 255);
-            if (i >= lines.length) {
-                continue;
-            }
-            final HtmlDocument.Line line = lines[i];
-            if (line.rule) {
-                fill(MARGIN, y + LINE_H / 2, w - 2 * MARGIN, 1, SEPARATOR);
-                continue;
-            }
-            for (HtmlDocument.Run run : line.runs) {
-                drawRun(run, y);
-            }
+        if (y1 <= y0 || w <= 0) {
+            return;
         }
-        if (y < y1) {
-            fill(0, y, w, y1 - y, 255, 255, 255);
+        setClip(0, y0, w, y1 - y0);
+        try {
+            fill(0, y0, w, y1 - y0, 255, 255, 255);
+            for (int i = 0; i < lines.length; i++) {
+                final HtmlDocument.Line line = lines[i];
+                final int top = y0 + lineTops[i] - scrollY;
+                final int bottom = top + Math.max(1, line.height);
+                if (bottom <= y0) {
+                    continue;
+                }
+                if (top >= y1) {
+                    break;
+                }
+                if (line.image != null && line.image.bitmap != null) {
+                    drawImage(line, top);
+                } else if (line.rule) {
+                    fill(MARGIN, top + line.height / 2, w - 2 * MARGIN, 1, SEPARATOR);
+                } else {
+                    for (HtmlDocument.Run run : line.runs) {
+                        drawRun(run, top);
+                    }
+                }
+            }
+        } finally {
+            setClip(0, 0, width(), height());
         }
+    }
+
+    private void drawImage(HtmlDocument.Line line, int top) {
+        final WBitmap bitmap = line.image.bitmap;
+        final int destX = MARGIN;
+        final int destW = line.width;
+        final int destH = line.height;
+        final int vx0 = Math.max(destX, 0);
+        final int vx1 = Math.min(destX + destW, scrollX());
+        final int vy0 = Math.max(top, contentTop());
+        final int vy1 = Math.min(top + destH, contentBottom());
+        if (vx1 <= vx0 || vy1 <= vy0) {
+            return;
+        }
+        final boolean sameSize = bitmap.width() == destW && bitmap.height() == destH;
+        if (sameSize && vx0 == destX && vx1 == destX + destW
+                && vy0 == top && vy1 == top + destH) {
+            drawBitmap(bitmap, destX, top);
+            return;
+        }
+        final int srcX0 = sameSize ? vx0 - destX
+            : (int) ((long) (vx0 - destX) * bitmap.width() / destW);
+        final int srcX1 = sameSize ? vx1 - 1 - destX
+            : (int) ((long) (vx1 - destX) * bitmap.width() / destW) - 1;
+        final int srcY0 = sameSize ? vy0 - top
+            : (int) ((long) (vy0 - top) * bitmap.height() / destH);
+        final int srcY1 = sameSize ? vy1 - 1 - top
+            : (int) ((long) (vy1 - top) * bitmap.height() / destH) - 1;
+        final int cx0 = Math.max(0, Math.min(bitmap.width() - 1, srcX0));
+        final int cy0 = Math.max(0, Math.min(bitmap.height() - 1, srcY0));
+        final int cx1 = Math.max(cx0, Math.min(bitmap.width() - 1, srcX1));
+        final int cy1 = Math.max(cy0, Math.min(bitmap.height() - 1, srcY1));
+        final PixelRect src = new PixelRect(cx0, cy0, cx1, cy1);
+        final PixelRect dst = new PixelRect(vx0, vy0, vx1 - 1, vy1 - 1);
+        drawBitmap(bitmap, src, dst,
+            sameSize ? DrawingMode.COPY : DrawingMode.SCALEDCOPY);
     }
 
     private void drawRun(HtmlDocument.Run run, int y) {
@@ -649,27 +794,22 @@ final class BrowserWindow extends WWindow {
         final int y0 = contentTop();
         final int h = contentBottom() - y0;
         fill(x, y0, SCROLL_W, h, TRACK);
-        final int total = Math.max(lines.length, 1);
-        final int visible = visibleLines();
-        if (lines.length <= visible) {
+        if (contentHeight <= viewportHeight()) {
             return;
         }
         final int[] thumb = thumb();
         box(x + 3, thumb[0], SCROLL_W - 6, thumb[1], THUMB, THUMB);
-        /*if (total < 0) {
-            return;
-        }*/
     }
 
     /** {y, height} of the scroll bar's thumb */
     private int[] thumb() {
         final int y0 = contentTop() + 1;
         final int h = contentBottom() - contentTop() - 2;
-        final int total = Math.max(lines.length, 1);
-        final int visible = Math.min(visibleLines(), total);
+        final int total = Math.max(contentHeight, 1);
+        final int visible = Math.min(viewportHeight(), total);
         final int th = Math.max(20, h * visible / total);
-        final int range = Math.max(1, maxTop());
-        final int ty = y0 + (h - th) * top / range;
+        final int range = Math.max(1, maxScroll());
+        final int ty = y0 + (h - th) * scrollY / range;
         return new int[]{ty, th};
     }
 
@@ -720,10 +860,10 @@ final class BrowserWindow extends WWindow {
 
     // ---------------------------------------------------------------- scrolling
 
-    private void scrollTo(int line) {
-        final int t = Math.max(0, Math.min(line, maxTop()));
-        if (t != top) {
-            top = t;
+    private void scrollTo(int y) {
+        final int t = Math.max(0, Math.min(y, maxScroll()));
+        if (t != scrollY) {
+            scrollY = t;
             redrawPage();
         }
     }
@@ -765,9 +905,9 @@ final class BrowserWindow extends WWindow {
             if (x >= scrollX()) {
                 final int[] t = thumb();
                 if (y < t[0]) {
-                    scrollTo(top - visibleLines() + 1);
+                    scrollTo(scrollY - viewportHeight());
                 } else if (y >= t[0] + t[1]) {
-                    scrollTo(top + visibleLines() - 1);
+                    scrollTo(scrollY + viewportHeight());
                 } else {
                     draggingThumb = true;
                     dragOffset = y - t[0];
@@ -828,7 +968,7 @@ final class BrowserWindow extends WWindow {
             final int h = contentBottom() - contentTop() - 2;
             final int th = thumb()[1];
             final int range = Math.max(1, h - th);
-            scrollTo((pos.m_nY - dragOffset - y0) * maxTop() / range);
+            scrollTo((pos.m_nY - dragOffset - y0) * maxScroll() / range);
             return;
         }
         final String link = linkAt(pos.m_nX, pos.m_nY);
@@ -843,23 +983,35 @@ final class BrowserWindow extends WWindow {
         return a == null ? b == null : a.equals(b);
     }
 
-    /** The link under a point of the page, or null. Also sets the hover hmx fields. */
     private String linkAt(int x, int y) {
         hoverIsHmx = false;
         hoverHmxTarget = null;
         hoverHmxSwap = null;
         hoverIsButton = false;
-        if (y < contentTop() + 4 || y >= contentBottom() || x >= scrollX() || x < MARGIN) {
+        if (y < contentTop() || y >= contentBottom() || x >= scrollX() || x < MARGIN) {
             return null;
         }
-        final int index = top + (y - contentTop() - 4) / LINE_H;
-        if (index < 0 || index >= lines.length) {
+        final int index = lineAt(y);
+        if (index < 0) {
+            return null;
+        }
+        final HtmlDocument.Line line = lines[index];
+        if (line.image != null) {
+            final int top = contentTop() + lineTops[index] - scrollY;
+            if (line.href != null && x >= MARGIN && x < MARGIN + line.width
+                    && y >= top && y < top + line.height) {
+                hoverIsHmx = line.isHmx;
+                hoverHmxTarget = line.hmxTarget;
+                hoverHmxSwap = line.hmxSwap;
+                return line.href;
+            }
             return null;
         }
         final int col = (x - MARGIN) / CHAR_W;
-        final HtmlDocument.Run[] runs = lines[index].runs;
+        final HtmlDocument.Run[] runs = line.runs;
         for (HtmlDocument.Run run : runs) {
-            if ((run.style & HtmlDocument.BUTTON) != 0 && col >= run.col && col < run.col + run.text.length()) {
+            if ((run.style & HtmlDocument.BUTTON) != 0
+                    && col >= run.col && col < run.col + run.text.length()) {
                 hoverIsButton = true;
                 hoverIsHmx = run.isHmx;
                 hoverHmxTarget = run.hmxTarget;
@@ -876,6 +1028,25 @@ final class BrowserWindow extends WWindow {
         return null;
     }
 
+    private int lineAt(int y) {
+        final int rel = y - contentTop() + scrollY;
+        int lo = 0;
+        int hi = lines.length - 1;
+        while (lo <= hi) {
+            final int mid = (lo + hi) >>> 1;
+            final int top = lineTops[mid];
+            final int bottom = top + Math.max(1, lines[mid].height);
+            if (rel < top) {
+                hi = mid - 1;
+            } else if (rel >= bottom) {
+                lo = mid + 1;
+            } else {
+                return mid;
+            }
+        }
+        return -1;
+    }
+
     // ---------------------------------------------------------------- keys
 
     @Override
@@ -887,23 +1058,23 @@ final class BrowserWindow extends WWindow {
         }
         switch (k) {
             case Keycode.VK_UP_ARROW:
-                scrollTo(top - 1);
+                scrollTo(scrollY - LINE_H);
                 break;
             case Keycode.VK_DOWN_ARROW:
-                scrollTo(top + 1);
+                scrollTo(scrollY + LINE_H);
                 break;
             case Keycode.VK_PAGE_UP:
-                scrollTo(top - visibleLines() + 1);
+                scrollTo(scrollY - viewportHeight());
                 break;
             case Keycode.VK_PAGE_DOWN:
             case Keycode.VK_SPACE:
-                scrollTo(top + visibleLines() - 1);
+                scrollTo(scrollY + viewportHeight());
                 break;
             case Keycode.VK_HOME:
                 scrollTo(0);
                 break;
             case Keycode.VK_END:
-                scrollTo(maxTop());
+                scrollTo(maxScroll());
                 break;
             case Keycode.VK_BACKSPACE:
             case Keycode.VK_LEFT_ARROW:
@@ -1008,6 +1179,7 @@ final class BrowserWindow extends WWindow {
     public void closeRequested() {
         // Hide the window; the loader threads end on their own
         generation++;
+        imageStore.close();
         show(false);
     }
 }
