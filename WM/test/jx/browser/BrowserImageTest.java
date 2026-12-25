@@ -5,6 +5,7 @@ public class BrowserImageTest {
         testPngDecode();
         testPpmDecode();
         testRejectsUnsupportedAndTruncated();
+        testImageResourceStore();
         System.out.println("PASS");
     }
 
@@ -40,6 +41,28 @@ public class BrowserImageTest {
             "truncated PPM");
         byte[] png = bytes(-119, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82);
         expectDecodeFailure(png, "truncated PNG");
+    }
+
+    private static void testImageResourceStore() {
+        ImageStore store = new ImageStore();
+        ImageResource a = store.resourceFor("a.png", "file:/dir/page.html");
+        check(a != null, "first resource");
+        checkEquals(ImageResource.PENDING, a.state, "initial state");
+        check(a == store.resourceFor("./a.png", "file:/dir/page.html"), "same resolved URL shares resource");
+
+        ImageResource b = store.resourceFor("http://example.com/b.png", "file:/dir/page.html");
+        check(b != a, "different URL gets another resource");
+
+        ImageResource failed = store.resourceFor("javascript:void(0)", "file:/dir/page.html");
+        checkEquals(ImageResource.FAILED, failed.state, "unsupported URL is failed");
+        checkEquals(ImageResource.FAILED,
+            store.resourceFor("", "file:/dir/page.html").state, "empty URL is failed");
+
+        check(store.nextPending() == a, "first queued image");
+        check(store.nextPending() == b, "second queued image");
+        check(store.nextPending() == null, "invalid URLs are not queued");
+        store.close();
+        check(store.isClosed(), "close flag");
     }
 
     private static void expectDecodeFailure(byte[] data, String label) {

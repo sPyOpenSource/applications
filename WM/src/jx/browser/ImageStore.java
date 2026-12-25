@@ -1,0 +1,55 @@
+package jx.browser;
+
+import java.util.ArrayList;
+
+/**
+ * Image resources for one document. URLs are resolved and deduplicated here;
+ * the window thread owns states and the image loader claims pending entries.
+ */
+final class ImageStore {
+    private final ArrayList resources = new ArrayList();
+    private int next;
+    private volatile boolean closed;
+
+    ImageResource resourceFor(String src, String baseUrl) {
+        if (src == null || src.trim().length() == 0) {
+            return failed("");
+        }
+        final String resolved = Url.resolve(baseUrl, src);
+        if (!Url.isFile(resolved) && !Url.isHttp(resolved)) {
+            return failed(resolved);
+        }
+        synchronized (this) {
+            for (int i = 0; i < resources.size(); i++) {
+                final ImageResource existing = (ImageResource) resources.get(i);
+                if (existing.url.equals(resolved)) {
+                    return existing;
+                }
+            }
+            final ImageResource resource = new ImageResource(resolved);
+            resources.add(resource);
+            return resource;
+        }
+    }
+
+    private static ImageResource failed(String url) {
+        final ImageResource resource = new ImageResource(url);
+        resource.state = ImageResource.FAILED;
+        return resource;
+    }
+
+    synchronized ImageResource nextPending() {
+        if (next >= resources.size()) {
+            return null;
+        }
+        return (ImageResource) resources.get(next++);
+    }
+
+    void close() {
+        closed = true;
+    }
+
+    boolean isClosed() {
+        return closed;
+    }
+}
