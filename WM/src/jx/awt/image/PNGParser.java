@@ -54,8 +54,13 @@ public class PNGParser implements JXImageParser {
         decode(data);
     }
 
-    void decode(byte[] data) {
+    /** Decodes a complete PNG from bytes; pixel() accessors expose ARGB values. */
+    public void decode(byte[] data) {
         file = data;
+        width = height = depth = type = channels = 0;
+        interlaced = false;
+        palette = paletteSize = transparency = transparencySize = 0;
+        pixels = null;
         if (data.length < 8 || int32(0) != 0x89504E47 || int32(4) != 0x0D0A1A0A) {
             throw new Error("not a PNG file");
         }
@@ -268,7 +273,7 @@ public class PNGParser implements JXImageParser {
     }
 
     /** @return alpha, red, green and blue */
-    int getPixel(int x, int y) {
+    public int getPixel(int x, int y) {
         return pixels[y * width + x];
     }
 
