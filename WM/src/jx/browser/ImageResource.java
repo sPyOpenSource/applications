@@ -10,6 +10,7 @@ final class ImageResource {
 
     final String url;
     volatile int state = PENDING;
+    boolean claimed;
     int width;
     int height;
     int[] pixels;

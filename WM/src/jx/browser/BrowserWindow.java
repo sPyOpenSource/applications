@@ -150,6 +150,10 @@ final class BrowserWindow extends WWindow {
         postMessage(new BrowserMessage(MSG_STATUS));
     }
 
+    /** From the image loader thread; replaced by message posting in Task 6. */
+    void imageResult(ImageStore store, ImageResource resource, DecodedImage decoded) {
+    }
+
     @Override
     public void handleMessage(WMessage msg) {
         switch (msg.getCode()) {

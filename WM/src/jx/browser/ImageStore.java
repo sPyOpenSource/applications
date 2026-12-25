@@ -52,10 +52,14 @@ final class ImageStore {
     }
 
     synchronized ImageResource nextPending() {
-        if (next >= resources.size()) {
-            return null;
+        while (next < resources.size()) {
+            final ImageResource resource = (ImageResource) resources.get(next++);
+            if (!resource.claimed && resource.state == ImageResource.PENDING) {
+                resource.claimed = true;
+                return resource;
+            }
         }
-        return (ImageResource) resources.get(next++);
+        return null;
     }
 
     void close() {

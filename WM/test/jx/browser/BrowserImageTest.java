@@ -8,6 +8,8 @@ public class BrowserImageTest {
         testPpmDecode();
         testRejectsUnsupportedAndTruncated();
         testImageResourceStore();
+        testImageStoreClaimsAndQueuesNewResources();
+        testDecodedImageAlphaConversion();
         testHtmlDocumentImageModel();
         testImageLayoutAndSizing();
         testImageStoreResolvesDocumentItems();
@@ -204,6 +206,27 @@ public class BrowserImageTest {
             }
         }
         return null;
+    }
+
+    private static void testImageStoreClaimsAndQueuesNewResources() {
+        ImageStore store = new ImageStore();
+        ImageResource a = store.resourceFor("a.png", "file:/dir/page.html");
+        ImageResource b = store.resourceFor("b.png", "file:/dir/page.html");
+        check(store.nextPending() == a, "claims first pending resource");
+        check(store.nextPending() == b, "claims second pending resource");
+        check(store.nextPending() == null, "claimed resources are not returned twice");
+        ImageResource c = store.resourceFor("c.png", "file:/dir/page.html");
+        check(store.nextPending() == c, "resource added after a drain is found");
+        check(store.nextPending() == null, "queue is drained again");
+        store.close();
+    }
+
+    private static void testDecodedImageAlphaConversion() {
+        checkEquals(0xf800, DecodedImage.rgb16OverWhite(0xffff0000) & 0xffff, "opaque red");
+        checkEquals(0xffff, DecodedImage.rgb16OverWhite(0x0000ff00) & 0xffff,
+            "transparent pixels composite over white");
+        checkEquals(0x8410, DecodedImage.rgb16OverWhite(0x7f000000) & 0xffff,
+            "semi-transparent black composites over white");
     }
 
     private static void expectDecodeFailure(byte[] data, String label) {
