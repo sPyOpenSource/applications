@@ -35,6 +35,7 @@ final class HtmlDocument {
     private static final int BREAK = 3;     // end the line, also an empty one (<br>)
     private static final int PARAGRAPH = 4; // an empty line before the next text
     private static final int RULE = 5;
+    static final int IMAGE = 6;
 
     static final class Item {
         int kind;
@@ -48,6 +49,11 @@ final class HtmlDocument {
         String hmxTarget;      // hx-target value for swap
         String hmxSwap;        // hx-swap value for swap
         String hmxTrigger;     // hx-trigger value (click, load, ...)
+        String imageSrc;
+        String imageAlt;
+        int imageWidth;
+        int imageHeight;
+        ImageResource image;
     }
 
     // One open element while parsing: tag, id and classes for CSS matching
@@ -109,6 +115,14 @@ final class HtmlDocument {
     static final class Line {
         Run[] runs;
         boolean rule;
+        int height = 16;
+        int width;
+        ImageResource image;
+        String href;
+        boolean isHmx;
+        String hmxTarget;
+        String hmxSwap;
+        String hmxTrigger;
     }
 
     private String title = "";
@@ -116,6 +130,8 @@ final class HtmlDocument {
     private final ArrayList items = new ArrayList();
     private Line[] lines = new Line[0];
     private int columns = -1;
+    private int contentWidth = -1;
+    private boolean layoutDirty = true;
 
     // Parser state
     private int bold, italic, underline, heading, code, pre;
@@ -169,16 +185,31 @@ final class HtmlDocument {
         return title;
     }
 
-    /** The lines for a width in columns; laid out again only when the width changes */
-    Line[] layout(int cols) {
+    /** The lines for a width in columns and available pixel width inside the page margins. */
+    Line[] layout(int cols, int contentWidthPx) {
         if (cols < 10) {
             cols = 10;
         }
-        if (cols != columns) {
-            lines = wrap(cols);
+        if (contentWidthPx < 1) {
+            contentWidthPx = 1;
+        }
+        if (layoutDirty || cols != columns || contentWidthPx != contentWidth) {
+            lines = wrap(cols, contentWidthPx);
             columns = cols;
+            contentWidth = contentWidthPx;
+            layoutDirty = false;
         }
         return lines;
+    }
+
+    /** Legacy one-argument layout; assumes 8 pixels per column. */
+    Line[] layout(int cols) {
+        return layout(cols, cols * 8);
+    }
+
+    /** Force the next layout() to recompute lines (image state or content changes). */
+    void invalidateLayout() {
+        layoutDirty = true;
     }
 
     // ---------------------------------------------------------------- parser
@@ -412,8 +443,15 @@ final class HtmlDocument {
             final String href = attribute(tag, "href");
             links.add(href == null ? "" : decodeEntities(href.trim()));
         } else if (name.equals("img")) {
-            final String alt = attribute(tag, "alt");
-            word(alt != null && alt.trim().length() > 0 ? "[" + collapse(decodeEntities(alt)) + "]" : "[image]");
+            final String altAttr = attribute(tag, "alt");
+            final String src = attribute(tag, "src");
+            final String alt = altAttr != null ? collapse(decodeEntities(altAttr)) : "";
+            add(IMAGE, alt.length() > 0 ? "[" + alt + "]" : "[image]");
+            final Item item = (Item) items.get(items.size() - 1);
+            item.imageSrc = src != null ? decodeEntities(src).trim() : "";
+            item.imageAlt = alt;
+            item.imageWidth = parseDimension(attribute(tag, "width"));
+            item.imageHeight = parseDimension(attribute(tag, "height"));
         } else if (name.equals("input")) {
             final String type = attribute(tag, "type");
             final String value = attribute(tag, "value");
@@ -550,6 +588,7 @@ final class HtmlDocument {
         for (int k = 0; k < newItems.size(); k++) {
             items.add(first + k, newItems.get(k));
         }
+        layoutDirty = true;
     }
 
     private static boolean isHeading(String name) {
@@ -620,6 +659,31 @@ final class HtmlDocument {
             any = true;
         }
         return any ? v : otherwise;
+    }
+
+    private static int parseDimension(String s) {
+        if (s == null) {
+            return 0;
+        }
+        int i = 0;
+        while (i < s.length() && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) {
+            i++;
+        }
+        int v = 0;
+        boolean any = false;
+        while (i < s.length()) {
+            final char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                break;
+            }
+            v = v * 10 + (c - '0');
+            any = true;
+            if (v > 1000000) {
+                return 1000000;
+            }
+            i++;
+        }
+        return any && v > 0 ? v : 0;
     }
 
     /** Text of the page: words and spaces, or kept as it is inside <pre> */
@@ -759,7 +823,7 @@ final class HtmlDocument {
 
     // ---------------------------------------------------------------- layout
 
-    private Line[] wrap(int cols) {
+    private Line[] wrap(int cols, int contentWidthPx) {
         final ArrayList result = new ArrayList();
         final ArrayList runs = new ArrayList();
         int col = 0;
@@ -848,6 +912,39 @@ final class HtmlDocument {
                     blank = false;
                     break;
                 }
+                case IMAGE: {
+                    if (blank) {
+                        if (!result.isEmpty() && !isEmpty((Line) result.get(result.size() - 1))) {
+                            result.add(new Line());
+                        }
+                        blank = false;
+                    }
+                    if (!atStart) {
+                        endLine(result, runs);
+                        atStart = true;
+                    }
+                    space = false;
+                    final ImageResource image = item.image;
+                    if (image != null && image.state == ImageResource.LOADED
+                            && image.width > 0 && image.height > 0) {
+                        final int[] size = imageSize(image, item, contentWidthPx);
+                        final Line line = new Line();
+                        line.runs = new Run[0];
+                        line.image = image;
+                        line.width = size[0];
+                        line.height = size[1];
+                        line.href = item.href;
+                        line.isHmx = item.isHmx;
+                        line.hmxTarget = item.hmxTarget;
+                        line.hmxSwap = item.hmxSwap;
+                        line.hmxTrigger = item.hmxTrigger;
+                        result.add(line);
+                    } else {
+                        addPlaceholderLines(result, item, cols);
+                    }
+                    atStart = true;
+                    break;
+                }
                 default:
                     break;
             }
@@ -866,7 +963,7 @@ final class HtmlDocument {
     }
 
     private static boolean isEmpty(Line line) {
-        return !line.rule && (line.runs == null || line.runs.length == 0);
+        return !line.rule && line.image == null && (line.runs == null || line.runs.length == 0);
     }
 
     /** Adds text to the line; joins it with the previous run if that has the same style and link */
@@ -913,6 +1010,70 @@ final class HtmlDocument {
         run.hmxSwap = hmxSwap;
         run.hmxTrigger = hmxTrigger;
         runs.add(run);
+    }
+
+    private static void addPlaceholderLines(ArrayList result, Item item, int cols) {
+        final String text = item.text != null ? item.text : "[image]";
+        final int width = Math.max(1, cols);
+        int off = 0;
+        do {
+            final int end = Math.min(text.length(), off + width);
+            final Line line = new Line();
+            final Run run = new Run();
+            run.col = 0;
+            run.text = text.substring(off, end);
+            run.style = item.style;
+            run.href = item.href;
+            run.css = item.css;
+            run.isHmx = item.isHmx;
+            run.hmxTarget = item.hmxTarget;
+            run.hmxSwap = item.hmxSwap;
+            run.hmxTrigger = item.hmxTrigger;
+            line.runs = new Run[]{run};
+            result.add(line);
+            off = end;
+        } while (off < text.length());
+    }
+
+    private static int[] imageSize(ImageResource image, Item item, int contentWidthPx) {
+        int width = image.width;
+        int height = image.height;
+        if (item.imageWidth > 0 && item.imageHeight > 0) {
+            width = item.imageWidth;
+            height = item.imageHeight;
+        } else if (item.imageWidth > 0) {
+            width = item.imageWidth;
+            height = scale(image.height, width, image.width);
+        } else if (item.imageHeight > 0) {
+            height = item.imageHeight;
+            width = scale(image.width, height, image.height);
+        }
+        final int maxWidth = Math.max(1, contentWidthPx);
+        if (width > maxWidth) {
+            height = scale(height, maxWidth, width);
+            width = maxWidth;
+        }
+        if (width < 1) {
+            width = 1;
+        }
+        if (height < 1) {
+            height = 1;
+        }
+        return new int[]{width, height};
+    }
+
+    private static int scale(int value, int numerator, int denominator) {
+        if (denominator <= 0) {
+            return 1;
+        }
+        final long scaled = (long) value * numerator / denominator;
+        if (scaled < 1) {
+            return 1;
+        }
+        if (scaled > 1000000) {
+            return 1000000;
+        }
+        return (int) scaled;
     }
 
     private static boolean sameCss(CssStyle a, CssStyle b) {

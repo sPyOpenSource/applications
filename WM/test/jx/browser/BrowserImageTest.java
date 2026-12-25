@@ -1,11 +1,16 @@
 package jx.browser;
 
+import java.util.ArrayList;
+
 public class BrowserImageTest {
     public static void main(String[] args) throws Exception {
         testPngDecode();
         testPpmDecode();
         testRejectsUnsupportedAndTruncated();
         testImageResourceStore();
+        testHtmlDocumentImageModel();
+        testImageLayoutAndSizing();
+        testImageStoreResolvesDocumentItems();
         System.out.println("PASS");
     }
 
@@ -63,6 +68,142 @@ public class BrowserImageTest {
         check(store.nextPending() == null, "invalid URLs are not queued");
         store.close();
         check(store.isClosed(), "close flag");
+    }
+
+    private static void testHtmlDocumentImageModel() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<p>before <a href=\"/next\"><img src=\"pic.png\" alt=\"My &amp; Pic\" width=\"20\" height=\"10\"></a> after</p>",
+            false, new CssRule[0]);
+        HtmlDocument.Item item = onlyImageItem(doc);
+        checkEquals(HtmlDocument.IMAGE, item.kind, "img item kind");
+        check("[My & Pic]".equals(item.text), "alt placeholder text: " + item.text);
+        check("pic.png".equals(item.imageSrc), "src stored");
+        check("My & Pic".equals(item.imageAlt), "alt stored");
+        checkEquals(20, item.imageWidth, "width attribute");
+        checkEquals(10, item.imageHeight, "height attribute");
+        check("/next".equals(item.href), "link inherited by image");
+        check((item.style & HtmlDocument.LINK) != 0, "link style inherited");
+
+        HtmlDocument hmxDoc = HtmlDocument.parse(
+            "<img src=\"x.png\" hx-get=\"/frag\" hx-target=\"#box\" hx-swap=\"innerHTML\">",
+            false, new CssRule[0]);
+        HtmlDocument.Item hmx = onlyImageItem(hmxDoc);
+        check(hmx.isHmx, "image inherits htmx flag");
+        check("/frag".equals(hmx.href), "image inherits htmx href");
+        check("#box".equals(hmx.hmxTarget), "image inherits htmx target");
+        check("innerHTML".equals(hmx.hmxSwap), "image inherits htmx swap");
+    }
+
+    private static void testImageLayoutAndSizing() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<p>before <a href=\"/next\"><img src=\"pic.png\" alt=\"Pic\" width=\"20\"> after</p>",
+            false, new CssRule[0]);
+        HtmlDocument.Item item = onlyImageItem(doc);
+        ImageResource res = new ImageResource("file:/pic.png");
+        item.image = res;
+
+        HtmlDocument.Line[] lines = doc.layout(40, 400);
+        HtmlDocument.Line placeholder = findRunLine(lines, "[Pic]");
+        check(placeholder != null, "pending image shows alt placeholder line");
+        checkEquals(16, placeholder.height, "placeholder line height");
+        check("/next".equals(placeholder.runs[0].href), "placeholder keeps link");
+
+        res.state = ImageResource.LOADED;
+        res.width = 100;
+        res.height = 50;
+        doc.invalidateLayout();
+        lines = doc.layout(40, 400);
+        HtmlDocument.Line imageLine = findImageLine(lines, res);
+        check(imageLine != null, "loaded image line");
+        checkEquals(20, imageLine.width, "width-only attribute keeps aspect width");
+        checkEquals(10, imageLine.height, "width-only attribute keeps aspect height");
+        checkEquals(0, imageLine.runs.length, "image line draws no text");
+        check("/next".equals(imageLine.href), "image line keeps link");
+
+        item.imageWidth = 0;
+        item.imageHeight = 0;
+        doc.invalidateLayout();
+        lines = doc.layout(40, 40);
+        imageLine = findImageLine(lines, res);
+        checkEquals(40, imageLine.width, "natural width downscaled to viewport");
+        checkEquals(20, imageLine.height, "downscale preserves aspect ratio");
+
+        lines = doc.layout(40, 400);
+        imageLine = findImageLine(lines, res);
+        checkEquals(100, imageLine.width, "resize back uses natural width");
+        checkEquals(50, imageLine.height, "resize back uses natural height");
+
+        HtmlDocument both = HtmlDocument.parse(
+            "<img src=\"x.png\" width=\"30\" height=\"12\">", false, new CssRule[0]);
+        HtmlDocument.Item bothItem = onlyImageItem(both);
+        ImageResource bothRes = new ImageResource("file:/x.png");
+        bothRes.state = ImageResource.LOADED;
+        bothRes.width = 100;
+        bothRes.height = 50;
+        bothItem.image = bothRes;
+        HtmlDocument.Line bothLine = findImageLine(both.layout(40, 400), bothRes);
+        checkEquals(30, bothLine.width, "both attributes width");
+        checkEquals(12, bothLine.height, "both attributes height");
+
+        HtmlDocument tall = HtmlDocument.parse(
+            "<img src=\"y.png\" height=\"25\">", false, new CssRule[0]);
+        HtmlDocument.Item tallItem = onlyImageItem(tall);
+        ImageResource tallRes = new ImageResource("file:/y.png");
+        tallRes.state = ImageResource.LOADED;
+        tallRes.width = 100;
+        tallRes.height = 50;
+        tallItem.image = tallRes;
+        HtmlDocument.Line tallLine = findImageLine(tall.layout(40, 400), tallRes);
+        checkEquals(50, tallLine.width, "height-only attribute preserves aspect width");
+        checkEquals(25, tallLine.height, "height-only attribute height");
+    }
+
+    private static void testImageStoreResolvesDocumentItems() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<img src=\"a.png\"><img src=\"./a.png\"><img src=\"javascript:bad\">",
+            false, new CssRule[0]);
+        ImageStore store = new ImageStore();
+        store.resolveDocument(doc, "file:/dir/page.html");
+        ArrayList items = doc.getItems();
+        HtmlDocument.Item first = (HtmlDocument.Item) items.get(0);
+        HtmlDocument.Item second = (HtmlDocument.Item) items.get(1);
+        HtmlDocument.Item failed = (HtmlDocument.Item) items.get(2);
+        check(first.image != null && first.image.state == ImageResource.PENDING, "first image pending");
+        check(first.image == second.image, "same resolved URL shares resource");
+        checkEquals(ImageResource.FAILED, failed.image.state, "unsupported src marked failed");
+        check(store.nextPending() == first.image, "resolved image queued once");
+        check(store.nextPending() == null, "duplicate and failed URLs not queued");
+    }
+
+    private static HtmlDocument.Item onlyImageItem(HtmlDocument doc) {
+        ArrayList items = doc.getItems();
+        for (int i = 0; i < items.size(); i++) {
+            HtmlDocument.Item item = (HtmlDocument.Item) items.get(i);
+            if (item.kind == HtmlDocument.IMAGE) {
+                return item;
+            }
+        }
+        throw new AssertionError("no IMAGE item");
+    }
+
+    private static HtmlDocument.Line findImageLine(HtmlDocument.Line[] lines, ImageResource image) {
+        for (int i = 0; i < lines.length; i++) {
+            if (lines[i].image == image) {
+                return lines[i];
+            }
+        }
+        return null;
+    }
+
+    private static HtmlDocument.Line findRunLine(HtmlDocument.Line[] lines, String text) {
+        for (int i = 0; i < lines.length; i++) {
+            for (int r = 0; r < lines[i].runs.length; r++) {
+                if (text.equals(lines[i].runs[r].text)) {
+                    return lines[i];
+                }
+            }
+        }
+        return null;
     }
 
     private static void expectDecodeFailure(byte[] data, String label) {

@@ -38,6 +38,19 @@ final class ImageStore {
         return resource;
     }
 
+    void resolveDocument(HtmlDocument doc, String baseUrl) {
+        resolveItems(doc.getItems(), baseUrl);
+    }
+
+    void resolveItems(ArrayList items, String baseUrl) {
+        for (int i = 0; i < items.size(); i++) {
+            final HtmlDocument.Item item = (HtmlDocument.Item) items.get(i);
+            if (item.kind == HtmlDocument.IMAGE) {
+                item.image = resourceFor(item.imageSrc, baseUrl);
+            }
+        }
+    }
+
     synchronized ImageResource nextPending() {
         if (next >= resources.size()) {
             return null;
