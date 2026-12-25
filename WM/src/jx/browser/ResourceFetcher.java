@@ -26,6 +26,8 @@ import jx.zero.Debug;
  */
 final class ResourceFetcher {
     static final String FS_PORTAL = "USBFS";
+    static final String USER_AGENT =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     static final int MAX_SIZE = 2 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 5;
     private static final int QUIET_MILLIS = 3000;
@@ -216,15 +218,20 @@ final class ResourceFetcher {
 
     // ---------------------------------------------------------------- network
 
+    /** HTTP/1.0 request line and headers for a GET request. */
+    static String requestHeaders(String host, int port, String path, String accept, boolean secure) {
+        return "GET " + path + " HTTP/1.0\r\n"
+            + "Host: " + host + (port != (secure ? 443 : 80) ? ":" + port : "") + "\r\n"
+            + "User-Agent: " + USER_AGENT + "\r\n"
+            + "Accept: " + accept + "\r\n"
+            + "Connection: close\r\n\r\n";
+    }
+
     private static Receiver request(Naming naming, IPAddress address, String host, int port,
             String path, String accept, boolean secure, BrowserWindow window, int generation,
             boolean reportStatus) throws Exception {
         final Socket socket = new Socket(address.toString(), port);
-        final String request = "GET " + path + " HTTP/1.0\r\n"
-            + "Host: " + host + (port != (secure ? 443 : 80) ? ":" + port : "") + "\r\n"
-            + "User-Agent: JavaOS-Browser\r\n"
-            + "Accept: " + accept + "\r\n"
-            + "Connection: close\r\n\r\n";
+        final String request = requestHeaders(host, port, path, accept, secure);
         final Clock clock = (Clock) naming.lookup("Clock");
         final CPUManager cpu0 = (CPUManager) naming.lookup("CPUManager");
         final Receiver receiver;
