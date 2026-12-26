@@ -94,8 +94,8 @@ final class Url {
             return true;
         }
         final String last = host.substring(dot + 1).toLowerCase();
-        for (int i = 0; i < FILE_TYPES.length; i++) {
-            if (FILE_TYPES[i].equals(last)) {
+        for (String FILE_TYPES1 : FILE_TYPES) {
+            if (FILE_TYPES1.equals(last)) {
                 return false;
             }
         }
