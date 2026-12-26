@@ -43,9 +43,7 @@ final class Sha1 {
     }
 
     private void start() {
-        for (int i = 0; i < 5; i++) {
-            h[i] = inner[i];
-        }
+        System.arraycopy(inner, 0, h, 0, 5);
         buffered = 0;
         count = BLOCK;
     }
