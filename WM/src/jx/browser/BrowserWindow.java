@@ -92,6 +92,8 @@ final class BrowserWindow extends WWindow {
     private boolean editing;
     /** The whole address is selected: typing replaces it */
     private boolean selectAll;
+    private FormField focusedField;
+    private int fieldCursor;
     private String status = "";
 
     /** Which load is the current one; older loads are ignored when they finish */
@@ -115,6 +117,11 @@ final class BrowserWindow extends WWindow {
     private boolean hoverIsButton;
     /** Button rect for hit testing (set during drawRun) */
     private int hoverButtonX, hoverButtonY, hoverButtonW, hoverButtonH;
+    private FormField hitField;
+    private int hitFieldPos;
+    private FormField hitSubmit;
+    private FormField hoverSubmit;
+    private FormField pressedSubmit;
     /** Htmx auto-load queue: String[]{url, target, swap} */
     private final ArrayList hmxAutoLoadQueue = new ArrayList();
     private int hmxAutoLoadIndex;
@@ -130,6 +137,11 @@ final class BrowserWindow extends WWindow {
         postMessage(new BrowserMessage(MSG_START));
     }
 
+    private void blurField() {
+        focusedField = null;
+        fieldCursor = 0;
+    }
+
     // ---------------------------------------------------------------- loading
 
     private void open(String url, boolean addToHistory) {
@@ -141,6 +153,8 @@ final class BrowserWindow extends WWindow {
         cursor = address.length();
         editing = false;
         selectAll = false;
+        blurField();
+        pressedSubmit = null;
         generation++;
         status = "Loading " + url + " ...";
         redrawToolbar();
@@ -243,6 +257,7 @@ final class BrowserWindow extends WWindow {
                     break;
                 }
                 document = page.document;
+                blurField();
                 if (document.isError()) {
                     SystemSounds.play(SoundSystem.ERROR);
                 }
@@ -325,6 +340,41 @@ final class BrowserWindow extends WWindow {
         open(url, true);
     }
 
+    private void submitForm(Form form, FormField submit) {
+        if (form == null) {
+            return;
+        }
+        if (form.isPost()) {
+            final String url = form.targetUrl(current);
+            if (!Url.isHttp(url)) {
+                status = "Cannot submit to " + url + ": only http:// and https://";
+                redrawStatus();
+                return;
+            }
+            openPost(url, form.encode(submit));
+        } else {
+            open(form.getUrl(current, submit), true);
+        }
+    }
+
+    private void openPost(String url, String body) {
+        if (current != null && !current.equals(url)) {
+            history.add(current);
+        }
+        current = url;
+        address = url;
+        cursor = address.length();
+        editing = false;
+        selectAll = false;
+        blurField();
+        pressedSubmit = null;
+        generation++;
+        status = "Loading " + url + " ...";
+        redrawToolbar();
+        redrawStatus();
+        new PageLoader(this, url, generation, body).start();
+    }
+
     // ---------------------------------------------------------------- htmx
 
     /** Load a URL and swap its content into the current page (htmx). */
@@ -356,6 +406,7 @@ final class BrowserWindow extends WWindow {
         HtmlDocument incoming = page.document;
         if ("body".equals(target)) {
             // Replace the entire document and image store
+            blurField();
             document = incoming;
             useDocumentImages(document, page.url);
             scrollY = 0;
@@ -371,6 +422,7 @@ final class BrowserWindow extends WWindow {
             String id = target.substring(1);
             int[] range = document.findItemsRangeById(id);
             if (range != null) {
+                blurField();
                 ArrayList newItems = incoming.getItems();
                 imageStore.resolveItems(newItems, page.url);
                 if ("outerHTML".equalsIgnoreCase(swap)) {
@@ -711,9 +763,29 @@ final class BrowserWindow extends WWindow {
         final boolean underline = (style & HtmlDocument.UNDERLINE) != 0 || cssUnderline;
         final String s = visible(run.text);
 
+        if ((style & HtmlDocument.FIELD) != 0 && run.field != null) {
+            final boolean focused = run.field == focusedField;
+            final int fw = s.length() * CHAR_W;
+            if (focused) {
+                fill(x, y, fw, LINE_H, ACCENT);
+                text(x, y + 1, s, 255, 255, 255, 38, 117, 191);
+                final int pos = fieldCursor + 1;
+                final int local = pos - run.fieldOffset;
+                if (local >= 0 && local <= run.text.length()) {
+                    fill(x + local * CHAR_W, y + 1, 1, CHAR_H, WHITE);
+                }
+            } else {
+                text(x, y + 1, s, 0, 0, 0, 255, 255, 255);
+                fill(x, y + CHAR_H, fw, 1, BORDER);
+            }
+            return;
+        }
+
         // --- Real button rendering ---
         if ((style & HtmlDocument.BUTTON) != 0) {
-            final boolean hover = hoverIsButton && run.href != null && run.href.equals(hoverLink);
+            final boolean hover = hoverIsButton
+                && ((run.field != null && run.field == hoverSubmit)
+                    || (run.href != null && run.href.equals(hoverLink)));
             int bw = s.length() * CHAR_W + 10;       // text width + padding
             int bh = LINE_H - 2;                     // button height
             int bx = x - 5;                          // padding left
@@ -876,7 +948,12 @@ final class BrowserWindow extends WWindow {
         final int y = pos.m_nY;
         pressedLink = null;
         pressedButton = -1;
+        pressedSubmit = null;
         if (y < TOOLBAR_H) {
+            if (focusedField != null) {
+                blurField();
+                redrawPage();
+            }
             for (int i = 0; i < 3; i++) {
                 final int bx = 4 + i * (BUTTON_W + 4);
                 if (x >= bx && x < bx + BUTTON_W) {
@@ -901,6 +978,10 @@ final class BrowserWindow extends WWindow {
         if (editing) {
             stopEditing(false);
         }
+        if (focusedField != null) {
+            blurField();
+            redrawPage();
+        }
         if (y >= contentTop() && y < contentBottom()) {
             if (x >= scrollX()) {
                 final int[] t = thumb();
@@ -914,7 +995,19 @@ final class BrowserWindow extends WWindow {
                 }
                 return;
             }
-            pressedLink = linkAt(x, y);
+            final String link = linkAt(x, y);
+            final FormField field = hitField;
+            final int fieldPos = hitFieldPos;
+            final FormField submit = hitSubmit;
+            if (field != null) {
+                focusField(field, fieldPos);
+                return;
+            }
+            if (submit != null) {
+                pressedSubmit = submit;
+                return;
+            }
+            pressedLink = link;
         }
     }
 
@@ -937,6 +1030,16 @@ final class BrowserWindow extends WWindow {
                         open(home, true);
                         break;
                 }
+            }
+            return;
+        }
+        if (pressedSubmit != null) {
+            final FormField f = pressedSubmit;
+            pressedSubmit = null;
+            linkAt(pos.m_nX, pos.m_nY);
+            hoverSubmit = hitSubmit;
+            if (hitSubmit == f) {
+                submitForm(f.form, f);
             }
             return;
         }
@@ -972,8 +1075,10 @@ final class BrowserWindow extends WWindow {
             return;
         }
         final String link = linkAt(pos.m_nX, pos.m_nY);
-        if (!same(link, hoverLink)) {
+        final FormField submit = hitSubmit;
+        if (!same(link, hoverLink) || submit != hoverSubmit) {
             hoverLink = link;
+            hoverSubmit = submit;
             redrawPage();
             redrawStatus();
         }
@@ -988,6 +1093,9 @@ final class BrowserWindow extends WWindow {
         hoverHmxTarget = null;
         hoverHmxSwap = null;
         hoverIsButton = false;
+        hitField = null;
+        hitFieldPos = 0;
+        hitSubmit = null;
         if (y < contentTop() || y >= contentBottom() || x >= scrollX() || x < MARGIN) {
             return null;
         }
@@ -1010,15 +1118,34 @@ final class BrowserWindow extends WWindow {
         final int col = (x - MARGIN) / CHAR_W;
         final HtmlDocument.Run[] runs = line.runs;
         for (HtmlDocument.Run run : runs) {
-            if ((run.style & HtmlDocument.BUTTON) != 0
-                    && col >= run.col && col < run.col + run.text.length()) {
+            if (!(col >= run.col && col < run.col + run.text.length())) {
+                continue;
+            }
+            if (run.isHmx && run.href != null) {
+                hoverIsHmx = true;
+                hoverHmxTarget = run.hmxTarget;
+                hoverHmxSwap = run.hmxSwap;
+                hoverIsButton = (run.style & HtmlDocument.BUTTON) != 0;
+                return run.href;
+            }
+            if (run.field != null && run.field.kind == FormField.TEXT) {
+                hitField = run.field;
+                hitFieldPos = run.fieldOffset + (col - run.col);
+                return null;
+            }
+            if (run.field != null && run.field.kind == FormField.SUBMIT) {
+                hoverIsButton = true;
+                hitSubmit = run.field;
+                return null;
+            }
+            if ((run.style & HtmlDocument.BUTTON) != 0) {
                 hoverIsButton = true;
                 hoverIsHmx = run.isHmx;
                 hoverHmxTarget = run.hmxTarget;
                 hoverHmxSwap = run.hmxSwap;
                 return run.href;
             }
-            if (run.href != null && col >= run.col && col < run.col + run.text.length()) {
+            if (run.href != null) {
                 hoverIsHmx = run.isHmx;
                 hoverHmxTarget = run.hmxTarget;
                 hoverHmxSwap = run.hmxSwap;
@@ -1047,13 +1174,139 @@ final class BrowserWindow extends WWindow {
         return -1;
     }
 
+    private void focusField(FormField field, int displayPos) {
+        focusedField = field;
+        int c = displayPos - 1;
+        if (c < 0) {
+            c = 0;
+        }
+        if (c > field.value.length()) {
+            c = field.value.length();
+        }
+        fieldCursor = c;
+        editing = false;
+        selectAll = false;
+        redrawPage();
+    }
+
+    private void focusNextField(boolean forward) {
+        final ArrayList fields = new ArrayList();
+        int currentIndex = -1;
+        if (document != null) {
+            final ArrayList items = document.getItems();
+            for (int i = 0; i < items.size(); i++) {
+                final FormField f = ((HtmlDocument.Item) items.get(i)).field;
+                if (f != null && f.kind == FormField.TEXT) {
+                    if (f == focusedField) {
+                        currentIndex = fields.size();
+                    }
+                    fields.add(f);
+                }
+            }
+        }
+        if (fields.isEmpty()) {
+            if (focusedField == null) {
+                startEditing();
+                redrawToolbar();
+            } else {
+                blurField();
+                redrawPage();
+            }
+            return;
+        }
+        int next;
+        if (currentIndex < 0) {
+            next = forward ? 0 : fields.size() - 1;
+        } else {
+            next = (currentIndex + (forward ? 1 : fields.size() - 1)) % fields.size();
+        }
+        focusedField = (FormField) fields.get(next);
+        fieldCursor = focusedField.value.length();
+        editing = false;
+        selectAll = false;
+        redrawPage();
+    }
+
+    private void fieldChanged() {
+        document.invalidateLayout();
+        relayout();
+        redrawPage();
+    }
+
+    private void editFieldKey(int k) {
+        if (focusedField == null) {
+            return;
+        }
+        final FormField f = focusedField;
+        final String v = f.value;
+        switch (k) {
+            case Keycode.VK_ENTER:
+                submitForm(f.form, null);
+                return;
+            case Keycode.VK_ESCAPE:
+                blurField();
+                redrawPage();
+                return;
+            case Keycode.VK_BACKSPACE:
+                if (fieldCursor > 0) {
+                    f.value = v.substring(0, fieldCursor - 1) + v.substring(fieldCursor);
+                    fieldCursor--;
+                    fieldChanged();
+                }
+                return;
+            case Keycode.VK_DELETE:
+                if (fieldCursor < v.length()) {
+                    f.value = v.substring(0, fieldCursor) + v.substring(fieldCursor + 1);
+                    fieldChanged();
+                }
+                return;
+            case Keycode.VK_LEFT_ARROW:
+                if (fieldCursor > 0) {
+                    fieldCursor--;
+                    redrawPage();
+                }
+                return;
+            case Keycode.VK_RIGHT_ARROW:
+                if (fieldCursor < v.length()) {
+                    fieldCursor++;
+                    redrawPage();
+                }
+                return;
+            case Keycode.VK_HOME:
+                fieldCursor = 0;
+                redrawPage();
+                return;
+            case Keycode.VK_END:
+                fieldCursor = v.length();
+                redrawPage();
+                return;
+            default:
+                if (k >= ' ' && k != 0x7f && k < 256 && v.length() < 1000) {
+                    f.value = v.substring(0, fieldCursor) + (char) k + v.substring(fieldCursor);
+                    fieldCursor++;
+                    fieldChanged();
+                }
+                return;
+        }
+    }
+
     // ---------------------------------------------------------------- keys
 
     @Override
     public void keyDown(Keycode key, Keycode raw, Qualifiers qualifiers) {
         final int k = key.value;
+        final boolean shift = qualifiers != null
+            && (qualifiers.value & Qualifiers.SHIFT) != 0;
         if (editing) {
             editKey(k);
+            return;
+        }
+        if (focusedField != null) {
+            if (k == Keycode.VK_TAB) {
+                focusNextField(!shift);
+                return;
+            }
+            editFieldKey(k);
             return;
         }
         switch (k) {
@@ -1081,6 +1334,8 @@ final class BrowserWindow extends WWindow {
                 back();
                 break;
             case Keycode.VK_TAB:
+                focusNextField(!shift);
+                break;
             case Keycode.VK_ESCAPE:
                 startEditing();
                 redrawToolbar();
@@ -1096,6 +1351,7 @@ final class BrowserWindow extends WWindow {
     }
 
     private void startEditing() {
+        blurField();
         editing = true;
         selectAll = true;
         address = current;
