@@ -346,11 +346,6 @@ final class BrowserWindow extends WWindow {
         }
         if (form.isPost()) {
             final String url = form.targetUrl(current);
-            if (!Url.isHttp(url)) {
-                status = "Cannot submit to " + url + ": only http:// and https://";
-                redrawStatus();
-                return;
-            }
             openPost(url, form.encode(submit));
         } else {
             open(form.getUrl(current, submit), true);
@@ -771,7 +766,7 @@ final class BrowserWindow extends WWindow {
                 text(x, y + 1, s, 255, 255, 255, 38, 117, 191);
                 final int pos = fieldCursor + 1;
                 final int local = pos - run.fieldOffset;
-                if (local >= 0 && local <= run.text.length()) {
+                if (local >= 0 && local < run.text.length()) {
                     fill(x + local * CHAR_W, y + 1, 1, CHAR_H, WHITE);
                 }
             } else {
@@ -1036,9 +1031,15 @@ final class BrowserWindow extends WWindow {
         if (pressedSubmit != null) {
             final FormField f = pressedSubmit;
             pressedSubmit = null;
-            linkAt(pos.m_nX, pos.m_nY);
-            hoverSubmit = hitSubmit;
-            if (hitSubmit == f) {
+            final String link = linkAt(pos.m_nX, pos.m_nY);
+            final FormField submit = hitSubmit;
+            if (!same(link, hoverLink) || submit != hoverSubmit) {
+                hoverLink = link;
+                hoverSubmit = submit;
+                redrawPage();
+                redrawStatus();
+            }
+            if (submit == f) {
                 submitForm(f.form, f);
             }
             return;
