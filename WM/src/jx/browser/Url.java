@@ -175,6 +175,26 @@ final class Url {
         return p.length() == 0 ? "/" : p;
     }
 
+    /** Append an already urlencoded query to a URL, preserving an existing query. */
+    static String appendQuery(String url, String query) {
+        if (query.length() == 0) {
+            return url;
+        }
+        String base = url;
+        final int hash = base.indexOf('#');
+        if (hash >= 0) {
+            base = base.substring(0, hash);
+        }
+        final boolean hasQuery = base.indexOf('?') >= 0;
+        if (!hasQuery) {
+            return base + "?" + query;
+        }
+        if (base.endsWith("?") || base.endsWith("&")) {
+            return base + query;
+        }
+        return base + "&" + query;
+    }
+
     /** Removes "." and ".." from the path, and makes sure it starts with '/' */
     static String normalize(String url) {
         final String root = root(url);
