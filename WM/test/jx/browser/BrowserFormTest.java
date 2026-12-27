@@ -10,6 +10,9 @@ public class BrowserFormTest {
         testFormParsing();
         testFormNestingAndScope();
         testNonTextControlsStayStatic();
+        testFieldLayout();
+        testFieldWrappingOffsets();
+        testSubmitButtonLayout();
         System.out.println("PASS");
     }
 
@@ -159,6 +162,66 @@ public class BrowserFormTest {
         HtmlDocument.Item cancel = itemWithText(doc, "Cancel");
         check(cancel != null && cancel.field == null
             && (cancel.style & HtmlDocument.BUTTON) != 0, "inert button stays static");
+    }
+
+    private static void testFieldLayout() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<form action=/s><input name=q value=hello></form>", false, new CssRule[0]);
+        FormField field = (FormField) ((Form) doc.getForms().get(0)).fields.get(0);
+        HtmlDocument.Line[] lines = doc.layout(40, 400);
+        HtmlDocument.Run run = runForField(lines, field);
+        check(run != null, "text field run");
+        checkEquals("[hello]", run.text, "text field display");
+        checkEquals(0, run.fieldOffset, "field offset zero");
+        check((run.style & HtmlDocument.FIELD) != 0, "field style");
+
+        field.value = "bye";
+        doc.invalidateLayout();
+        lines = doc.layout(40, 400);
+        run = runForField(lines, field);
+        check(run != null && "[bye]".equals(run.text), "layout uses live field value");
+    }
+
+    private static void testFieldWrappingOffsets() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<form action=/s><input name=q value=abcdefghijklmno></form>", false, new CssRule[0]);
+        FormField field = (FormField) ((Form) doc.getForms().get(0)).fields.get(0);
+        HtmlDocument.Line[] lines = doc.layout(10, 90);
+        int seen = 0;
+        int total = 0;
+        for (int i = 0; i < lines.length; i++) {
+            for (int k = 0; k < lines[i].runs.length; k++) {
+                HtmlDocument.Run run = lines[i].runs[k];
+                if (run.field == field) {
+                    checkEquals(total, run.fieldOffset, "wrapped run offset");
+                    total += run.text.length();
+                    seen++;
+                }
+            }
+        }
+        check(seen >= 2, "long field wraps across runs");
+        checkEquals("[abcdefghijklmno]".length(), total, "all field text laid out");
+    }
+
+    private static void testSubmitButtonLayout() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<form action=/s><input type=submit value=\"Go now\"></form>", false, new CssRule[0]);
+        FormField submit = (FormField) ((Form) doc.getForms().get(0)).fields.get(0);
+        HtmlDocument.Run run = runForField(doc.layout(40, 400), submit);
+        check(run != null, "submit run");
+        checkEquals("Go now", run.text, "submit label");
+        check((run.style & HtmlDocument.BUTTON) != 0, "submit styled as button");
+    }
+
+    private static HtmlDocument.Run runForField(HtmlDocument.Line[] lines, FormField field) {
+        for (int i = 0; i < lines.length; i++) {
+            for (int k = 0; k < lines[i].runs.length; k++) {
+                if (lines[i].runs[k].field == field) {
+                    return lines[i].runs[k];
+                }
+            }
+        }
+        return null;
     }
 
     private static HtmlDocument.Item itemWithText(HtmlDocument doc, String text) {

@@ -111,6 +111,8 @@ final class HtmlDocument {
         String hmxTarget;
         String hmxSwap;
         String hmxTrigger;
+        FormField field;
+        int fieldOffset;
     }
 
     /** A line of the laid out page */
@@ -949,7 +951,9 @@ final class HtmlDocument {
                         }
                         blank = false;
                     }
-                    String text = item.text;
+                    String text = item.field != null && item.field.kind == FormField.TEXT
+                        ? item.field.displayText() : item.text;
+                    int offset = 0;
                     if (atStart) {
                         col = itemIndent;
                     } else if (space) {
@@ -957,15 +961,16 @@ final class HtmlDocument {
                             endLine(result, runs);
                             col = itemIndent;
                         } else {
-                            addRun(runs, col, " ", item, true);
+                            addRun(runs, col, " ", item, true, 0);
                             col++;
                         }
                     }
                     // A word longer than the line is cut
                     while (col + text.length() > cols && text.length() > cols - itemIndent) {
                         final int fit = Math.max(1, cols - col);
-                        addRun(runs, col, text.substring(0, fit), item, false);
+                        addRun(runs, col, text.substring(0, fit), item, false, offset);
                         text = text.substring(fit);
+                        offset += fit;
                         endLine(result, runs);
                         col = itemIndent;
                     }
@@ -973,7 +978,7 @@ final class HtmlDocument {
                         endLine(result, runs);
                         col = itemIndent;
                     }
-                    addRun(runs, col, text, item, false);
+                    addRun(runs, col, text, item, false, offset);
                     col += text.length();
                     atStart = false;
                     space = false;
@@ -1075,7 +1080,8 @@ final class HtmlDocument {
     }
 
     /** Adds text to the line; joins it with the previous run if that has the same style and link */
-    private static void addRun(ArrayList runs, int col, String text, Item item, boolean isSpace) {
+    private static void addRun(ArrayList runs, int col, String text, Item item, boolean isSpace,
+            int fieldOffset) {
         final Run last = !runs.isEmpty() ? (Run) runs.get(runs.size() - 1) : null;
         int style = item.style;
         String href = item.href;
@@ -1084,6 +1090,8 @@ final class HtmlDocument {
         String hmxTarget = item.hmxTarget;
         String hmxSwap = item.hmxSwap;
         String hmxTrigger = item.hmxTrigger;
+        FormField field = isSpace ? null : item.field;
+        int offset = field != null ? fieldOffset : 0;
         if (isSpace) {
             // A space between two words of the same link belongs to the link, other spaces are plain
             if (last != null && last.href != null && same(last.href, href) && last.isHmx == isHmx
@@ -1099,11 +1107,13 @@ final class HtmlDocument {
                 hmxTrigger = null;
             }
         }
+        final boolean sameField = last != null && last.field == field
+            && (field == null || last.fieldOffset + last.text.length() == offset);
         if (last != null && last.col + last.text.length() == col
                 && last.style == style && same(last.href, href)
                 && sameCss(last.css, css) && last.isHmx == isHmx
                 && same(last.hmxTarget, hmxTarget) && same(last.hmxSwap, hmxSwap)
-                && same(last.hmxTrigger, hmxTrigger)) {
+                && same(last.hmxTrigger, hmxTrigger) && sameField) {
             last.text = last.text + text;
             return;
         }
@@ -1117,6 +1127,8 @@ final class HtmlDocument {
         run.hmxTarget = hmxTarget;
         run.hmxSwap = hmxSwap;
         run.hmxTrigger = hmxTrigger;
+        run.field = field;
+        run.fieldOffset = offset;
         runs.add(run);
     }
 
