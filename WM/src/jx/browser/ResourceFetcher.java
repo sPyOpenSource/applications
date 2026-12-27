@@ -64,6 +64,12 @@ final class ResourceFetcher {
      */
     static Response fetch(Naming naming, String url, String accept, BrowserWindow window,
             int generation, boolean reportStatus) throws Exception {
+        return fetch(naming, url, accept, window, generation, reportStatus, "GET", null, null);
+    }
+
+    static Response fetch(Naming naming, String url, String accept, BrowserWindow window,
+            int generation, boolean reportStatus, String method, String contentType, String body)
+            throws Exception {
         if (Url.isFile(url)) {
             final Response r = new Response();
             r.url = url;
@@ -76,6 +82,9 @@ final class ResourceFetcher {
                 "This browser opens file: (the USB stick), http:// and https:// addresses, not " + url);
         }
         String current = url;
+        String currentMethod = method;
+        String currentType = contentType;
+        String currentBody = body;
         for (int redirects = 0; ; redirects++) {
             final String root = Url.root(current);
             final boolean secure = Url.isHttps(current);
@@ -111,7 +120,7 @@ final class ResourceFetcher {
                 window.status(generation, "Connecting to " + host + " (" + address + "):" + port + " ...");
             }
             final Receiver receiver = request(naming, address, host, port, Url.path(current), accept,
-                secure, window, generation, reportStatus);
+                secure, window, generation, reportStatus, currentMethod, currentType, currentBody);
             final byte[] answer = receiver.answer();
             if (receiver.error != null && answer.length == 0) {
                 throw new FetchException("Connection failed",
@@ -133,6 +142,11 @@ final class ResourceFetcher {
                 if (!Url.isHttp(current)) {
                     throw new FetchException("Not supported", "The server sent the browser to " + current);
                 }
+                if (switchesToGet(status, currentMethod)) {
+                    currentMethod = "GET";
+                    currentType = null;
+                    currentBody = null;
+                }
                 continue;
             }
             int bodyLength = answer.length - headerEnd;
@@ -152,6 +166,11 @@ final class ResourceFetcher {
             System.arraycopy(answer, headerEnd, r.body, 0, bodyLength);
             return r;
         }
+    }
+
+    static boolean switchesToGet(int status, String method) {
+        return status == 303
+            || ((status == 301 || status == 302) && "POST".equals(method));
     }
 
     // ---------------------------------------------------------------- file:
@@ -220,18 +239,37 @@ final class ResourceFetcher {
 
     /** HTTP/1.0 request line and headers for a GET request. */
     static String requestHeaders(String host, int port, String path, String accept, boolean secure) {
-        return "GET " + path + " HTTP/1.0\r\n"
-            + "Host: " + host + (port != (secure ? 443 : 80) ? ":" + port : "") + "\r\n"
-            + "User-Agent: " + USER_AGENT + "\r\n"
-            + "Accept: " + accept + "\r\n"
-            + "Connection: close\r\n\r\n";
+        return requestHeaders("GET", host, port, path, accept, secure, null, null);
+    }
+
+    static String requestHeaders(String method, String host, int port, String path, String accept,
+            boolean secure, String contentType, String body) {
+        final StringBuffer b = new StringBuffer();
+        b.append(method).append(' ').append(path).append(" HTTP/1.0\r\n");
+        b.append("Host: ").append(host);
+        if (port != (secure ? 443 : 80)) {
+            b.append(':').append(port);
+        }
+        b.append("\r\n");
+        b.append("User-Agent: ").append(USER_AGENT).append("\r\n");
+        b.append("Accept: ").append(accept).append("\r\n");
+        if (contentType != null) {
+            b.append("Content-Type: ").append(contentType).append("\r\n");
+        }
+        if (body != null) {
+            b.append("Content-Length: ").append(body.length()).append("\r\n");
+        }
+        b.append("Connection: close\r\n\r\n");
+        return b.toString();
     }
 
     private static Receiver request(Naming naming, IPAddress address, String host, int port,
             String path, String accept, boolean secure, BrowserWindow window, int generation,
-            boolean reportStatus) throws Exception {
+            boolean reportStatus, String method, String contentType, String body) throws Exception {
         final Socket socket = new Socket(address.toString(), port);
-        final String request = requestHeaders(host, port, path, accept, secure);
+        final String headers = requestHeaders(method, host, port, path, accept, secure,
+            contentType, body);
+        final byte[] payload = toBytes(body != null ? headers + body : headers);
         final Clock clock = (Clock) naming.lookup("Clock");
         final CPUManager cpu0 = (CPUManager) naming.lookup("CPUManager");
         final Receiver receiver;
@@ -241,10 +279,10 @@ final class ResourceFetcher {
             }
             final TlsClient tls = new TlsClient(socket.getInputStream(), socket.getOutputStream(),
                 host, seed(clock, cpu0));
-            receiver = new Receiver(tls, toBytes(request));
+            receiver = new Receiver(tls, payload);
         } else {
             final OutputStream out = socket.getOutputStream();
-            out.write(toBytes(request));
+            out.write(payload);
             out.flush();
             if (reportStatus) {
                 window.status(generation, "Waiting for " + host + ":" + port + " ...");
