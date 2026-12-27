@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reference: Browser Architecture Cheat Sheet</title>
+    <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+    <div class="nav">
+        <a href="../MISSION.md">Mission</a>
+        <a href="../lessons/0001-one-page-load.html">Lesson 0001</a>
+    </div>
+
+    <header>
+        <h1>Browser Architecture Cheat Sheet</h1>
+        <p class="meta">Quick reference for <code>WM/src/jx/browser</code> · print-friendly</p>
+    </header>
+
+    <section>
+        <h2>End-to-end flow</h2>
+        <pre><code>WebBrowser.main
+  → BrowserWindow(frame, home); show(true); start()
+  → start() posts MSG_START
+  → handleMessage(MSG_START) → open(home, true)
+  → open(): history/current/address, generation++, new PageLoader(...).start()
+  → PageLoader.run()  [loader thread]
+      file:  → loadFile()  → ResourceFetcher.fetch(...)
+      http:  → loadHttp()  → ResourceFetcher.fetch(...)
+      other  → HtmlDocument.message("Not supported", ...)
+      decode bytes → loadStyleSheets() → HtmlDocument.parse(html, plain, cssRules)
+      → window.pageLoaded(generation, page) → postMessage(MSG_LOADED)
+  → handleMessage(MSG_LOADED)  [window thread]
+      document = page.document; reset state; relayout(); redrawAll();
+      startImageLoader()
+  → relayout(): document.layout(columns, contentWidth) → Line[]; lineTops[]
+  → paint(): toolbar + content + scrollbar + status
+      paintContent(): visible lines → drawImage / rule / drawRun</code></pre>
+    </section>
+
+    <section>
+        <h2>File responsibilities</h2>
+        <table>
+            <thead><tr><th>File</th><th>Owns</th></tr></thead>
+            <tbody>
+                <tr><td><a href="../../../../WM/src/jx/browser/WebBrowser.java"><code>WebBrowser.java</code></a></td><td>Boot entry: resolve home URL, create/show window, start it.</td></tr>
+                <tr><td><a href="../../../../WM/src/jx/browser/BrowserWindow.java"><code>BrowserWindow.java</code></a></td><td>Window UI, toolbar/address/status, history, scroll, input hit-testing, htmx swaps, painting, image store wiring, form focus/editing.</td></tr>
+                <tr><td><a href="../../../../WM/src/jx/browser/PageLoader.java"><code>PageLoader.java</code></a></td><td>Background page load: choose file/http, fetch, load stylesheets, parse, post the page back. Carries optional POST body and htmx target/swap.</td></tr>
+                <tr><td><a href="../../../../WM/src/jx/browser/ResourceFetcher.java"><code>ResourceFetcher.java</code></a></td><td>Raw byte fetch: USBFS file reads, HTTP/HTTPS sockets, request headers, redirects, response status/body, byte-to-string decode.</td></tr>
+                <tr><td><a href="../../../../WM/src/jx/browser/HtmlDocument.java"><code>HtmlDocument.java</code></a></td><td>Tolerant HTML parser → flat <code>Item</code> list; CSS matching/style; layout → <code>Line[]</code>/<code>Run[]</code>; entities; error/message documents; form/field parsing hooks.</td></tr>
+                <tr><td><a href="../../../../WM/src/jx/browser/Url.java"><code>Url.java</code></a></td><td>Address classification, typed-input normalization, relative resolution, path/root helpers, query append.</td></tr>
+                <tr><td><a href="../../../../WM/src/jx/browser/CssParser.java"><code>CssParser.java</code></a> + <code>CssRule</code> + <code>CssStyle</code></td><td>CSS rule parsing (type/class/id/universal/descendant selectors; simple declarations) and computed style holder.</td></tr>
+                <tr><td><a href="../../../../WM/src/jx/browser/ImageStore.java"><code>ImageStore.java</code></a>, <code>ImageLoader</code>, <code>ImageDecoder</code>, <code>ImageResource</code>, <code>DecodedImage</code></td><td>Per-document image states, background fetch/decode worker, PNG/PPM decoders, bitmap/placeholder data.</td></tr>
+                <tr><td><a href="../../../../WM/src/jx/browser/Form.java"><code>Form.java</code></a> + <code>FormField</code></td><td>Parsed form model: action/method, ordered fields, urlencoded encode, GET target with merged query.</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Core data shapes</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Fields (essentials)</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><code>HtmlDocument.Item</code></td>
+                    <td><code>kind</code> (WORD/SPACE/NEWLINE/BREAK/PARAGRAPH/RULE/IMAGE), <code>text</code>, <code>style</code> bitmask (BOLD, ITALIC, UNDERLINE, LINK, HEADING, CODE, BUTTON, FIELD), <code>href</code>, <code>css</code>, htmx fields, image fields, <code>field</code>.</td>
+                </tr>
+                <tr>
+                    <td><code>HtmlDocument.Line</code></td>
+                    <td><code>runs[]</code>, <code>rule</code>, <code>height</code> (default 16), <code>width</code>, optional <code>image</code>, link/htmx fields for image links.</td>
+                </tr>
+                <tr>
+                    <td><code>HtmlDocument.Run</code></td>
+                    <td><code>col</code>, <code>text</code>, <code>style</code>, <code>href</code>, <code>css</code>, htmx fields, <code>field</code>, <code>fieldOffset</code> (offset inside the field's display text for wrapped fields).</td>
+                </tr>
+                <tr>
+                    <td><code>PageLoader.Page</code></td>
+                    <td><code>url</code>, <code>document</code>, <code>security</code> (TLS status), <code>hmxTarget</code>, <code>hmxSwap</code>.</td>
+                </tr>
+                <tr>
+                    <td><code>BrowserWindow</code> state</td>
+                    <td><code>current</code>, <code>history</code>, <code>document</code>, <code>lines</code>, <code>lineTops</code>, <code>scrollY</code>, <code>address</code>/<code>cursor</code>/<code>editing</code>, <code>focusedField</code>/<code>fieldCursor</code>, <code>generation</code>, hover/press hit state, <code>imageStore</code>, htmx auto-load queue.</td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Threading and messages</h2>
+        <ul>
+            <li><strong>Window thread:</strong> owns all painting and input. Wakes via <code>WMessage</code> handling in <code>handleMessage</code>: <code>MSG_START</code>, <code>MSG_LOADED</code>, <code>MSG_STATUS</code>, <code>MSG_IMAGE</code>.</li>
+            <li><strong>PageLoader thread:</strong> fetches/parses off the UI thread, reports progress via <code>window.status(gen, text)</code> and completion via <code>window.pageLoaded(gen, page)</code>.</li>
+            <li><strong>ImageLoader thread:</strong> fetches/decodes images and reports through <code>window.imageResult(store, resource, decoded)</code>, which posts <code>MSG_IMAGE</code>.</li>
+            <li><strong>Generation guard:</strong> <code>open()</code>/<code>openPost()</code>/<code>htmxLoad()</code> increment <code>generation</code>; <code>pageLoaded</code>/<code>status</code>/<code>handleMessage</code> ignore results whose generation no longer matches. This cancels stale slow loads without interrupting them.</li>
+            <li><strong>Layout invalidation:</strong> field edits call <code>document.invalidateLayout()</code>, then <code>relayout()</code> and redraw; image completion likewise invalidates and re-lays out.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Where to look for a change</h2>
+        <table>
+            <thead><tr><th>Task</th><th>Files / methods</th></tr></thead>
+            <tbody>
+                <tr><td>Address bar / relative URL rules</td><td><code>Url.fromInput</code>, <code>resolve</code>, <code>normalize</code>, <code>path</code>, <code>appendQuery</code>; <code>BrowserWindow.startEditing/editKey/open</code></td></tr>
+                <tr><td>HTTP headers, redirects, POST bodies, TLS</td><td><code>ResourceFetcher.requestHeaders</code>, <code>fetch</code>, <code>request</code>, <code>switchesToGet</code>, <code>TlsClient</code></td></tr>
+                <tr><td>New HTML tag or attribute</td><td><code>HtmlDocument.startTag</code>, <code>endTag</code>, <code>text</code>, <code>attribute</code>, <code>word/add</code>, style bitmask</td></tr>
+                <tr><td>HTML entities / text collapsing</td><td><code>HtmlDocument.decodeEntities</code>, <code>collapse</code>, <code>toLatin1</code></td></tr>
+                <tr><td>CSS selectors, declarations, colors</td><td><code>CssParser</code>; <code>HtmlDocument.selectorMatches</code>, <code>applyDeclaration</code>, <code>parseColor</code></td></tr>
+                <tr><td>Line wrapping, indentation, image sizes, field offsets</td><td><code>HtmlDocument.wrap</code>, <code>addRun</code>, <code>addPlaceholderLines</code>, <code>imageSize</code></td></tr>
+                <tr><td>Painting text, links, buttons, fields, images</td><td><code>BrowserWindow.paint</code>, <code>paintContent</code>, <code>drawRun</code>, <code>drawImage</code>, <code>createBitmap</code></td></tr>
+                <tr><td>Mouse, keyboard, scrolling, hit-testing</td><td><code>BrowserWindow.mouseDown/mouseUp/mouseMoved</code>, <code>linkAt</code>, <code>keyDown</code>, <code>scrollTo</code>, <code>editKey</code>/<code>editFieldKey</code></td></tr>
+                <tr><td>Images</td><td><code>ImageStore.resolveDocument</code>, <code>ImageLoader</code>, <code>ImageDecoder</code>, <code>DecodedImage</code>; <code>BrowserWindow.useDocumentImages/handleImage</code></td></tr>
+                <tr><td>htmx (<code>hx-get</code>, target, swap, trigger)</td><td><code>HtmlDocument</code> htmx stacks; <code>BrowserWindow.htmxLoad/handleHtmxLoaded/processHtmxAutoLoad</code></td></tr>
+                <tr><td>Forms parsing, editing, submission</td><td><code>Form</code>, <code>FormField</code>; <code>HtmlDocument.startTag/endTag/finishButton</code>; <code>BrowserWindow.submitForm/openPost/focusField/editFieldKey</code>; <code>PageLoader</code>; <code>ResourceFetcher</code></td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Build and host tests</h2>
+        <pre><code># Compile the WM tree (repo root)
+(cd WM &amp;&amp; ant -q compile)
+
+# Host-side browser tests
+javac -nowarn -cp WM/build/classes:ifOS/build/classes:NET/build/classes:APP/build/classes:HCI/build/classes:GUI/build/classes \
+  -d WM/build/test/classes WM/test/jx/browser/BrowserFormTest.java \
+  WM/test/jx/browser/BrowserRequestTest.java WM/test/jx/browser/BrowserImageTest.java
+java -cp WM/build/test/classes:WM/build/classes:ifOS/build/classes:NET/build/classes:APP/build/classes:HCI/build/classes:GUI/build/classes \
+  jx.browser.BrowserFormTest</code></pre>
+        <p class="source">Environment used here: <code>JAVA_HOME=/opt/homebrew/opt/openjdk</code>. Tests live in <code>WM/test/jx/browser/</code>.</p>
+    </section>
+
+    <footer class="footer">
+        <p>Back to <a href="../lessons/0001-one-page-load.html">Lesson 0001: One Page Load, End to End</a></p>
+    </footer>
+</body>
+</html>

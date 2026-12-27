@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lesson 0001: One Page Load, End to End</title>
+    <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+    <div class="nav">
+        <a href="../MISSION.md">Mission</a>
+        <a href="../reference/browser-architecture.html">Reference: browser architecture</a>
+    </div>
+
+    <header>
+        <h1>Lesson 0001: One Page Load, End to End</h1>
+        <p class="meta">Mission: Understanding the JavaOS Browser · ~8 minutes</p>
+    </header>
+
+    <section>
+        <h2>Learning goal</h2>
+        <p>Walk one page from the address in the toolbar to pixels on screen. By the end, you should be able to name the class responsible for each stage and the handoff between threads.</p>
+        <div class="callout">
+            <strong>Tangible win:</strong> On a whiteboard, sketch the path from <code>WebBrowser.main</code> to <code>BrowserWindow.paint</code> for one page load.
+        </div>
+    </section>
+
+    <section>
+        <h2>The one-sentence model</h2>
+        <p>The browser is an event-driven window that turns HTML into a flat list of items, wraps those items into lines of runs, and paints the visible lines into a bitmap. Fetching happens on background threads; the results come back to the window as messages.</p>
+    </section>
+
+    <section>
+        <h2>Trace a page load</h2>
+        <ol class="flow">
+            <li>
+                <h3>Start the window</h3>
+                <p><a href="../../../../WM/src/jx/browser/WebBrowser.java"><code>WebBrowser.main</code></a> resolves the home address, waits for the <code>WindowManager</code>, creates a <code>BrowserWindow</code>, shows it, and calls <code>start()</code>. That posts <code>MSG_START</code>; when the window handles it, it calls <code>open(home, true)</code>.</p>
+                <p class="source">Source: <code>WebBrowser.java</code> · <code>BrowserWindow.start()</code>, <code>handleMessage()</code></p>
+            </li>
+            <li>
+                <h3>Open the address and start a loader</h3>
+                <p><a href="../../../../WM/src/jx/browser/BrowserWindow.java"><code>BrowserWindow.open</code></a> updates history, the current URL, and the address bar, increments <code>generation</code>, then starts <code>new PageLoader(this, url, generation).start()</code>. The window thread does not wait for the network.</p>
+                <p class="source">Source: <code>BrowserWindow.java</code>, <code>open()</code></p>
+            </li>
+            <li>
+                <h3>Fetch and parse on a background thread</h3>
+                <p><code>PageLoader.run</code> chooses <code>file:</code> or <code>http(s)://</code> and delegates raw bytes to <a href="../../../../WM/src/jx/browser/ResourceFetcher.java"><code>ResourceFetcher</code></a>. It decodes the response, loads linked stylesheets, and calls <code>HtmlDocument.parse(...)</code>.</p>
+                <p><a href="../../../../WM/src/jx/browser/HtmlDocument.java"><code>HtmlDocument</code></a> turns the HTML into a flat <code>ArrayList</code> of <code>Item</code>s — words, spaces, breaks, rules, images, form fields — each with a style bitmask and optional link, CSS, htmx, image, or field metadata.</p>
+                <p class="source">Source: <code>PageLoader.java</code>, <code>HtmlDocument.parseHtml()</code></p>
+            </li>
+            <li>
+                <h3>Hand the page back to the window</h3>
+                <p><code>PageLoader</code> calls <code>window.pageLoaded(generation, page)</code>. The window checks that the generation still matches, stores the page, and posts <code>MSG_LOADED</code>. When the window processes it, it swaps in the new document, resets scroll, and calls <code>relayout()</code>.</p>
+                <p class="source">Source: <code>PageLoader.run()</code> · <code>BrowserWindow.pageLoaded()</code>, <code>handleMessage()</code></p>
+            </li>
+            <li>
+                <h3>Lay out into lines</h3>
+                <p><code>relayout()</code> calls <code>document.layout(columns(), contentWidth())</code>. Layout wraps items into <code>Line</code>s made of <code>Run</code>s (a column, text, style, link, field reference), and records each line's pixel top in <code>lineTops[]</code>. Images get their own placeholder or bitmap lines.</p>
+                <p class="source">Source: <code>BrowserWindow.relayout()</code> · <code>HtmlDocument.wrap()</code></p>
+            </li>
+            <li>
+                <h3>Paint the visible lines</h3>
+                <p><code>BrowserWindow.paint</code> paints the toolbar, content, scrollbar, and status line. <code>paintContent</code> clips to the content area, loops over the visible lines, and calls <code>drawRun</code> for text, links, buttons, and fields, or <code>drawImage</code> for bitmaps.</p>
+                <p class="source">Source: <code>BrowserWindow.paint()</code>, <code>paintContent()</code>, <code>drawRun()</code></p>
+            </li>
+        </ol>
+    </section>
+
+    <section>
+        <h2>Who owns what</h2>
+        <table>
+            <thead>
+                <tr><th>Stage</th><th>Main owner</th><th>Responsibility</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Entry</td><td><code>WebBrowser</code></td><td>Resolve the home URL and create the window</td></tr>
+                <tr><td>Window + events</td><td><code>BrowserWindow</code></td><td>Toolbar, address, mouse/keyboard, history, htmx, painting</td></tr>
+                <tr><td>Loading</td><td><code>PageLoader</code></td><td>Fetch bytes, load CSS, parse into a document, post the result</td></tr>
+                <tr><td>Transport</td><td><code>ResourceFetcher</code></td><td>USB file reads, HTTP/TLS requests, headers, redirects, body decode</td></tr>
+                <tr><td>Parse + layout</td><td><code>HtmlDocument</code></td><td>HTML-to-items, styles, form fields, items-to-lines</td></tr>
+                <tr><td>CSS</td><td><code>CssParser</code> + <code>HtmlDocument</code></td><td>Parse rules and match selectors to items</td></tr>
+                <tr><td>Images</td><td><code>ImageStore</code>, <code>ImageLoader</code>, <code>ImageDecoder</code></td><td>Background fetch/decode and placeholder layout</td></tr>
+                <tr><td>Forms</td><td><code>Form</code>, <code>FormField</code> + <code>BrowserWindow</code></td><td>Field model, inline editing, GET/POST submission</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Why the design stays manageable</h2>
+        <ul>
+            <li><strong>Flat document model:</strong> parsing produces a simple list of items, not a DOM tree. Layout and painting iterate arrays.</li>
+            <li><strong>Single UI thread:</strong> all drawing and input handling happen in the window; loader threads only hand results back via <code>postMessage</code>.</li>
+            <li><strong>Stale-load guard:</strong> every load carries a <code>generation</code> number. Results from older generations are ignored, so a slow page cannot replace a newer one.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Read the code (2 minutes)</h2>
+        <p>Open <a href="../../../../WM/src/jx/browser/BrowserWindow.java"><code>BrowserWindow.java</code></a> and find <code>pageLoaded</code> and the <code>MSG_LOADED</code> case. Before revealing the answer, decide:</p>
+        <ol>
+            <li>Which two fields does <code>pageLoaded</code> set before posting <code>MSG_LOADED</code>?</li>
+            <li>Why does it check <code>gen != generation</code>?</li>
+            <li>Why does the actual drawing happen in <code>handleMessage</code> instead of in <code>pageLoaded</code>?</li>
+        </ol>
+        <details>
+            <summary>Check your answer</summary>
+            <p>It sets <code>loadedPage</code> and <code>loadedGeneration</code>. The generation check drops results from superseded loads. Drawing is deferred to the window thread because <code>pageLoaded</code> is called from the loader thread; <code>postMessage</code> delivers the work to the window's own message loop where painting is safe.</p>
+        </details>
+    </section>
+
+    <section>
+        <h2>Check yourself</h2>
+
+        <div class="quiz">
+            <p>Which class turns HTML source into a flat list of items?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. HtmlDocument.parse runs the tolerant parser and fills the items list."><code>HtmlDocument</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="PageLoader fetches and orchestrates parsing, but HtmlDocument does the parsing itself."><code>PageLoader</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="BrowserWindow owns the window and drawing; parsing happens elsewhere."><code>BrowserWindow</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="ResourceFetcher moves bytes; it does not parse HTML."><code>ResourceFetcher</code></button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Calling <code>BrowserWindow.open()</code> immediately does what?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. open() updates state, bumps generation, and starts a new PageLoader thread.">Starts a PageLoader thread</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Not yet. open() will trigger redraws, but its key job is starting a loader.">Starts a paint update</button>
+            <button class="quiz-option" data-correct="false" data-feedback="CSS parsing happens inside PageLoader after the page bytes arrive.">Starts a CSS parse</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Layout runs when the window handles the returned page, not in open().">Starts a layout pass</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Which call signals that a fetched page is ready for the window thread?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. PageLoader calls pageLoaded, which posts MSG_LOADED to the window.">PageLoader calls pageLoaded</button>
+            <button class="quiz-option" data-correct="false" data-feedback="open() starts a load; it does not deliver a completed page.">BrowserWindow calls open</button>
+            <button class="quiz-option" data-correct="false" data-feedback="HtmlDocument.layout happens later, when the window re-lays out the new page.">HtmlDocument calls layout</button>
+            <button class="quiz-option" data-correct="false" data-feedback="ResourceFetcher.fetch returns bytes inside the loader thread, not to the window.">ResourceFetcher calls fetch</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Which stage happens last?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. Painting draws the laid-out lines into the window bitmap.">Window paints lines</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Layout wraps items into lines before painting can draw them.">Layout wraps lines</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Parsing builds items before layout runs.">Parser builds items</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Fetching bytes is the earliest stage of the load.">Loader fetches bytes</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>What makes a returning page current?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. Both pageLoaded and handleMessage compare the page generation with the window's current generation.">Matching generation</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The address is updated, but it is not the stale-load guard.">Matching address</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The title comes from the parsed document, not the load guard.">Matching title</button>
+            <button class="quiz-option" data-correct="false" data-feedback="History is updated when navigating, not used to validate loads.">Matching history</button>
+            <div class="quiz-feedback"></div>
+        </div>
+    </section>
+
+    <div class="callout">
+        <strong>Primary source:</strong> Read <a href="../../../../WM/src/jx/browser/BrowserWindow.java"><code>BrowserWindow.java</code></a> methods <code>start</code>, <code>open</code>, <code>pageLoaded</code>, <code>handleMessage</code>, <code>relayout</code>, and <code>paint</code> alongside <a href="../../../../WM/src/jx/browser/HtmlDocument.java"><code>HtmlDocument.java</code></a>'s <code>parse</code>/<code>layout</code>. For general context, see <a href="https://developer.mozilla.org/en-US/docs/Web/Performance/How_browsers_work">MDN: Populating the page: how browsers work</a>.
+        <br><br>
+        <strong>Reminder:</strong> Ask your teacher (the agent) about anything that is unclear, or if you want to trace a specific page or tag next.
+    </div>
+
+    <footer class="footer">
+        <p>Reference: <a href="../reference/browser-architecture.html">Browser architecture cheat sheet</a></p>
+        <p>Next up: loading and networking in <code>PageLoader</code> and <code>ResourceFetcher</code>.</p>
+    </footer>
+
+    <script src="../assets/quiz.js"></script>
+</body>
+</html>
