@@ -27,6 +27,7 @@ final class HtmlDocument {
     static final int HEADING = 16;
     static final int CODE = 32;
     static final int BUTTON = 64;
+    static final int FIELD = 128;
 
     // Kinds of items
     private static final int WORD = 0;
@@ -54,6 +55,7 @@ final class HtmlDocument {
         int imageWidth;
         int imageHeight;
         ImageResource image;
+        FormField field;
     }
 
     // One open element while parsing: tag, id and classes for CSS matching
@@ -128,6 +130,15 @@ final class HtmlDocument {
     private String title = "";
     private boolean error;
     private final ArrayList items = new ArrayList();
+    private final ArrayList forms = new ArrayList();
+    private final ArrayList formStack = new ArrayList();
+    private final ArrayList buttonStack = new ArrayList();
+
+    private static final class ButtonState {
+        int itemStart;
+        FormField field;
+    }
+
     private Line[] lines = new Line[0];
     private int columns = -1;
     private int contentWidth = -1;
@@ -141,6 +152,21 @@ final class HtmlDocument {
     private boolean cellInRow;
 
     private HtmlDocument() {
+    }
+
+    /** All forms in the document, in parse order. */
+    ArrayList getForms() {
+        return forms;
+    }
+
+    private Form currentForm() {
+        for (int i = formStack.size() - 1; i >= 0; i--) {
+            final Form f = (Form) formStack.get(i);
+            if (f != null) {
+                return f;
+            }
+        }
+        return null;
     }
 
     /** Parses a page; plain text is shown as it is */
@@ -362,6 +388,20 @@ final class HtmlDocument {
         hmxSwaps.add(hmxSwp);
         hmxTriggers.add(hmxTrg);
 
+        if (name.equals("form")) {
+            if (currentForm() == null) {
+                final String action = attribute(tag, "action");
+                final String method = attribute(tag, "method");
+                final Form form = new Form(
+                    action != null ? decodeEntities(action.trim()) : "",
+                    method != null ? decodeEntities(method.trim()) : "get");
+                forms.add(form);
+                formStack.add(form);
+            } else {
+                formStack.add(null);
+            }
+        }
+
         if (name.equals("br")) {
             add(BREAK, null);
         } else if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")) {
@@ -448,18 +488,53 @@ final class HtmlDocument {
             item.imageWidth = parseDimension(attribute(tag, "width"));
             item.imageHeight = parseDimension(attribute(tag, "height"));
         } else if (name.equals("input")) {
-            final String type = attribute(tag, "type");
-            final String value = attribute(tag, "value");
-            if (type != null && !type.equalsIgnoreCase("hidden")) {
-                word("[" + (value != null ? decodeEntities(value) : type) + "]");
+            final String typeAttr = attribute(tag, "type");
+            final String type = typeAttr == null ? "text" : decodeEntities(typeAttr).trim().toLowerCase();
+            final String rawName = attribute(tag, "name");
+            final String rawValue = attribute(tag, "value");
+            final String fieldName = rawName != null ? decodeEntities(rawName) : "";
+            final String value = rawValue != null ? decodeEntities(rawValue) : "";
+            final Form form = currentForm();
+            if (type.equals("hidden")) {
+                if (form != null) {
+                    form.addField(FormField.HIDDEN, fieldName, value, "");
+                }
+            } else if (type.equals("text")) {
+                if (form != null) {
+                    final FormField field = form.addField(FormField.TEXT, fieldName, value, "");
+                    add(WORD, field.displayText(), FIELD);
+                    ((Item) items.get(items.size() - 1)).field = field;
+                } else {
+                    word("[" + (rawValue != null ? value : "text") + "]");
+                }
+            } else if (type.equals("submit")) {
+                final String label = value.length() > 0 ? value : "Submit";
+                if (form != null) {
+                    final FormField field = form.addField(FormField.SUBMIT, fieldName, label, label);
+                    add(WORD, label, BUTTON);
+                    ((Item) items.get(items.size() - 1)).field = field;
+                } else {
+                    word("[" + label + "]");
+                }
+            } else {
+                word("[" + (rawValue != null ? value : type) + "]");
             }
         } else if (name.equals("button")) {
-            final String type = attribute(tag, "type");
-            if (type != null && type.equalsIgnoreCase("submit")) {
-                add(WORD, "submit", BUTTON);
-            } else {
-                add(WORD, "", BUTTON);
+            final String typeAttr = attribute(tag, "type");
+            final String type = typeAttr == null ? "submit" : decodeEntities(typeAttr).trim().toLowerCase();
+            final Form form = currentForm();
+            FormField field = null;
+            if (form != null && type.equals("submit")) {
+                final String rawName = attribute(tag, "name");
+                final String rawValue = attribute(tag, "value");
+                final String fieldName = rawName != null ? decodeEntities(rawName) : "";
+                final String value = rawValue != null ? decodeEntities(rawValue) : "";
+                field = form.addField(FormField.SUBMIT, fieldName, value, "");
             }
+            final ButtonState state = new ButtonState();
+            state.itemStart = items.size();
+            state.field = field;
+            buttonStack.add(state);
         } else if (name.equals("span") || name.equals("html") || name.equals("head")
                 || name.equals("body") || name.equals("small") || name.equals("sub")
                 || name.equals("sup") || name.equals("mark")) {
@@ -468,13 +543,51 @@ final class HtmlDocument {
         }
     }
 
+    private void finishButton() {
+        if (buttonStack.isEmpty()) {
+            return;
+        }
+        final ButtonState state = (ButtonState) buttonStack.remove(buttonStack.size() - 1);
+        final StringBuffer text = new StringBuffer();
+        for (int i = state.itemStart; i < items.size(); i++) {
+            final Item item = (Item) items.get(i);
+            if (item.kind == WORD && item.text != null) {
+                text.append(item.text);
+            } else if (item.kind == SPACE || item.kind == BREAK || item.kind == NEWLINE) {
+                text.append(' ');
+            }
+        }
+        while (items.size() > state.itemStart) {
+            items.remove(items.size() - 1);
+        }
+        String label = collapse(text.toString());
+        if (label.length() == 0 && state.field != null) {
+            label = "Submit";
+        }
+        if (state.field != null) {
+            state.field.label = label;
+            add(WORD, label, BUTTON);
+            ((Item) items.get(items.size() - 1)).field = state.field;
+        } else if (label.length() > 0) {
+            add(WORD, label, BUTTON);
+        } else {
+            add(WORD, "", BUTTON);
+        }
+    }
+
     private void endTag(String name) {
         // <script> and <style> were never pushed onto the stack, so don't pop them
         if (name.equals("script") || name.equals("style")) {
             return;
         }
-        if (name.equals("p") || name.equals("table") || name.equals("dl") || name.equals("form")
-                || name.equals("button")) {
+        if (name.equals("form") && !formStack.isEmpty()) {
+            formStack.remove(formStack.size() - 1);
+        }
+        if (name.equals("button")) {
+            finishButton();
+            add(PARAGRAPH, null);
+        } else if (name.equals("p") || name.equals("table") || name.equals("dl")
+                || name.equals("form")) {
             add(PARAGRAPH, null);
         } else if (isHeading(name)) {
             heading = Math.max(0, heading - 1);

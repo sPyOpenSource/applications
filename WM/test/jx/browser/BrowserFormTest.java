@@ -7,6 +7,9 @@ public class BrowserFormTest {
         testUrlEncoding();
         testGetTargetAndQueryMerge();
         testSubmissionFields();
+        testFormParsing();
+        testFormNestingAndScope();
+        testNonTextControlsStayStatic();
         System.out.println("PASS");
     }
 
@@ -74,6 +77,99 @@ public class BrowserFormTest {
         checkEquals("", hidden.displayText(), "hidden display empty");
         FormField namelessSubmit = form.addField(FormField.SUBMIT, "", "v", "V");
         checkEquals("q=hi&tok=a+b", form.encode(namelessSubmit), "nameless submit skipped");
+    }
+
+    private static void testFormParsing() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<form action=\"/search\" method=\"POST\">"
+            + "<input name=\"q\" value=\"a &amp; b\">"
+            + "<input type=hidden name=token value=t1>"
+            + "<input type=submit name=go value=\"Go &amp; find\">"
+            + "<button name=btn value=yes> Send <b>now</b> </button>"
+            + "</form>", false, new CssRule[0]);
+        ArrayList forms = doc.getForms();
+        checkEquals(1, forms.size(), "one form parsed");
+        Form form = (Form) forms.get(0);
+        checkEquals("/search", form.action, "form action decoded");
+        checkEquals("post", form.method, "form method");
+        checkEquals(4, form.fields.size(), "fields parsed");
+        FormField q = (FormField) form.fields.get(0);
+        checkEquals(FormField.TEXT, q.kind, "text kind");
+        checkEquals("q", q.name, "text name");
+        checkEquals("a & b", q.value, "text value decoded");
+        check(q.form == form, "field owner");
+        FormField token = (FormField) form.fields.get(1);
+        checkEquals(FormField.HIDDEN, token.kind, "hidden kind");
+        checkEquals("t1", token.value, "hidden value");
+        FormField go = (FormField) form.fields.get(2);
+        checkEquals(FormField.SUBMIT, go.kind, "input submit kind");
+        checkEquals("go", go.name, "input submit name");
+        checkEquals("Go & find", go.value, "input submit value");
+        checkEquals("Go & find", go.label, "input submit label");
+        FormField btn = (FormField) form.fields.get(3);
+        checkEquals(FormField.SUBMIT, btn.kind, "button kind");
+        checkEquals("btn", btn.name, "button name");
+        checkEquals("yes", btn.value, "button value");
+        checkEquals("Send now", btn.label, "button inner text label");
+
+        HtmlDocument defaults = HtmlDocument.parse(
+            "<form><input name=a&amp;b><input type=submit></form>", false, new CssRule[0]);
+        Form d = (Form) defaults.getForms().get(0);
+        checkEquals("", d.action, "default action empty");
+        checkEquals("get", d.method, "default method get");
+        checkEquals("a&b", ((FormField) d.fields.get(0)).name, "name decoded");
+        checkEquals("Submit", ((FormField) d.fields.get(1)).label, "default submit label");
+    }
+
+    private static void testFormNestingAndScope() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<form action=/outer>"
+            + "<form action=/inner><input name=x></form>"
+            + "<input name=y>"
+            + "</form>"
+            + "<input name=z>"
+            + "<button>Out</button>", false, new CssRule[0]);
+        ArrayList forms = doc.getForms();
+        checkEquals(1, forms.size(), "nested form ignored");
+        Form outer = (Form) forms.get(0);
+        checkEquals("/outer", outer.action, "outer action kept");
+        checkEquals(2, outer.fields.size(), "both inputs belong to outer");
+        checkEquals("x", ((FormField) outer.fields.get(0)).name, "inner input");
+        checkEquals("y", ((FormField) outer.fields.get(1)).name, "outer input after nested close");
+        HtmlDocument.Item z = itemWithText(doc, "[text]");
+        check(z != null && z.field == null, "outside input has no field");
+        HtmlDocument.Item out = itemWithText(doc, "Out");
+        check(out != null && out.field == null, "outside button has no field");
+        check((out.style & HtmlDocument.BUTTON) != 0, "outside button styled");
+    }
+
+    private static void testNonTextControlsStayStatic() {
+        HtmlDocument doc = HtmlDocument.parse(
+            "<form action=/f>"
+            + "<input type=checkbox name=c value=1>"
+            + "<input type=password name=p value=secret>"
+            + "<button type=button>Cancel</button>"
+            + "</form>", false, new CssRule[0]);
+        Form form = (Form) doc.getForms().get(0);
+        checkEquals(0, form.fields.size(), "non-text controls not form fields");
+        HtmlDocument.Item checkbox = itemWithText(doc, "[1]");
+        check(checkbox != null && checkbox.field == null, "checkbox stays static");
+        HtmlDocument.Item password = itemWithText(doc, "[secret]");
+        check(password != null && password.field == null, "password stays static");
+        HtmlDocument.Item cancel = itemWithText(doc, "Cancel");
+        check(cancel != null && cancel.field == null
+            && (cancel.style & HtmlDocument.BUTTON) != 0, "inert button stays static");
+    }
+
+    private static HtmlDocument.Item itemWithText(HtmlDocument doc, String text) {
+        ArrayList items = doc.getItems();
+        for (int i = 0; i < items.size(); i++) {
+            HtmlDocument.Item item = (HtmlDocument.Item) items.get(i);
+            if (text.equals(item.text)) {
+                return item;
+            }
+        }
+        return null;
     }
 
     private static void check(boolean condition, String message) {
