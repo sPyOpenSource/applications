@@ -34,17 +34,28 @@ final class PageLoader implements Runnable {
     private final Naming naming = InitialNaming.getInitialNaming();
     private final String hmxTarget;
     private final String hmxSwap;
+    private final String postBody;
 
     PageLoader(BrowserWindow window, String url, int generation) {
-        this(window, url, generation, null, null);
+        this(window, url, generation, null, null, null);
+    }
+
+    PageLoader(BrowserWindow window, String url, int generation, String postBody) {
+        this(window, url, generation, null, null, postBody);
     }
 
     PageLoader(BrowserWindow window, String url, int generation, String hmxTarget, String hmxSwap) {
+        this(window, url, generation, hmxTarget, hmxSwap, null);
+    }
+
+    private PageLoader(BrowserWindow window, String url, int generation, String hmxTarget,
+            String hmxSwap, String postBody) {
         this.window = window;
         this.url = url;
         this.generation = generation;
         this.hmxTarget = hmxTarget;
         this.hmxSwap = hmxSwap;
+        this.postBody = postBody;
     }
 
     void start() {
@@ -92,6 +103,10 @@ final class PageLoader implements Runnable {
     // ---------------------------------------------------------------- file:
 
     private HtmlDocument loadFile(Page page) throws Exception {
+        if (postBody != null) {
+            return HtmlDocument.message("Not supported",
+                "This browser cannot send a form with POST to " + page.url);
+        }
         try {
             final ResourceFetcher.Response response = ResourceFetcher.fetch(
                 naming, page.url, ACCEPT_PAGE, window, generation, true);
@@ -114,8 +129,10 @@ final class PageLoader implements Runnable {
 
     private void loadHttp(Page page) throws Exception {
         try {
-            final ResourceFetcher.Response response = ResourceFetcher.fetch(
-                naming, page.url, ACCEPT_PAGE, window, generation, true);
+            final ResourceFetcher.Response response = postBody != null
+                ? ResourceFetcher.fetch(naming, page.url, ACCEPT_PAGE, window, generation, true,
+                    "POST", "application/x-www-form-urlencoded", postBody)
+                : ResourceFetcher.fetch(naming, page.url, ACCEPT_PAGE, window, generation, true);
             page.url = response.url;
             page.security = response.security;
             final String type = response.contentType;
