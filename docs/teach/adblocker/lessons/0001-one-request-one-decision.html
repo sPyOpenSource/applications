@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lesson 0001: One Request, One Decision</title>
+    <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+    <div class="nav">
+        <a href="../MISSION.md">Mission</a>
+        <a href="../reference/adblocker-architecture.html">Reference: adblocker architecture</a>
+    </div>
+
+    <header>
+        <h1>Lesson 0001: One Request, One Decision</h1>
+        <p class="meta">Mission: How Adblockers Work Internally · ~8 minutes</p>
+    </header>
+
+    <section>
+        <h2>Learning goal</h2>
+        <p>Trace one network request from a filter-list line to a block-or-allow answer in <code>adblock-rust</code>. By the end, you should be able to name the stages, the request fields that matter, and the precedence rules that settle conflicts.</p>
+        <div class="callout">
+            <strong>Tangible win:</strong> Given a small rule set and a request, predict the engine's decision and explain which rule won.
+        </div>
+    </section>
+
+    <section>
+        <h2>The one-sentence model</h2>
+        <p>An adblocker <strong>compiles text rules once</strong> into compact, indexed data, then answers two kinds of questions at runtime: “should this network request proceed, and if not, what should happen instead?” and “what should be hidden, removed, or injected on this page?” This lesson follows the first question.</p>
+    </section>
+
+    <section>
+        <h2>Trace a request through adblock-rust</h2>
+        <ol class="flow">
+            <li>
+                <h3>Parse each list line into a rule family</h3>
+                <p><code>FilterSet.add_filter_list</code> stores list text. When the engine is built, <code>parse_filter</code> classifies each non-comment line with <code>detect_filter_type</code>: network filters, cosmetic filters, or unsupported/empty/comment lines. Bad lines are counted and skipped rather than crashing the engine.</p>
+                <p class="source">Source: <a href="https://github.com/brave/adblock-rust/blob/master/src/lists.rs"><code>lists.rs</code></a> · <code>parse_filter</code>, <code>detect_filter_type</code></p>
+            </li>
+            <li>
+                <h3>Compile rules into indexes and bitmasks</h3>
+                <p><code>Engine::new_with_filter_set</code> parses every list and builds flat, immutable lookup structures. Network rules are split into role-specific lists: important rules, normal filters, exceptions, redirects, CSP, <code>removeparam</code>, generic-hide exceptions, and more. A rule's options become bit flags, and its hostname/pattern tokens become lookup keys.</p>
+                <p class="source">Source: <a href="https://github.com/brave/adblock-rust/blob/master/src/engine.rs"><code>engine.rs</code></a> · <code>new_with_filter_set</code>; <a href="https://github.com/brave/adblock-rust/blob/master/src/blocker.rs"><code>blocker.rs</code></a> · list accessors</p>
+            </li>
+            <li>
+                <h3>Describe the request</h3>
+                <p><code>Request::new(url, source_url, request_type, method)</code> normalizes what the browser hook saw. It records the URL, request hostname, source hostname, method, mapped type (script, image, document, xhr, …), and whether the request is third-party. In <code>Request::new</code>, third-party is computed by comparing the parsed source domain with the parsed destination domain.</p>
+                <p class="source">Source: <a href="https://github.com/brave/adblock-rust/blob/master/src/request.rs"><code>request.rs</code></a> · <code>Request::new</code>, <code>from_detailed_parameters</code></p>
+            </li>
+            <li>
+                <h3>Match in a fixed precedence order</h3>
+                <p><code>Engine.check_network_request</code> delegates to <code>Blocker::check_parameterized</code>. The order is deliberate: <code>$important</code> filters first, then normal block filters, then exceptions only when a normal rule matched. An exception never overrides an <code>$important</code> block. <code>BlockerResult::should_block</code> is literally <code>important || (filter.is_some() &amp;&amp; exception.is_none())</code>.</p>
+                <p class="source">Source: <a href="https://github.com/brave/adblock-rust/blob/master/src/blocker.rs"><code>blocker.rs</code></a> · <code>check_parameterized</code>, <code>BlockerResult::should_block</code></p>
+            </li>
+            <li>
+                <h3>Find candidates cheaply</h3>
+                <p><code>NetworkFilterList::check</code> tries the source-hostname map first (for <code>$domain</code>/<code>$from</code> rules), then the destination-hostname map (for <code>$to</code> rules), then URL-token buckets. Each candidate still runs a full <code>matches</code> check for anchors, types, party, and other options. For block/exception lists, the first match is enough; <code>check_all</code> collects every match for modifiers whose matches must be combined.</p>
+                <p class="source">Source: <a href="https://github.com/brave/adblock-rust/blob/master/src/network_filter_list.rs"><code>network_filter_list.rs</code></a> · <code>check</code>, <code>check_all</code>, <code>match_filters</code></p>
+            </li>
+            <li>
+                <h3>Let the host browser enforce the result</h3>
+                <p>The engine does not close sockets itself. <code>BlockerResult</code> is a decision object: the host can block the request, serve a redirect resource, apply a rewritten URL from <code>removeparam</code>, or add CSP directives. Page-side cosmetic filtering is a second query after navigation: <code>url_cosmetic_resources</code> returns selectors, procedural actions, and scripts to apply.</p>
+                <p class="source">Source: <code>blocker.rs</code> · <code>BlockerResult</code>; <code>engine.rs</code> · <code>url_cosmetic_resources</code>; <a href="https://github.com/brave/adblock-rust/blob/master/src/cosmetic_filter_cache.rs"><code>cosmetic_filter_cache.rs</code></a></p>
+            </li>
+        </ol>
+    </section>
+
+    <section>
+        <h2>Rule syntax you need to read the trace</h2>
+        <table>
+            <thead>
+                <tr><th>Filter line</th><th>Meaning</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>||ads.example^</code></td><td>Block requests whose hostname is <code>ads.example</code> or a subdomain at a URL boundary. <code>||</code> is a hostname anchor; <code>^</code> is the separator.</td></tr>
+                <tr><td><code>@@||cdn.example^$script</code></td><td>Exception (allow) rule for script requests matching the hostname anchor. The exception family is separate from block rules.</td></tr>
+                <tr><td><code>||ads.example^$third-party,script</code></td><td>Narrow a block rule by party and request type. uBlock Origin also accepts short aliases such as <code>3p</code> and <code>$domain=</code> (alias <code>from=</code>).</td></tr>
+                <tr><td><code>||tracker.example^$important</code></td><td>An <code>$important</code> block ignores matching exception rules.</td></tr>
+                <tr><td><code>example.com##.sponsored</code></td><td>Cosmetic rule: on <code>example.com</code>, hide elements matching the CSS selector. Exception syntax is <code>#@#</code>.</td></tr>
+            </tbody>
+        </table>
+        <p class="source">Syntax references: <a href="https://adblockplus.org/filter-cheatsheet">Adblock Plus filter cheatsheet</a> and <a href="https://github.com/gorhill/uBlock/wiki/Static-filter-syntax">uBlock Origin static filter syntax</a>. Implementations differ on extensions, so confirm behavior against the engine you are reading.</p>
+    </section>
+
+    <section>
+        <h2>Why this design is fast enough</h2>
+        <ul>
+            <li><strong>Parse once, query many times:</strong> the <code>Engine</code> is built from a <code>FilterSet</code> and treated as immutable; updating rules means building a replacement engine.</li>
+            <li><strong>Small candidates first:</strong> source-host and destination-host maps and URL-token buckets avoid scanning every rule for every request. In <code>Request</code>, hostnames are turned into hashes of the hostname and parent domains, and the lowercased URL is tokenized.</li>
+            <li><strong>Bitmasks at match time:</strong> <code>NetworkFilterMask</code> encodes request types, HTTP/HTTPS, first/third party, exception/important, anchors, and method flags so matching checks are cheap bit operations.</li>
+            <li><strong>Two rule worlds:</strong> network filters decide whether bytes are fetched; cosmetic filters clean up content already served by the page.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Read the code (2 minutes)</h2>
+        <p>Open <a href="https://github.com/brave/adblock-rust/blob/master/src/blocker.rs"><code>blocker.rs</code></a> and read <code>Blocker::check_parameterized</code> alongside <code>BlockerResult::should_block</code>. Before revealing the answer, predict:</p>
+        <ol>
+            <li>Rule A: <code>||ads.example^$script</code>. Rule B: <code>@@||ads.example^$script,domain=news.example</code>. A script request goes to <code>https://ads.example/widget.js</code> from <code>https://news.example/article</code>. Blocked or allowed?</li>
+            <li>Now add <code>$important</code> to rule A. What changes, and why?</li>
+            <li>What if a request matches only an exception rule and no block rule? Does the engine treat that as “explicitly allowed” and why does that matter?</li>
+        </ol>
+        <details>
+            <summary>Check your answer</summary>
+            <p>1. Allowed. The block rule matches, the source-hostname-scoped exception also matches, so <code>filter</code> is present and <code>exception</code> is present; <code>should_block</code> is false.</p>
+            <p>2. It becomes blocked. <code>important</code> filters are checked first, and when the winning filter has the important bit set, the engine skips checking exceptions altogether.</p>
+            <p>3. It is not blocked. With no normal filter match, <code>check_parameterized</code> only consults exceptions when forced or when a prior rule is assumed to have matched. The result is “no block,” not a special allow decision; this matters when multiple blocker layers or redirect handling are combined.</p>
+        </details>
+    </section>
+
+    <section>
+        <h2>Check yourself</h2>
+
+        <div class="quiz">
+            <p>What does <code>parse_filter</code> distinguish when reading a standard filter-list line?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. It yields a Network filter, a Cosmetic filter, or an empty/comment/unsupported error result.">Network vs cosmetic rules</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Blocking vs redirecting happens inside network-rule options, not at the top-level rule-family split.">Block vs redirect rules</button>
+            <button class="quiz-option" data-correct="false" data-feedback="ABP-style lists are network and cosmetic filters; hosts format is an input format that produces network rules.">Hosts vs regex rules</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Important is a filter option, not one of the top-level line types.">Important vs exception rules</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>How does <code>Request::new</code> decide that a request is third-party?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. It compares the parsed source domain with the parsed destination domain; different domains means third-party.">Compare source and destination domains</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The request path can differ while the site is still first-party.">Compare the two URL paths</button>
+            <button class="quiz-option" data-correct="false" data-feedback="HTTP method is recorded separately and does not determine party.">Compare the HTTP methods</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Ports and schemes are not what <code>Request::new</code> uses for its party flag here.">Compare the URL ports</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Which statement matches <code>Blocker::check_parameterized</code> precedence?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. Important filters are checked first; if one matches, exceptions do not apply.">Important blocks ignore exceptions</button>
+            <button class="quiz-option" data-correct="false" data-feedback="An exception can cancel a normal block rule, but not an <code>$important</code> one.">Exceptions always override blocks</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Normal filters are checked before exceptions, and exceptions are only consulted after a normal match (or when forced).">Exceptions are checked first</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Redirects are collected separately; they are not the first decision gate in the block/allow precedence.">Redirects always win first</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>A request has a matching block rule and a matching exception rule, and no <code>$important</code>. What does <code>BlockerResult::should_block</code> return?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. filter.is_some() is true but exception.is_none() is false, and important is false, so the request is allowed."><code>false</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="A block match alone is not enough when an exception also matched."><code>true</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="<code>should_block</code> is a boolean; it does not return the redirect resource.">A redirect resource</button>
+            <button class="quiz-option" data-correct="false" data-feedback="<code>should_block</code> is a boolean; the rewritten URL is a separate field.">A rewritten URL</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Why does <code>NetworkFilterList::check</code> consult source-host and destination-host maps before URL-token buckets?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. Domain-scoped rules are indexed by those hostnames, so looking there first finds likely candidates without scanning all filters.">Domain-scoped rules are indexed there</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Host matching is not inherently more severe; the order is about indexes and the kinds of options on rules.">They contain only important rules</button>
+            <button class="quiz-option" data-correct="false" data-feedback="They can still fall through to the token map; rules without matching domain options live in other buckets.">They are the only maps used</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Exceptions are stored separately; this order does not bypass exception handling.">They bypass exception rules</button>
+            <div class="quiz-feedback"></div>
+        </div>
+    </section>
+
+    <div class="callout">
+        <strong>Primary source:</strong> Read <a href="https://github.com/brave/adblock-rust/blob/master/src/blocker.rs"><code>blocker.rs</code></a> (<code>Blocker::check_parameterized</code>, <code>BlockerResult::should_block</code>), <a href="https://github.com/brave/adblock-rust/blob/master/src/request.rs"><code>request.rs</code></a> (<code>Request::new</code>), and <a href="https://github.com/brave/adblock-rust/blob/master/src/network_filter_list.rs"><code>network_filter_list.rs</code></a> (<code>NetworkFilterList::check</code>) alongside <a href="https://github.com/brave/adblock-rust/blob/master/src/engine.rs"><code>engine.rs</code></a>.
+        <br><br>
+        <strong>Reminder:</strong> Ask your teacher (the agent) about anything that is unclear, or if you want to test another rule against a specific request.
+    </div>
+
+    <footer class="footer">
+        <p>Reference: <a href="../reference/adblocker-architecture.html">Adblocker architecture cheat sheet</a></p>
+        <p>Next up: filter grammar and parsing — how one line becomes an AST and a structured filter.</p>
+    </footer>
+
+    <script src="../assets/quiz.js"></script>
+</body>
+</html>

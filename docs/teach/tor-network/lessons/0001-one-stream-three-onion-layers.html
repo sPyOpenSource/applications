@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lesson 0001: One Stream, Three Onion Layers</title>
+    <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+    <div class="nav">
+        <a href="../MISSION.md">Mission</a>
+        <a href="../reference/tor-architecture.html">Reference: Tor architecture</a>
+    </div>
+
+    <header>
+        <h1>Lesson 0001: One Stream, Three Onion Layers</h1>
+        <p class="meta">Mission: How Tor Works Internally · ~9 minutes</p>
+    </header>
+
+    <section>
+        <h2>Learning goal</h2>
+        <p>Follow one TCP connection from path selection through a three-hop circuit to the exit relay. By the end, you should be able to name the cell and relay commands, explain where each encryption layer is added and removed, and state what each hop can observe.</p>
+        <div class="callout">
+            <strong>Tangible win:</strong> Given a client, a guard, a middle relay, an exit, and a destination, say which node can read <code>RELAY_BEGIN</code>, which node opens the TCP socket, and what each relay learns about the others.
+        </div>
+    </section>
+
+    <section>
+        <h2>The one-sentence model</h2>
+        <p>Tor builds a circuit <strong>one hop at a time</strong>, agrees on a separate set of symmetric keys with each relay, and wraps every end-to-end relay message in one encryption layer per hop. Each relay removes only its own layer and learns whether the remaining payload is addressed to it; only the exit turns stream commands into a real TCP connection.</p>
+    </section>
+
+    <section>
+        <h2>Trace one TCP connection</h2>
+        <ol class="flow">
+            <li>
+                <h3>Pick a path from the directory consensus</h3>
+                <p>The client fetches a signed consensus from directory authorities. It gives relays' identities, addresses, flags, and exit policies. For an anonymous circuit the spec says the path should have three or more relays; a typical path is <code>guard → middle → exit</code> (actually chosen as entry, middle, exit). No relay repeats in the path.</p>
+                <p class="source">Source: <a href="https://spec.torproject.org/tor-spec/creating-circuits.html"><code>creating-circuits</code></a> · path selection; <a href="https://spec.torproject.org/dir-spec/"><code>dir-spec</code></a></p>
+            </li>
+            <li>
+                <h3>Build the first hop with CREATE2 / CREATED2</h3>
+                <p>The client picks a circuit ID for its connection to the guard and sends a <code>CREATE2</code> cell containing a handshake type, handshake length, and handshake data. The guard replies with <code>CREATED2</code> containing its half of the handshake. Both sides now derive a shared key set: forward/backward encryption keys <code>Kf</code>, <code>Kb</code> and digest seeds <code>Df</code>, <code>Db</code>. Modern handshakes such as ntor derive keys with HKDF-SHA256.</p>
+                <p class="source">Source: <a href="https://spec.torproject.org/tor-spec/create-created-cells.html"><code>create-created-cells</code></a>; <a href="https://spec.torproject.org/tor-spec/setting-circuit-keys.html"><code>setting-circuit-keys</code></a></p>
+            </li>
+            <li>
+                <h3>Extend the circuit hop by hop with EXTEND2 / EXTENDED2</h3>
+                <p>To add the middle relay, the client sends an <code>EXTEND2</code> relay command <em>inside</em> a relay cell encrypted to the guard. The guard sends <code>CREATE2</code> to the middle relay, then relays the reply back in <code>EXTENDED2</code>. The client repeats this to reach the exit. After each extension, the client and that new hop share another independent key set.</p>
+                <p class="source">Source: <a href="https://spec.torproject.org/tor-spec/create-created-cells.html"><code>create-created-cells</code></a>; <a href="https://spec.torproject.org/tor-spec/relay-cells.html"><code>relay-cells</code></a> command table</p>
+            </li>
+            <li>
+                <h3>Wrap an outgoing relay cell in layers</h3>
+                <p>A relay cell carries an end-to-end message: <code>command</code> (1 byte), <code>recognized</code> (2 bytes, zero when sent), <code>StreamID</code> (2 bytes), <code>digest</code> (4 bytes), <code>length</code> (2 bytes), <code>data</code>, and padding. The sender computes the digest over the whole cell (with digest field zeroed) using the running hash for that hop, then encrypts the cell body once per hop, from the farthest hop back to the guard. The guard's layer is outermost.</p>
+                <p class="source">Source: <a href="https://spec.torproject.org/tor-spec/relay-cells.html"><code>relay-cells</code></a>; <a href="https://spec.torproject.org/tor-spec/routing-relay-cells.html"><code>routing-relay-cells</code></a></p>
+            </li>
+            <li>
+                <h3>Each relay peels one layer and checks recognition</h3>
+                <p>The guard decrypts with its key <code>Kf</code>. It checks the <code>recognized</code> field and, when that is zero, the 4-byte digest. If the digest matches, the cell is addressed to the guard. Otherwise the guard forwards the still-encrypted remainder to the next hop. The middle peels its layer and forwards; the exit peels the last layer and recognizes the plaintext relay message. On the return path, relays add their layers with backward keys <code>Kb</code>, and the client peels them until the cell is recognized from a particular hop.</p>
+                <p class="source">Source: <a href="https://spec.torproject.org/tor-spec/routing-relay-cells.html"><code>routing-relay-cells</code></a>; <a href="https://spec.torproject.org/tor-spec/relay-cells.html"><code>relay-cells</code></a></p>
+            </li>
+            <li>
+                <h3>Open a stream at the exit with RELAY_BEGIN</h3>
+                <p>The client chooses a nonzero <code>StreamID</code> and sends a <code>RELAY_BEGIN</code> command with <code>ADDRPORT</code> such as <code>example.com:443\0</code> (and optional flags). Only the exit sees this plaintext relay message. It resolves the hostname, checks its exit policy, opens a TCP connection, and replies with <code>RELAY_CONNECTED</code> (or <code>RELAY_END</code> on failure). Data then travels in <code>RELAY_DATA</code> messages and the stream closes with <code>RELAY_END</code>.</p>
+                <p class="source">Source: <a href="https://spec.torproject.org/tor-spec/opening-streams.html"><code>opening-streams</code></a>; <a href="https://spec.torproject.org/tor-spec/relay-cells.html"><code>relay-cells</code></a></p>
+            </li>
+        </ol>
+    </section>
+
+    <section>
+        <h2>What each hop knows</h2>
+        <table>
+            <thead>
+                <tr><th>Node</th><th>Can observe</th><th>Does not directly learn</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Guard (entry)</td><td>Client IP address, connection timing/volume, first circuit hop, next relay</td><td>Destination or application payload</td></tr>
+                <tr><td>Middle relay</td><td>Previous and next hop, cell timing/volume</td><td>Client IP, destination, application payload</td></tr>
+                <tr><td>Exit relay</td><td>Destination hostname/IP and port, exit-policy decision, plaintext TCP bytes (unless TLS is used end to end), timing/volume</td><td>Client IP address</td></tr>
+                <tr><td>Client</td><td>Full path, destination, end-to-end TLS payload</td><td>—</td></tr>
+            </tbody>
+        </table>
+        <p><strong>Important boundary:</strong> Tor hides the connection between client and destination from every individual relay, not the destination from the exit. If the destination uses HTTPS/TLS, the exit still sees the destination IP/port and unencrypted TLS metadata such as SNI unless encrypted, but not the application contents. Traffic correlation by an adversary who watches both ends remains a real limit.</p>
+    </section>
+
+    <section>
+        <h2>Cells vs. relay commands</h2>
+        <p>Keep the two layers of vocabulary separate:</p>
+        <ul>
+            <li><strong>Link-level cells</strong> travel on a TLS connection between two neighbors and start with a <code>CircID</code> and a <code>Command</code>: <code>CREATE2</code>, <code>CREATED2</code>, <code>RELAY</code>, <code>RELAY_EARLY</code>, <code>DESTROY</code>, etc.</li>
+            <li><strong>Relay commands</strong> live inside the encrypted body of <code>RELAY</code> cells and are end-to-end messages: <code>BEGIN</code>, <code>DATA</code>, <code>END</code>, <code>CONNECTED</code>, <code>SENDME</code>, <code>EXTEND2</code>, <code>EXTENDED2</code>, and onion-service commands.</li>
+        </ul>
+        <p>Control cells such as <code>DESTROY</code> or circuit-level <code>SENDME</code> use <code>StreamID = 0</code>; stream commands use a nonzero ID chosen by the client.</p>
+    </section>
+
+    <section>
+        <h2>Read the spec (2 minutes)</h2>
+        <p>Open <a href="https://spec.torproject.org/tor-spec/routing-relay-cells.html"><code>Routing Relay Cells</code></a> and <a href="https://spec.torproject.org/tor-spec/relay-cells.html"><code>Relay Cells</code></a>. Before checking the answers, predict:</p>
+        <ol>
+            <li>The guard removes its layer and the digest does not match. What does it do, and why does the cell still look normal?</li>
+            <li>What happens if a relay at the very end of the circuit receives a relay cell it cannot recognize?</li>
+            <li>What is the <code>recognized</code> field for, given that there is also a digest?</li>
+        </ol>
+        <details>
+            <summary>Check your answer</summary>
+            <p>1. It forwards the remaining ciphertext toward the next hop. The cell is just an unreadable encrypted body to the guard; the digest is how the guard distinguishes “addressed to me” from “keep forwarding.”</p>
+            <p>2. The end relay sends a <code>DESTROY</code> cell to tear down the circuit (an error condition).</p>
+            <p>3. <code>recognized</code> is a fast check: zero in the clear for the destination hop, usually nonzero for other hops. But it is only 16 bits, so a forwarded cell lands on zero with probability 2^-16; the digest disambiguates and updates the running digest only for recognized cells.</p>
+        </details>
+    </section>
+
+    <section>
+        <h2>Check yourself</h2>
+
+        <div class="quiz">
+            <p>Which command does the client use to add another hop to an existing circuit?</p>
+            <button class="quiz-option" data-correct="false" data-feedback="CREATE2 creates the first hop; extensions are sent end to end inside the circuit."><code>CREATE2</code></button>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. EXTEND2 is carried inside a relay cell to the current last hop, which sends CREATE2 to the next relay."><code>EXTEND2</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="RELAY_BEGIN opens a TCP stream at an exit, not a circuit hop."><code>RELAY_BEGIN</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="DESTROY tears down a circuit; it does not extend one."><code>DESTROY</code></button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>In which direction does the client apply encryption layers to an outgoing relay cell?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. Encrypt from the farthest hop back to the guard, so the guard's key layer is outermost and gets peeled first.">From exit back to guard</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The guard's layer must be outermost, so encryption starts at the farthest hop, not the guard.">From guard to exit</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Layers are not applied in StreamID order; each hop has its own Kf key.">By StreamID order</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The cell is not sent unencrypted to relays; each hop removes one layer.">Only at the exit</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Who sees the destination hostname in a <code>RELAY_BEGIN</code> message?</p>
+            <button class="quiz-option" data-correct="false" data-feedback="The guard peels one layer but does not recognize the cell as addressed to it, so it cannot read RELAY_BEGIN.">The guard</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The middle relay forwards the remaining encrypted cell and cannot read the relay message.">The middle relay</button>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. The exit recognizes the cell, decrypts the relay message, and acts on ADDRPORT.">The exit relay</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Every intermediate relay sees only the previous/next hop; none sees the final destination alongside the client.">Every relay</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>What does the exit learn about an HTTPS connection?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. The exit sees destination IP/port and TCP/TLS metadata, but TLS protects application contents end to end; it still does not learn the client's IP.">Destination and TLS metadata, not plaintext</button>
+            <button class="quiz-option" data-correct="false" data-feedback="TLS is end-to-end between client and destination; the exit does not get the plaintext HTTP body.">Full plaintext of the request</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The exit does not learn the client IP; the guard is the hop that sees it.">The client's IP address</button>
+            <button class="quiz-option" data-correct="false" data-feedback="It sees the destination and port because it opens the TCP connection.">Nothing at all</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Why does an intermediate relay usually see a nonzero <code>recognized</code> field?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. recognized is zero only after the correct endpoint peels all layers; for a forwarded cell it is essentially random, with a 2^-16 accidental zero handled by the digest.">It is not the cell's endpoint</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Relays do not deliberately set it nonzero; the sender sets it to zero before encryption.">The sender sets it nonzero</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The StreamID identifies the end-to-end stream; recognized is a separate cell header field.">It equals the StreamID</button>
+            <button class="quiz-option" data-correct="false" data-feedback="recognized is part of the cell layout, not a TLS version indicator.">It indicates TLS version</button>
+            <div class="quiz-feedback"></div>
+        </div>
+    </section>
+
+    <div class="callout">
+        <strong>Primary sources:</strong>
+        <a href="https://spec.torproject.org/tor-spec/creating-circuits.html">Creating Circuits</a>,
+        <a href="https://spec.torproject.org/tor-spec/create-created-cells.html">CREATE/CREATED cells</a>,
+        <a href="https://spec.torproject.org/tor-spec/setting-circuit-keys.html">Setting Circuit Keys</a>,
+        <a href="https://spec.torproject.org/tor-spec/routing-relay-cells.html">Routing Relay Cells</a>,
+        <a href="https://spec.torproject.org/tor-spec/relay-cells.html">Relay Cells</a>, and
+        <a href="https://spec.torproject.org/tor-spec/opening-streams.html">Opening Streams</a>.
+        <br><br>
+        <strong>Reminder:</strong> Ask your teacher (the agent) about anything unclear, or pick another destination/port and trace what the exit sees.
+    </div>
+
+    <footer class="footer">
+        <p>Reference: <a href="../reference/tor-architecture.html">Tor architecture cheat sheet</a></p>
+        <p>Next up: relay-cell recognition, digests, and how the running hash prevents tampering.</p>
+    </footer>
+
+    <script src="../assets/quiz.js"></script>
+</body>
+</html>

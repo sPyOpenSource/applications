@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reference: DNS Filtering Architecture Cheat Sheet</title>
+    <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+    <div class="nav">
+        <a href="../MISSION.md">Mission</a>
+        <a href="../lessons/0001-one-query-one-decision.html">Lesson 0001</a>
+    </div>
+
+    <header>
+        <h1>DNS Filtering Architecture Cheat Sheet</h1>
+        <p class="meta">One query, one resolver decision · AdGuard Home and Pi-hole/FTL as reference engines</p>
+    </header>
+
+    <section>
+        <h2>End-to-end flow</h2>
+        <pre><code>Client device
+  DNS server set to filtering resolver (DHCP/router or manual)
+  query: "ads.example. IN A" or ".... IN AAAA/HTTPS/..."
+  │
+  ▼
+Filtering resolver (AdGuard Home / Pi-hole FTL = dnsmasq + blocking code)
+  1. Parse DNS question, lowercase hostname, record qtype
+  2. Identify client: IP, client name, tags
+  3. Check local rewrites / system hosts
+  4. Match filtering rules and policy layers
+       allowlist → blocklist/hosts/gravity → regex → services/security/parental
+  5. Decision:
+       BLOCK  → synthesize response locally, DO NOT forward upstream
+       REWRITE→ synthesize rewritten answer (e.g. dnsrewrite)
+       ALLOW  → forward to upstream resolver, cache result, return answer
+  │
+  ▼
+Upstream DNS (only if allowed/forwarded)
+  → returns real A/AAAA/TXT/etc. → resolver caches → client
+  → client connects to IP; HTTP/TLS content is not filtered by DNS</code></pre>
+    </section>
+
+    <section>
+        <h2>Where each engine decides</h2>
+        <table>
+            <thead>
+                <tr><th>Engine</th><th>Entry point</th><th>Match layers</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>AdGuard Home</strong></td>
+                    <td><code>DNSFilter.CheckHost</code> → <code>matchHost</code> in <code>internal/filtering/filtering.go</code></td>
+                    <td>Legacy rewrites → system hosts → filtering rules (dedicated allowlist engine, then URL-filter DNS engine; rewrites checked before ordinary block result) → blocked services → Safe Browsing → parental → Safe Search.</td>
+                </tr>
+                <tr>
+                    <td><strong>Pi-hole FTL</strong></td>
+                    <td>dnsmasq hook path via <code>FTL_new_query</code> / <code>FTL_check_blocking</code> in <code>src/dnsmasq_interface.c</code></td>
+                    <td>Cache hit skips lookups. Cache miss: allowlist + allow regex → exact denylist → gravity/antigravity SQLite → deny regex. Blocked CNAME hops are checked along the CNAME chain.</td>
+                </tr>
+            </tbody>
+        </table>
+        <p class="source">Sources: <a href="https://github.com/AdguardTeam/AdGuardHome/blob/master/internal/filtering/filtering.go">AdGuard Home <code>filtering.go</code></a>; <a href="https://github.com/pi-hole/FTL/blob/master/src/dnsmasq_interface.c">FTL <code>dnsmasq_interface.c</code></a>. Exact precedence and optimizations can change between versions; verify in the source version you are reading.</p>
+    </section>
+
+    <section>
+        <h2>Rule syntax card (DNS layer)</h2>
+        <table>
+            <thead>
+                <tr><th>Form</th><th>Behavior</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>||example.org^</code></td><td>Adblock-style: match <code>example.org</code> and subdomains. <code>^</code> is effectively end-of-hostname.</td></tr>
+                <tr><td><code>@@||example.org^</code></td><td>Exception / allow rule.</td></tr>
+                <tr><td><code>||example.org^$important</code></td><td>Outranks ordinary exception rules. Both sides may use <code>$important</code>.</td></tr>
+                <tr><td><code>example.org</code></td><td>Domains-only list syntax: exact domain, not subdomains (AdGuard Home).</td></tr>
+                <tr><td><code>0.0.0.0 example.org</code></td><td>Hosts style. AdGuard Home treats 0.0.0.0/127.0.0.1 as blocking; a non-local IP can rewrite answers. Pi-hole ingests hostnames and applies its blocking mode.</td></tr>
+                <tr><td><code>/regex/</code></td><td>Regex match against hostname; <code>@@/regex/</code> is an exception.</td></tr>
+                <tr><td><code>$client=...</code></td><td>Scope rule to clients (IP/CIDR, named client, tags). AdGuard Home/DNS only.</td></tr>
+                <tr><td><code>$dnstype=A|AAAA|~CNAME</code></td><td>Scope by query/response record type. Exclusion with <code>~</code>.</td></tr>
+                <tr><td><code>$denyallow=...</code></td><td>Exclude domains from a broad block rule without global unblock rules.</td></tr>
+                <tr><td><code>$dnsrewrite=...</code></td><td>Replace answer: IP, CNAME, RR type, or RCODE such as <code>NXDOMAIN</code>/<code>REFUSED</code>. Higher priority than ordinary rules in AdGuard Home.</td></tr>
+                <tr><td><code>$badfilter</code></td><td>Disable another rule with matching text (not supported for hosts-style rules in AdGuard Home).</td></tr>
+                <tr><td><code>@@||example.org^$dnsrewrite</code></td><td>Turn off matching rewrite rules.</td></tr>
+            </tbody>
+        </table>
+        <p>Comments start with <code>!</code> or <code>#</code>. A rule with an unrecognized modifier is ignored as a whole in AdGuard's syntax. Cosmetic/browser-only rules do not apply at DNS level; AdGuard Home parses lists with <code>IgnoreCosmetic: true</code>.</p>
+        <p class="source"><a href="https://adguard-dns.io/kb/general/dns-filtering-syntax/">AdGuard DNS filtering rules syntax</a></p>
+    </section>
+
+    <section>
+        <h2>Blocked response outcomes</h2>
+        <table>
+            <thead>
+                <tr><th>Outcome</th><th>Meaning / where used</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>0.0.0.0</code> (A), <code>::</code> (AAAA)</td><td>Pi-hole <code>NULL</code> default; AdGuard Home null-IP style mode. Client fails fast / may try unspecified address.</td></tr>
+                <tr><td><code>NXDOMAIN</code></td><td>“No such domain”. Pi-hole NXDOMAIN mode; AdGuard Home <code>BlockingModeNXDOMAIN</code>; <code>dnsrewrite=NXDOMAIN;;</code>.</td></tr>
+                <tr><td><code>NODATA</code> / empty <code>NOERROR</code></td><td>Domain exists but no record of this type. Pi-hole NODATA mode / IP_NODATA_AAAA for AAAA.</td></tr>
+                <tr><td><code>REFUSED</code></td><td>Policy refusal. AdGuard Home <code>BlockingModeREFUSED</code>; <code>dnsrewrite=REFUSED;;</code>.</td></tr>
+                <tr><td>Custom/local IP</td><td>Pi-hole IP mode or AdGuard custom IP; often points to a block page or local service. Can cause HTTPS timeouts.</td></tr>
+                <tr><td>EDE suffix</td><td>Optional Extended DNS Error (<code>EDE_BLOCKED</code>) with text such as <code>gravity</code>, <code>denylist</code>, <code>regex</code> in Pi-hole FTL when EDNS EDE is enabled.</td></tr>
+            </tbody>
+        </table>
+        <p class="source"><a href="https://docs.pi-hole.net/ftldns/blockingmode/">Pi-hole blocking modes</a>; <a href="https://github.com/pi-hole/FTL/blob/master/src/dnsmasq_interface.c">FTL <code>_FTL_make_answer</code></a>; <a href="https://github.com/AdguardTeam/AdGuardHome/blob/master/internal/filtering/filtering.go">AdGuard Home blocking-mode constants</a>; <a href="https://www.rfc-editor.org/rfc/rfc8914.html">RFC 8914</a></p>
+    </section>
+
+    <section>
+        <h2>Core data shapes and source map</h2>
+        <table>
+            <thead>
+                <tr><th>Piece</th><th>Engine / location</th><th>Role</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>DNS request</td><td>AdGuard Home <code>urlfilter.DNSRequest</code>; FTL query records</td><td>Hostname, qtype, client IP, client name/tags.</td></tr>
+                <tr><td>Rule storage</td><td>AdGuard Home <code>filterlist.RuleStorage</code> + <code>urlfilter.NewDNSEngine</code>; Pi-hole <code>gravity.db</code> SQLite + regex engine</td><td>Compiled/structured rules for fast matching and updates.</td></tr>
+                <tr><td>Decision result</td><td>AdGuard Home <code>filtering.Result</code> (<code>filtering/result.go</code>); FTL query status/reply flags</td><td>Blocked/allowed reason, matched rule text/list ID, rewrite IP/CNAME, service name.</td></tr>
+                <tr><td>Response builder</td><td>FTL <code>_FTL_make_answer</code>; AdGuard Home DNS server reply path</td><td>Turns decision + blocking mode into wire response and optional EDE.</td></tr>
+                <tr><td>Rule list ingestion</td><td>AdGuard Home <code>initFiltering</code> / <code>ruleListFromFilter</code>; Pi-hole gravity/list update</td><td>Parse, deduplicate, store, and periodically refresh lists.</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Caching and updates</h2>
+        <ul>
+            <li><strong>FTL cache:</strong> keyed by (domain, client, query type). Cache hit skips gravity/denylist/allowlist lookups; cache miss runs the blocking checks. A CNAME chain is checked hop by hop, including its own blocking checks.</li>
+            <li><strong>AdGuard rule refresh:</strong> filter storage is built into new engines and swapped under <code>engineLock</code>; readers hold a read lock while matching and using returned rules. Older filter files continue until the new engine is ready for async updates.</li>
+            <li><strong>Client-side cache:</strong> browsers and OSes cache DNS answers until TTL, so unblocking/blocking may not take effect immediately; short block TTLs and cache flushes matter operationally.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Limits and bypasses</h2>
+        <table>
+            <thead>
+                <tr><th>Limit</th><th>Why</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>No URL path / element filtering</td><td>DNS question carries only hostname, type, class; no path, headers, or DOM.</td></tr>
+                <tr><td>Same-domain / first-party content</td><td>Blocking the hostname also blocks the content; DNS cannot distinguish subresources under one domain.</td></tr>
+                <tr><td>CNAME cloaking</td><td>Tracker masquerades as first-party subdomain via CNAME; requires CNAME-chain inspection by resolver and still unresolved if encrypted/opaque.</td></tr>
+                <tr><td>Shared domains/CDNs</td><td>One hostname may serve both content and tracking; blocking causes collateral breakage.</td></tr>
+                <tr><td>Encrypted DNS bypass</td><td>Client using DoH/DoT to a resolver other than the filter never sends the query to it. Enforce resolver at network/client level to fix.</td></tr>
+                <tr><td>Hardcoded IP / cached answers</td><td>Direct IP connections need no DNS; cached records persist until TTL expiry.</td></tr>
+                <tr><td>Privacy trade-off</td><td>The filtering resolver (and its upstream unless encrypted) sees every queried domain from the network.</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Where to look for a change</h2>
+        <table>
+            <thead>
+                <tr><th>Task</th><th>AdGuard Home</th><th>Pi-hole / FTL</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Add/change a DNS rule modifier</td><td><code>internal/filtering</code> + <code>urlfilter</code> parser/matcher</td><td>FTL regex/denylist parsing and gravity schema</td></tr>
+                <tr><td>Change allow/block precedence</td><td><code>matchHost</code>, <code>matchHostProcessDNSResult</code></td><td><code>FTL_check_blocking</code> / <code>check_domain_blocked</code></td></tr>
+                <tr><td>Change blocked response format</td><td><code>BlockingMode</code> handling in DNS reply path</td><td><code>_FTL_make_answer</code> + <code>config.dns.blocking.mode</code></td></tr>
+                <tr><td>Change list compilation / refresh</td><td><code>ruleListFromFilter</code>, <code>rulelist</code>, <code>initFiltering</code></td><td>Pi-hole gravity update scripts + FTL database reload</td></tr>
+                <tr><td>CNAME-chain filtering</td><td>DNS filtering / CNAME handling in filtering path</td><td>FTL <code>FTL_CNAME</code> hooks and per-hop <code>FTL_check_blocking</code></td></tr>
+            </tbody>
+        </table>
+        <p class="source">Repositories: <a href="https://github.com/AdguardTeam/AdGuardHome">AdGuard Home</a>, <a href="https://github.com/AdguardTeam/urlfilter">urlfilter</a>, <a href="https://github.com/pi-hole/FTL">Pi-hole FTL</a>, <a href="https://github.com/pi-hole/pi-hole">Pi-hole core</a>.</p>
+    </section>
+
+    <footer class="footer">
+        <p>Back to <a href="../lessons/0001-one-query-one-decision.html">Lesson 0001: One Query, One Decision</a></p>
+    </footer>
+</body>
+</html>

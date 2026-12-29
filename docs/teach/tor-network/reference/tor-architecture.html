@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reference: Tor Architecture Cheat Sheet</title>
+    <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+    <div class="nav">
+        <a href="../MISSION.md">Mission</a>
+        <a href="../lessons/0001-one-stream-three-onion-layers.html">Lesson 0001</a>
+    </div>
+
+    <header>
+        <h1>Tor Architecture Cheat Sheet</h1>
+        <p class="meta">One circuit, layered relay cells, and streams · based on the Tor specifications</p>
+    </header>
+
+    <section>
+        <h2>End-to-end flow</h2>
+        <pre><code>Directory consensus (authorities + relays)
+  → client selects path: guard → middle → exit (3+ hops for anonymous circuits)
+  → CREATE2 / CREATED2                    [guard; derive Kf/Kb, Df/Db]
+  → EXTEND2 / EXTENDED2 (inside RELAY)    [add middle, then exit; new keys each hop]
+  → Relay cell = [Kf_guard][Kf_middle][Kf_exit][relay message]
+       client encrypts farthest hop → guard; each relay peels its own layer
+       guard: decrypt Kf_1 → not recognized → forward
+       middle: decrypt Kf_2 → not recognized → forward
+       exit: decrypt Kf_3 → recognized via digest → process relay command
+  → RELAY_BEGIN(StreamID, "host:port\0")  [exit resolves, checks exit policy, TCP connect]
+  → RELAY_CONNECTED → RELAY_DATA ↔ RELAY_DATA → RELAY_END
+  → backward cells wrapped with Kb at each hop; client peels until recognized</code></pre>
+    </section>
+
+    <section>
+        <h2>Layer picture</h2>
+        <pre><code>Client                                                        Exit
+  |  relay message: BEGIN, StreamID=7, "example.com:443"         |
+  |  digest = hash(Df)                                            |
+  |  encrypt(Kf_exit) → encrypt(Kf_middle) → encrypt(Kf_guard)   |
+  v                                                               |
+Guard --decrypt Kf_guard--> not recognized --> forward           |
+Middle --decrypt Kf_middle--> not recognized --> forward          |
+Exit --decrypt Kf_exit--> recognized --> read BEGIN --> TCP connect --+
+                                                                      |
+Website &lt;------------------- TCP/TLS bytes ---------------------------+
+  ^                                                               |
+  |  RELAY_CONNECTED / RELAY_DATA wrapped with Kb_exit, then Kb_middle, then Kb_guard
+Client peels Kb_guard, Kb_middle, Kb_exit until digest recognizes the sender hop.</code></pre>
+        <p><strong>Caveat:</strong> the digest and running hash are updated only at the hop a cell is addressed to or originates from; forwarded cells do not affect intermediate relays' running digests.</p>
+    </section>
+
+    <section>
+        <h2>Link cells vs. relay commands</h2>
+        <table>
+            <thead>
+                <tr><th>Level</th><th>Format / examples</th><th>Scope</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Cell</strong> (on a TLS channel)</td>
+                    <td><code>CircID | Command | Body</code>; fixed-length cells padded to a constant body size. Commands include <code>CREATE2</code>, <code>CREATED2</code>, <code>RELAY</code>, <code>RELAY_EARLY</code>, <code>DESTROY</code>, <code>VERSIONS</code>.</td>
+                    <td>One channel between neighboring nodes; <code>CircID</code> is local to that channel.</td>
+                </tr>
+                <tr>
+                    <td><strong>Relay message</strong> (inside RELAY body)</td>
+                    <td><code>command(1) | recognized(2) | StreamID(2) | digest(4) | length(2) | data | padding</code>; commands include <code>BEGIN</code>, <code>DATA</code>, <code>END</code>, <code>CONNECTED</code>, <code>SENDME</code>, <code>EXTEND2</code>, <code>EXTENDED2</code>, <code>RESOLVE</code>, <code>BEGIN_DIR</code>, onion-service commands.</td>
+                    <td>End to end across the circuit; <code>StreamID = 0</code> for circuit control, nonzero for streams.</td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Recognition and integrity</h2>
+        <ol>
+            <li>Before encryption, sender zeros <code>recognized</code> and <code>digest</code>, encodes <code>command + recognized + StreamID + digest + length + data + padding</code>, updates the running hash for that hop, and puts the first 4 bytes into <code>digest</code>.</li>
+            <li>Ordinary circuits use a SHA-1 running hash; onion-service circuits use SHA3-256.</li>
+            <li>Receiver decrypts its layer. If <code>recognized == 0</code>, it computes the digest (with digest field zeroed). A match means the cell is recognized; if it does not match, the receiver must not update its running digest and forwards the cell.</li>
+            <li>At the end of the circuit, an unrecognized relay cell is an error and triggers <code>DESTROY</code>.</li>
+        </ol>
+    </section>
+
+    <section>
+        <h2>Stream lifecycle (exit relay)</h2>
+        <table>
+            <thead>
+                <tr><th>Step</th><th>Command</th><th>What happens</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Open</td><td><code>RELAY_BEGIN</code></td><td>Client sends <code>ADDRPORT</code> (<code>ADDRESS:PORT\0</code>) plus optional flags. Exit checks it is not a one-hop circuit, resolves hostname, checks exit policy, opens TCP.</td></tr>
+                <tr><td>Accept</td><td><code>RELAY_CONNECTED</code></td><td>Exit returns connected address/ttl bytes or empty body. Failure returns <code>RELAY_END</code> with a reason.</td></tr>
+                <tr><td>Transfer</td><td><code>RELAY_DATA</code></td><td>Bytes are carried both ways, bounded by flow-control windows. Optimistic data may be sent before CONNECTED and is queued or discarded.</td></tr>
+                <tr><td>Flow control</td><td><code>RELAY_SENDME</code></td><td>Legacy windows are acknowledged at circuit/stream level. Newer circuits use congestion control per current specs; the legacy page documents the older mechanism.</td></tr>
+                <tr><td>Close</td><td><code>RELAY_END</code></td><td>Half-close or close; client may reuse StreamID once it has sent END.</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Keys derived per hop</h2>
+        <table>
+            <thead>
+                <tr><th>Material</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>Kf</code></td><td>Forward encryption key (client → relay), peeled by that hop.</td></tr>
+                <tr><td><code>Kb</code></td><td>Backward encryption key (relay → client), added by that hop.</td></tr>
+                <tr><td><code>Df</code>, <code>Db</code></td><td>Running digest seeds for forward and backward relay-cell integrity/recognition.</td></tr>
+                <tr><td><code>KH</code> / nonce</td><td>Handshake key-confirmation material (KDF-TOR) or hidden-service protocol nonce.</td></tr>
+            </tbody>
+        </table>
+        <p>New circuits use ntor handshakes with HKDF-SHA256 (<code>KDF-RFC5869</code>); legacy CREATE_FAST/TAP use KDF-TOR.</p>
+    </section>
+
+    <section>
+        <h2>What each party observes</h2>
+        <table>
+            <thead>
+                <tr><th>Party</th><th>Sees</th><th>Does not see directly</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Guard</td><td>Client IP, timing/volume, next hop</td><td>Destination, payload</td></tr>
+                <tr><td>Middle</td><td>Previous/next hop, timing/volume</td><td>Client IP, destination, payload</td></tr>
+                <tr><td>Exit</td><td>Destination IP/port, plaintext TCP (or TLS ciphertext + metadata such as SNI), timing/volume</td><td>Client IP</td></tr>
+                <tr><td>On-path observer</td><td>TLS traffic to guard; exit-side traffic if it can watch the destination</td><td>Correlating both sides can still deanonymize; Tor does not defeat global traffic analysis by itself.</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Directory and path selection</h2>
+        <ul>
+            <li><strong>Authorities</strong> publish signed votes; a deterministic process combines them into a consensus describing relays, identity keys, addresses, flags (Guard, Exit, Fast, Stable, Valid, etc.), and exit policies.</li>
+            <li><strong>Clients</strong> pick paths from the consensus; they should avoid repeating a relay and should use at least three hops for anonymous streams. Guards are chosen for entry stability; exits must accept the destination address/port.</li>
+            <li><strong>Directory streams</strong> can use <code>RELAY_BEGIN_DIR</code> to a directory server, bypassing exit policy because the connection is local to the relay.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Onion services v3 (map view)</h2>
+        <pre><code>Service publishes descriptor (intro points, keys, etc.) to onion-service directory
+Client fetches descriptor, builds a circuit to a chosen introduction point
+Client sends INTRODUCE1 (end-to-end encrypted to service) through intro circuit
+Service receives INTRODUCE2, builds a circuit to a rendezvous point and sends RENDEZVOUS1
+Client builds a circuit to that rendezvous point, sends RENDEZVOUS2
+Both ends use the rendezvous point to exchange end-to-end cells; no exit TCP connection needed</code></pre>
+        <p class="source">Source: <a href="https://spec.torproject.org/rend-spec/"><code>rend-spec</code></a> (v3); relay commands include <code>ESTABLISH_INTRO</code>, <code>INTRODUCE1</code>, <code>INTRODUCE2</code>, <code>ESTABLISH_RENDEZVOUS</code>, <code>RENDEZVOUS1</code>, <code>RENDEZVOUS2</code>.</p>
+    </section>
+
+    <section>
+        <h2>Source map</h2>
+        <table>
+            <thead>
+                <tr><th>Area</th><th>Spec first</th><th>Implementation reading</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Cells and channel framing</td><td><code>tor-spec/cell-packet-format</code></td><td>C Tor channel/cell code; Arti's tor-proto channel and cell modules</td></tr>
+                <tr><td>Circuit build and keys</td><td><code>create-created-cells</code>, <code>setting-circuit-keys</code></td><td>C Tor <code>src/core/or/circuitbuild.c</code> (verify current path on GitLab); Arti's tor-proto circuit builder</td></tr>
+                <tr><td>Relay routing</td><td><code>routing-relay-cells</code>, <code>relay-cells</code></td><td>C Tor <code>src/core/or/relay.c</code>; Arti's relay cell handling</td></tr>
+                <tr><td>Streams and exit policy</td><td><code>opening-streams</code></td><td>C Tor <code>src/core/or/connection_edge.c</code> and exit-policy code; Arti's stream/exit logic</td></tr>
+                <tr><td>Directory consensus</td><td><code>dir-spec</code></td><td>C Tor directory parsing/consensus code; Arti's tor-dirclient/tor-netdir crates</td></tr>
+                <tr><td>Onion services</td><td><code>rend-spec</code></td><td>C Tor hs/rend code; Arti's tor-hsservice and tor-hsclient crates</td></tr>
+            </tbody>
+        </table>
+        <p class="source">Repositories: <a href="https://gitlab.torproject.org/tpo/core/tor">C Tor</a>, <a href="https://gitlab.torproject.org/tpo/core/arti">Arti</a>, <a href="https://gitlab.torproject.org/tpo/core/torspec">torspec</a>. Paths in C Tor have moved over time; confirm against the current GitLab tree.</p>
+    </section>
+
+    <footer class="footer">
+        <p>Back to <a href="../lessons/0001-one-stream-three-onion-layers.html">Lesson 0001: One Stream, Three Onion Layers</a></p>
+    </footer>
+</body>
+</html>

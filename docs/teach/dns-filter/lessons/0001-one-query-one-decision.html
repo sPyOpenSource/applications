@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lesson 0001: One Query, One Decision</title>
+    <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+    <div class="nav">
+        <a href="../MISSION.md">Mission</a>
+        <a href="../reference/dns-filter-architecture.html">Reference: DNS filtering architecture</a>
+    </div>
+
+    <header>
+        <h1>Lesson 0001: One Query, One Decision</h1>
+        <p class="meta">Mission: How DNS Filtering Works Internally · ~9 minutes</p>
+    </header>
+
+    <section>
+        <h2>Learning goal</h2>
+        <p>Follow one DNS query from a client device through a filtering resolver. By the end, you should be able to say where the filtering decision happens, what the resolver returns when it blocks, and which rule wins when several match.</p>
+        <div class="callout">
+            <strong>Tangible win:</strong> Given a hostname, a query type, and a few DNS filter rules, predict whether the query is blocked, allowed, or rewritten — and name the response the client gets.
+        </div>
+    </section>
+
+    <section>
+        <h2>The one-sentence model</h2>
+        <p>A DNS filter is a <strong>resolver with a policy layer</strong>: it parses the query, matches the hostname (plus optional type/client context) against compiled rules, and either forwards the query upstream or <strong>synthesizes an answer itself</strong> instead of forwarding. It never sees the web page, URLs, or page elements — only DNS questions.</p>
+    </section>
+
+    <section>
+        <h2>Trace one query</h2>
+        <ol class="flow">
+            <li>
+                <h3>The client asks the filtering resolver</h3>
+                <p>A device's DNS server is set to the Pi-hole/AdGuard Home host (often via router DHCP). The client sends a query such as <code>ads.example. IN A</code>. If the client instead uses an external DoH/DoT resolver directly, this resolver never sees the query.</p>
+                <p class="source">Source: <a href="https://www.rfc-editor.org/rfc/rfc1035.html">RFC 1035</a>; <a href="https://www.rfc-editor.org/rfc/rfc8484.html">RFC 8484</a> (DoH), <a href="https://www.rfc-editor.org/rfc/rfc7858.html">RFC 7858</a> (DoT)</p>
+            </li>
+            <li>
+                <h3>Normalize the question and gather context</h3>
+                <p>The resolver lowercases the hostname and records the query type (<code>A</code>, <code>AAAA</code>, <code>HTTPS</code>, …) plus resolver-specific context such as client IP, persistent client name, and client tags. AdGuard Home builds a <code>urlfilter.DNSRequest</code> with exactly these fields before matching.</p>
+                <p class="source">Source: <a href="https://github.com/AdguardTeam/AdGuardHome/blob/master/internal/filtering/filtering.go"><code>filtering.go</code></a> · <code>matchHost</code></p>
+            </li>
+            <li>
+                <h3>Check the rule layers in order</h3>
+                <p>AdGuard Home's <code>CheckHost</code> first applies local rewrites, then runs host checkers in order: system hosts, filtering rules, blocked services, Safe Browsing, parental control, and Safe Search. Inside <code>matchHost</code>, the dedicated allowlist engine is checked before the block engine; <code>$important</code> lets a rule outrank ordinary exceptions, and <code>$dnsrewrite</code> results are applied before ordinary block results.</p>
+                <p class="source">Source: <a href="https://github.com/AdguardTeam/AdGuardHome/blob/master/internal/filtering/filtering.go"><code>filtering.go</code></a> · <code>CheckHost</code>, <code>matchHost</code>; <a href="https://adguard-dns.io/kb/general/dns-filtering-syntax/">AdGuard DNS rules syntax</a></p>
+            </li>
+            <li>
+                <h3>If blocked, synthesize the reply</h3>
+                <p>The resolver does not forward the query. It returns a locally constructed response: in Pi-hole's default <code>NULL</code> mode, an <code>A</code> query gets <code>0.0.0.0</code> and an <code>AAAA</code> query gets <code>::</code>. Other modes return <code>NXDOMAIN</code>, an empty <code>NOERROR</code>/<code>NODATA</code> answer, a configured local IP, or <code>REFUSED</code> in AdGuard Home. The client sees a valid DNS response and usually fails to connect quickly.</p>
+                <p class="source">Source: <a href="https://docs.pi-hole.net/ftldns/blockingmode/">Pi-hole: Blocking mode</a>; <a href="https://github.com/pi-hole/FTL/blob/master/src/dnsmasq_interface.c"><code>FTL</code> <code>dnsmasq_interface.c</code></a> · <code>_FTL_make_answer</code></p>
+            </li>
+            <li>
+                <h3>If allowed, forward upstream and cache</h3>
+                <p>When no rule blocks the query, the resolver forwards it to an upstream DNS server, caches the answer according to TTL, and returns it. Pi-hole FTL caches per <code>(domain, client, query-type)</code>; a cache hit skips the gravity/denylist lookups entirely.</p>
+                <p class="source">Source: <a href="https://github.com/pi-hole/FTL/blob/master/src/dnsmasq_interface.c"><code>dnsmasq_interface.c</code></a> · cache comments and <code>PERF_STAT_CHECK_BLOCKING</code></p>
+            </li>
+        </ol>
+    </section>
+
+    <section>
+        <h2>Rule syntax you need to read the decision</h2>
+        <table>
+            <thead>
+                <tr><th>Rule</th><th>DNS-level meaning</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>||ads.example^</code></td><td>Block <code>ads.example</code> and its subdomains. At DNS level the hostname is the whole name, so <code>^</code> marks the end boundary.</td></tr>
+                <tr><td><code>@@||ads.example^</code></td><td>Exception rule: allow matching hostnames.</td></tr>
+                <tr><td><code>||ads.example^$important</code></td><td>Block that outranks ordinary exception rules.</td></tr>
+                <tr><td><code>ads.example</code></td><td>Domain-only rule: blocks <code>ads.example</code> but not <code>sub.ads.example</code> in AdGuard Home.</td></tr>
+                <tr><td><code>0.0.0.0 ads.example</code></td><td>Hosts-style line. In AdGuard Home, unspecified/local IPs are treated as blocking; Pi-hole compiles hostnames into its gravity/deny data and answers using its chosen blocking mode.</td></tr>
+                <tr><td><code>||ads.example^$dnstype=AAAA</code></td><td>Match only for a specific query type (or exclusion with <code>~</code>, e.g. <code>$dnstype=~A|~CNAME</code>).</td></tr>
+                <tr><td><code>||ads.example^$client=192.168.1.0/24</code></td><td>Apply only to matching clients (IP/CIDR, or named clients/tags; AdGuard Home/DNS only).</td></tr>
+                <tr><td><code>||ads.example^$dnsrewrite=NOERROR;A;1.2.3.4</code></td><td>Rewrite the answer instead of blocking; <code>$dnsrewrite</code> has higher priority than ordinary rules in AdGuard Home.</td></tr>
+                <tr><td><code>/^ad[0-9]+\.example$/</code></td><td>Regex rule. Powerful but usually the slowest layer.</td></tr>
+            </tbody>
+        </table>
+        <p class="source">Syntax source: <a href="https://adguard-dns.io/kb/general/dns-filtering-syntax/">AdGuard DNS filtering rules syntax</a>. Note: AdGuard Home parses lists with <code>IgnoreCosmetic: true</code> — browser rules like <code>##.ad</code> are irrelevant at the DNS layer.</p>
+    </section>
+
+    <section>
+        <h2>How it stays fast</h2>
+        <ul>
+            <li><strong>Compile once, query many times:</strong> filter lists are parsed into rule storage and a dedicated DNS engine. In AdGuard Home this is <code>urlfilter.NewDNSEngine</code> over <code>filterlist.RuleStorage</code> built from block and allow filters.</li>
+            <li><strong>Separate hot paths by rule type:</strong> Pi-hole FTL's blocking path distinguishes exact denylist, gravity/antigravity SQLite lookups, and regex denylist; regex is isolated from the common exact/suffix path. A cache hit avoids the database entirely.</li>
+            <li><strong>Updates swap cleanly:</strong> AdGuard Home's <code>initFiltering</code> builds new rule storage/engines and swaps references under a lock; Pi-hole's gravity database is a compiled local artifact refreshed by list updates, and FTL reopens database handles for forked TCP workers.</li>
+            <li><strong>Per-client policy:</strong> client IP/name/tag is part of the request so one shared resolver can answer differently for different devices without duplicating whole rule sets per client.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Read the code (2 minutes)</h2>
+        <p>Open <a href="https://github.com/AdguardTeam/AdGuardHome/blob/master/internal/filtering/filtering.go"><code>filtering.go</code></a> and find <code>matchHost</code>. Before revealing the answers, predict:</p>
+        <ol>
+            <li>A rule <code>||ads.example^</code> is in the block engine and <code>@@||ads.example^</code> is in the allow engine. Which result reason should come back?</li>
+            <li>Why does the code check <code>processDNSResultRewrites</code> before returning an ordinary block result?</li>
+            <li>Where does the query type matter after a rule matches?</li>
+        </ol>
+        <details>
+            <summary>Check your answer</summary>
+            <p>1. The allowlist engine is checked first and returns an allow-list result (<code>NotFilteredAllowList</code>), before the block engine is consulted.</p>
+            <p>2. A matching rule may carry <code>$dnsrewrite</code>; rewrite responses have priority over ordinary filtering, so the code converts the URL-filter result into rewrite output first.</p>
+            <p>3. In <code>matchHostProcessDNSResult</code> / <code>resultFromHostRules</code>: the query type determines whether an <code>A</code> or <code>AAAA</code> host rule applies, and other query types fall back through <code>hostResultForOtherQType</code>. Other modifiers such as <code>$dnstype</code> are applied inside the filter engine via <code>DNSType</code> in the request.</p>
+        </details>
+    </section>
+
+    <section>
+        <h2>What DNS filtering cannot do</h2>
+        <ul>
+            <li><strong>Path or element blocking:</strong> it cannot block <code>example.com/ads.js</code> while allowing <code>example.com/article</code>; both use the same hostname. It also cannot hide a page element like <code>##.sponsored</code>.</li>
+            <li><strong>First-party or same-domain ads:</strong> if an ad is served from the same domain as the content (YouTube video ads, social feed sponsored posts), blocking that hostname breaks the content too.</li>
+            <li><strong>Collateral damage:</strong> blocking a shared CDN or multi-service domain can break unrelated sites or apps.</li>
+            <li><strong>CNAME cloaking:</strong> a tracker can appear as a subdomain of the first-party site via CNAME. Engines add CNAME-chain inspection (Pi-hole FTL has a per-hop CNAME blocking path), which costs extra resolution and makes rule design subtler.</li>
+            <li><strong>Clients that bypass the resolver:</strong> hardcoded DNS, IP-literal connections, or browsers using DoH to another resolver never hit your filter. Existing DNS caches can also serve a previously allowed answer until TTL expiry.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Check yourself</h2>
+
+        <div class="quiz">
+            <p>What does a DNS filtering resolver do when a query matches a block rule?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. It synthesizes a local DNS response (0.0.0.0/::, NXDOMAIN, NODATA, etc.) and does not forward the query upstream.">Synthesize a response locally</button>
+            <button class="quiz-option" data-correct="false" data-feedback="The query is blocked before upstream forwarding; sending it upstream would defeat the filter.">Forward it upstream, then drop the reply</button>
+            <button class="quiz-option" data-correct="false" data-feedback="A DNS filter cannot see or rewrite the HTTP request; it only controls name resolution.">Cancel the browser's HTTP request</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Returning a valid DNS response is how the client is given no usable address; the resolver does not close the TCP connection.">Reset the client's TCP connection</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Which hostname does the rule <code>||ads.example^</code> match?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. || anchors at a hostname boundary and covers the domain and its subdomains."><code>ads.example</code> and <code>sub.ads.example</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="It also matches subdomains; that is what || gives you.">Only <code>ads.example</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="Boundary anchoring prevents a simple suffix match like that; the rule is not a raw substring match.">Any hostname containing <code>ads</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="That would be a URL-path rule; DNS only sees the hostname, and a plain hosts line or domain-only rule would be exact rather than || anchored.">Only <code>ads.example/path</code></button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>What is the difference between <code>||ads.example^$important</code> and <code>@@||ads.example^</code>?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. $important raises the block rule above ordinary exceptions; an exception only beats a normal block.">The important block outranks the ordinary exception</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Exception rules are the @@ rules; important is a priority modifier on the block rule.">The @@ rule is the block and important is the exception</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Both act on hostnames; $important changes precedence, not the matching target.">important only matches IPv6 queries</button>
+            <button class="quiz-option" data-correct="false" data-feedback="Client scoping uses $client=; $important is about precedence.">important applies only to a single client</button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>In Pi-hole's default NULL blocking mode, what does a blocked <code>A</code> query return?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. NULL mode answers with the unspecified address 0.0.0.0 for A (and :: for AAAA)."><code>0.0.0.0</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="NXDOMAIN is a separate blocking mode in Pi-hole, not the default NULL mode."><code>NXDOMAIN</code></button>
+            <button class="quiz-option" data-correct="false" data-feedback="A local IP from the Pi-hole host belongs to the IP/IP_NODATA_AAAA modes.">The Pi-hole host's LAN IP</button>
+            <button class="quiz-option" data-correct="false" data-feedback="NOERROR with no answers is NODATA mode; NULL returns an address record.">Empty <code>NOERROR</code></button>
+            <div class="quiz-feedback"></div>
+        </div>
+
+        <div class="quiz">
+            <p>Why can't DNS filtering block a specific path like <code>example.com/ads.js</code>?</p>
+            <button class="quiz-option" data-correct="true" data-feedback="Correct. DNS queries carry a hostname (and record type), not URL paths or HTTP content.">DNS only sees the hostname</button>
+            <button class="quiz-option" data-correct="false" data-feedback="DNS does not parse HTTP paths; that is why URL-level blockers exist at the browser or network layer.">DNS only sees the HTTP method</button>
+            <button class="quiz-option" data-correct="false" data-feedback="DoH/DoT encrypt transport to a resolver, but even plaintext DNS has no URL path field.">Only encrypted DNS hides paths</button>
+            <button class="quiz-option" data-correct="false" data-feedback="CNAME chains are hostnames, not URL paths.">CNAME inspection reveals paths</button>
+            <div class="quiz-feedback"></div>
+        </div>
+    </section>
+
+    <div class="callout">
+        <strong>Primary sources:</strong>
+        <a href="https://adguard-dns.io/kb/general/dns-filtering-syntax/">AdGuard DNS filtering rules syntax</a>,
+        <a href="https://github.com/AdguardTeam/AdGuardHome/blob/master/internal/filtering/filtering.go">AdGuard Home <code>filtering.go</code></a>,
+        <a href="https://docs.pi-hole.net/ftldns/blockingmode/">Pi-hole blocking modes</a>, and
+        <a href="https://github.com/pi-hole/FTL/blob/master/src/dnsmasq_interface.c">Pi-hole FTL <code>dnsmasq_interface.c</code></a>.
+        <br><br>
+        <strong>Reminder:</strong> Ask your teacher (the agent) about anything unclear, or propose your own rule and test whether it matches.
+    </div>
+
+    <footer class="footer">
+        <p>Reference: <a href="../reference/dns-filter-architecture.html">DNS filtering architecture cheat sheet</a></p>
+        <p>Next up: rule parsing and indexing — how a text rule list becomes a fast matching engine.</p>
+    </footer>
+
+    <script src="../assets/quiz.js"></script>
+</body>
+</html>

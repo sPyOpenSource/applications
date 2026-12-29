@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reference: Adblocker Architecture Cheat Sheet</title>
+    <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+    <div class="nav">
+        <a href="../MISSION.md">Mission</a>
+        <a href="../lessons/0001-one-request-one-decision.html">Lesson 0001</a>
+    </div>
+
+    <header>
+        <h1>Adblocker Architecture Cheat Sheet</h1>
+        <p class="meta">Compile-then-query model, using <code>adblock-rust</code> as the reference engine · print-friendly</p>
+    </header>
+
+    <section>
+        <h2>End-to-end flow</h2>
+        <pre><code>Filter lists (text)
+  → FilterSet.add_filter_list(...)
+  → parse_filter(line)
+      ├─ Network(filter)  → NetworkFilter (mask + options + hostname/pattern)
+      └─ Cosmetic(filter) → CosmeticFilter (selector/action/hostnames)
+  → Engine::new_with_filter_set(FilterSet)   [parse + compile once]
+      ├─ Blocker: important / filters / exceptions / redirects /
+      │           csp / removeparam / generic-hide lists
+      └─ CosmeticFilterCache: hostname rules + generic class/id indexes
+
+Runtime: network request
+  → Request::new(url, source_url, request_type, method)
+      url hostname, source hostname, third-party flag, type, method,
+      URL tokens, hostname-suffix hashes
+  → Engine.check_network_request(request)
+  → Blocker.check_parameterized(...)
+      1. $important filters
+      2. normal block filters (if no important match)
+      3. exceptions (unless important matched; only if normal matched or forced)
+      4. redirects / removeparam / CSP side results
+  → BlockerResult:
+      should_block() = important || (filter.is_some() && exception.is_none())
+      plus redirect, rewritten_url, CSP directives
+
+Runtime: page/cosmetic filtering
+  → Engine.url_cosmetic_resources(page_url)
+      → hostname/entity-specific hide selectors, procedural actions,
+        scriptlet code, exceptions, generichide flag
+  → apply hide selectors / actions / injected script in page
+  → as new classes/ids appear, Engine.hidden_class_id_selectors(...)
+    returns additional generic selectors to apply (unless generichide)</code></pre>
+    </section>
+
+    <section>
+        <h2>Two rule worlds</h2>
+        <table>
+            <thead>
+                <tr><th>World</th><th>Question answered</th><th>Typical outcome</th><th>Main adblock-rust code</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Network</strong></td>
+                    <td>Should this request be fetched?</td>
+                    <td>Block, allow via exception, redirect, rewrite URL, inject CSP, remove params</td>
+                    <td><code>request.rs</code>, <code>blocker.rs</code>, <code>network_filter_list.rs</code>, <code>filters/network.rs</code></td>
+                </tr>
+                <tr>
+                    <td><strong>Cosmetic</strong></td>
+                    <td>What should change in the loaded page?</td>
+                    <td>Hide elements, remove/restyle elements, inject scriptlets</td>
+                    <td><code>engine.rs</code>, <code>cosmetic_filter_cache.rs</code>, <code>filters/cosmetic.rs</code></td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Decision precedence (adblock-rust)</h2>
+        <table>
+            <thead>
+                <tr><th>Case</th><th>Outcome</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Unsupported request URL/scheme</td><td>Return default result; do not block.</td></tr>
+                <tr><td><code>$important</code> block matches</td><td>Blocked. Exceptions are not consulted.</td></tr>
+                <tr><td>Normal block matches, no exception matches</td><td>Blocked.</td></tr>
+                <tr><td>Normal block matches, exception matches</td><td>Allowed (unless the block rule is important).</td></tr>
+                <tr><td>No block matches, only exception matches</td><td>Not blocked; exception is not needed as an explicit allow unless forced.</td></tr>
+                <tr><td>Redirect / removeparam / CSP</td><td>Computed as additional result fields; can coexist with block/allow analysis depending on the list.</td></tr>
+            </tbody>
+        </table>
+        <p class="source">Source: <a href="https://github.com/brave/adblock-rust/blob/master/src/blocker.rs"><code>blocker.rs</code></a>. Lists are processed in <code>NetworkFilterList::check</code> / <code>check_all</code>; a non-deterministic first match is fine when any match in a category has the same effect.</p>
+    </section>
+
+    <section>
+        <h2>Filter syntax card</h2>
+        <table>
+            <thead>
+                <tr><th>Syntax</th><th>What it does</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>||example.com^</code></td><td>Hostname anchor: domain and subdomains, boundary after the host.</td></tr>
+                <tr><td><code>@@||example.com^</code></td><td>Exception rule: allow matching requests.</td></tr>
+                <tr><td><code>$script</code>, <code>$image</code>, <code>$third-party</code></td><td>Narrow by request type or party; uBO aliases include <code>3p</code> and <code>$domain=</code>/<code>$from=</code>.</td></tr>
+                <tr><td><code>$important</code></td><td>Block rule that cannot be overridden by an exception.</td></tr>
+                <tr><td><code>$redirect=...</code>, <code>$redirect-rule=...</code></td><td>On block, substitute a packaged resource; <code>redirect-rule</code> only applies when another block matches.</td></tr>
+                <tr><td><code>$removeparam=...</code></td><td>Rewrite the request URL by dropping named query parameters.</td></tr>
+                <tr><td><code>example.com##.ad</code></td><td>Cosmetic hide selector on a hostname; <code>#@#</code> is its exception form.</td></tr>
+                <tr><td><code>example.com##+js(...)</code></td><td>Inject a vetted scriptlet on a specific hostname (uBO syntax).</td></tr>
+            </tbody>
+        </table>
+        <p class="source">References: <a href="https://adblockplus.org/filter-cheatsheet">ABP filter cheatsheet</a>, <a href="https://github.com/gorhill/uBlock/wiki/Static-filter-syntax">uBlock Origin static filter syntax</a>. Engine support varies; for example, adblock-rust rejects some options/combinations it does not recognize.</p>
+    </section>
+
+    <section>
+        <h2>Core data shapes and files (adblock-rust)</h2>
+        <table>
+            <thead>
+                <tr><th>Type / file</th><th>Essentials</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>Request</code> (<code>request.rs</code>)</td><td><code>url</code>, <code>hostname</code>, <code>source_hostname</code>, <code>is_third_party</code>, <code>request_type</code>, <code>method</code>, <code>is_http</code>/<code>is_https</code>, tokens, hostname suffix hashes.</td></tr>
+                <tr><td><code>NetworkFilter</code> (<code>filters/network.rs</code>)</td><td><code>NetworkFilterMask</code> bit flags, <code>filter</code> pattern part, <code>hostname</code>, include/exclude <code>opt_domains</code> and <code>opt_to_domains</code>, <code>modifier_option</code> (redirect/CSP/removeparam), id.</td></tr>
+                <tr><td><code>NetworkFilterList</code> (<code>network_filter_list.rs</code>)</td><td>Maps keyed by source host, destination host, and URL token; <code>check</code> returns first match; <code>check_all</code> gathers all matches.</td></tr>
+                <tr><td><code>BlockerResult</code> (<code>blocker.rs</code>)</td><td><code>filter</code>, <code>exception</code>, <code>important</code>, <code>redirect</code>, <code>rewritten_url</code>; <code>should_block()</code>.</td></tr>
+                <tr><td><code>UrlSpecificResources</code> (<code>cosmetic_filter_cache.rs</code>)</td><td><code>hide_selectors</code>, <code>procedural_actions</code>, <code>exceptions</code>, <code>injected_script</code>, <code>generichide</code>.</td></tr>
+                <tr><td><code>FilterSet</code> / <code>Engine</code> (<code>lists.rs</code>, <code>engine.rs</code>)</td><td>Collect lists, parse/compile into immutable engine; serialize/deserialize caches; query APIs.</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Browser integration surfaces</h2>
+        <table>
+            <thead>
+                <tr><th>Option</th><th>How decisions are enforced</th><th>Trade-off</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Extension <code>webRequest</code></td><td>Extension observes each request and cancels/redirects/edits it.</td><td>Fine-grained, but high per-request extension involvement and platform-specific permission/privacy limits.</td></tr>
+                <tr><td>Extension <code>declarativeNetRequest</code></td><td>Rules are compiled into browser-managed rule sets; browser enforces them.</td><td>Declarative and lower overhead, but constrained rule syntax/limits; uBO converts filters to DNR rules for MV3.</td></tr>
+                <tr><td>Native browser engine</td><td>Browser calls an embedded engine directly (e.g. Brave with adblock-rust).</td><td>Most flexible/fast; requires integrating engine results with network and page pipelines.</td></tr>
+            </tbody>
+        </table>
+        <p class="source">Starting points: <a href="https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest">MDN <code>webRequest</code></a>, <a href="https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest">Chrome <code>declarativeNetRequest</code></a>, and uBlock Origin's <code>dnrFromCompiled</code> conversion in <code>static-net-filtering.js</code>.</p>
+    </section>
+
+    <section>
+        <h2>Why it scales</h2>
+        <ul>
+            <li><strong>Immutable compiled engine:</strong> parse/compile once; replacing rules builds a new engine or reloads a serialized cache.</li>
+            <li><strong>Multi-key indexes:</strong> source host, destination host, and URL-token buckets narrow candidates before full option checks.</li>
+            <li><strong>Bitmask matching:</strong> request type, party, scheme, method, anchors, exception/important are checked as flag bits.</li>
+            <li><strong>No regex by default:</strong> common plain/hostname patterns avoid regex; regex rules are handled separately and can be resource-intensive.</li>
+            <li><strong>Deferred cosmetic rules:</strong> generic class/id hiding rules are looked up when those classes/ids appear, instead of injecting the whole generic list into every page.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Where to look for a change (reading adblock-rust)</h2>
+        <table>
+            <thead>
+                <tr><th>Task</th><th>Files / methods</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Add or change a filter option</td><td><code>filters/abstract_network.rs</code> parse option → <code>filters/network.rs</code> mask/flags → matching → tests</td></tr>
+                <tr><td>Change block/allow precedence</td><td><code>blocker.rs</code> <code>check_parameterized</code>, <code>BlockerResult::should_block</code></td></tr>
+                <tr><td>Change indexing or tokenization</td><td><code>request.rs</code> <code>calculate_tokens</code>/<code>hostname_suffixes</code>; <code>filters/network.rs</code> <code>get_tokens</code>; <code>network_filter_list.rs</code></td></tr>
+                <tr><td>Change redirects or removeparam</td><td><code>blocker.rs</code> redirect selection and <code>apply_removeparam</code>; resources module</td></tr>
+                <tr><td>Change cosmetic filtering</td><td><code>cosmetic_filter_cache.rs</code> <code>url_cosmetic_resources</code>, <code>hidden_class_id_selectors</code>; <code>filters/cosmetic.rs</code></td></tr>
+            </tbody>
+        </table>
+        <p class="source">This is a reading map, not a build task for this mission.</p>
+    </section>
+
+    <footer class="footer">
+        <p>Back to <a href="../lessons/0001-one-request-one-decision.html">Lesson 0001: One Request, One Decision</a></p>
+    </footer>
+</body>
+</html>
