@@ -1089,6 +1089,13 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
                             if (ram == null) {
                                 throw new IOException("ARM CPU has no memory space; cannot load raw binary");
                             }
+                            if (jCPU.arm.Pi2DiskImage.isDiskImage(code)) {
+                                int kernelSize = jCPU.arm.Pi2.loadDiskImageInto(
+                                        (jCPU.arm.CPU) method(), path);
+                                messages("ARM disk image loaded: " + path
+                                        + " (kernel7.img, " + kernelSize + " bytes)");
+                                return;
+                            }
                             ram.load(code);
                         } else {
                             for(int i = 0; i < code.length; i++){
@@ -1508,8 +1515,9 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					showError("No simulator loaded. Select a CPU from the CPU menu first.", null);
 					return;
 				}
-				if (!(cpu instanceof jCPU.x86.CPU x86Cpu)) {
-					showError("Disk image loading is only available for the x86 CPU.", null);
+				boolean isArm = cpu instanceof jCPU.arm.CPU;
+				if (!isArm && !(cpu instanceof jCPU.x86.CPU)) {
+					showError("Disk image loading is only available for the x86 and ARM CPUs.", null);
 					return;
 				}
 				try {
@@ -1519,6 +1527,15 @@ public class GUI extends JFrame implements MCS51Performance, ActionListener
 					}
 					if (fc.showOpenDialog(GUI.this) == JFileChooser.APPROVE_OPTION) {
 						String path = fc.getSelectedFile().getCanonicalPath();
+						if (cpu instanceof jCPU.arm.CPU) {
+							int kernelSize = jCPU.arm.Pi2.loadDiskImageInto((jCPU.arm.CPU) method(), path);
+							updatePanel(true);
+							showLoadedCode();
+							messages("ARM disk image loaded: " + path + " (kernel7.img, "
+									+ kernelSize + " bytes). PC set to 0. Click Go to start execution.");
+							return;
+						}
+						jCPU.x86.CPU x86Cpu = (jCPU.x86.CPU) cpu;
 						x86Cpu.attachDiskImage(path);
 						updatePanel(true);
 						reportDiskFat(x86Cpu, path);

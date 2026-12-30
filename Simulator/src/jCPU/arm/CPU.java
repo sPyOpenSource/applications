@@ -458,7 +458,12 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 		stopRequested = false;
 		for(long n = 0; limit <= 0 || n < limit; n++) {
 			if(stopRequested || ((n & 0xFFF) == 0 && Thread.currentThread().isInterrupted())) return;
-			execute();
+			try {
+				execute();
+			} catch(UndefinedException e) {
+				if(exceptionDebugMode) throw e;
+				generateUndefinedException();
+			}
 		}
 	}
     
@@ -793,7 +798,15 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 		int branchFromPc = pc;
 		try { executeARM(iword); }
 		/* if we experience an exception, restore as much state as possible to before the exception */
-		catch(BusErrorException | AlignmentException | UndefinedException e) { pc -= 4; throw e; }
+		catch(BusErrorException | AlignmentException e) { pc -= 4; throw e; }
+		catch(UndefinedException e) {
+			pc -= 4;
+			if(e.getMessage() == null) {
+				throw new UndefinedException(String.format(
+						"Undefined ARM instruction 0x%08X at PC=0x%08X", iword, pc), e);
+			}
+			throw e;
+		}
 		/* A changed PC means a branch/call/exception-return was taken. Record it
 		 * for the halt diagnosis; self-branches are filtered in traceBranch. */
 		if(pc != branchFromPc) traceBranch(branchFromPc - 4, pc, iword);
@@ -1718,14 +1731,21 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 				}
 			} else if(op1 == 24) {
 				if(op2 == 0) {
-					int Rd = (iword >> 12) & 15;
-					if(Rd == 15) {
-						/* USADA8 (A8-794) */
-						throw new UnimplementedInstructionException(iword, "USADA8");
-					} else {
-						/* USAD8 (A8-792) */
-						throw new UnimplementedInstructionException(iword, "USAD8");
+					/* USADA8 (A8-794), USAD8 (A8-792) */
+					int Rd = (iword >> 16) & 15;
+					int A = (iword >> 12) & 15;
+					int Rm = (iword >> 8) & 15;
+					int n = readRegister(Rn);
+					int m = readRegister(Rm);
+					int sum = 0;
+					for(int i = 0; i < 4; i++) {
+						int a = (n >>> (i * 8)) & 0xFF;
+						int b = (m >>> (i * 8)) & 0xFF;
+						sum += Math.abs(a - b);
 					}
+					if(A != 15) sum += readRegister(A);
+					writeRegister(Rd, sum);
+					return;
 				}
 			} else if(op1 < 24) {
 				if((op1 & 16) != 0) {
@@ -1736,21 +1756,26 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						/* high nibble is op1, low op2&~1 */
 						switch((op1 << 4) | (op2 & ~1)) {
 						case 0x00:
-							if(A != 15) {
-								/* SMLAD (A8-622) */
-								throw new UnimplementedInstructionException(iword, "SMLAD");
-							} else {
-								/* SMUAD (A8-642) */
-								throw new UnimplementedInstructionException(iword, "SMUAD");
-							}
-						case 0x02:
-							if(A != 15) {
-								/* SMLSD (A8-632) */
-								throw new UnimplementedInstructionException(iword, "SMLSD");
-							} else {
-								/* SMUSD (A8-650) */
-								throw new UnimplementedInstructionException(iword, "SMUSD");
-							}
+						case 0x02: {
+							/* SMLAD (A8-622), SMUAD (A8-642), SMLSD (A8-632), SMUSD (A8-650) */
+							boolean subtract = ((op2 & 2) != 0);
+							boolean exchange = ((op2 & 1) != 0);
+							int Rd = (iword >> 16) & 15;
+							int Rm = (iword >> 8) & 15;
+							int n = readRegister(Rn);
+							int m = readRegister(Rm);
+							int loN = (short)n, hiN = (short)(n >> 16);
+							int loM = (short)m, hiM = (short)(m >> 16);
+							if(exchange) { int t = loM; loM = hiM; hiM = t; }
+							long p1 = (long)loN * loM;
+							long p2 = (long)hiN * hiM;
+							long value = subtract ? (p1 - p2) : (p1 + p2);
+							if(A != 15) value += readRegister(A);
+							int result = (int)value;
+							if((long)result != value) cpsr |= 1 << CPSR_BIT_Q;
+							writeRegister(Rd, result);
+							return;
+						}
 						case 0x10:
 							if(op2 == 0) {
 								/* SDIV (A8-600) */
@@ -1763,10 +1788,10 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 									/* TODO: if IntegerZeroDivideTrappingEnabled() then GenerateIntegerZeroDivide(); */
 									d = 0;
 								}
-								else if(m == -1 || n == -2147483648)
-									d = -2147483648;
+								else if(n == Integer.MIN_VALUE && m == -1)
+									d = Integer.MIN_VALUE;
 								else
-									d = n  / m;
+									d = n / m;
 								writeRegister(Rd, d);
 								return;
 							}
@@ -1790,29 +1815,42 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 							}
 							else break;
 						case 0x40:
-							/* SMLALD (A8-628) */
-							throw new UnimplementedInstructionException(iword, "SMLALD");
-						case 0x42:
-							/* SMLSLD (A8-634) */
-							throw new UnimplementedInstructionException(iword, "SMLSLD");
+						case 0x42: {
+							/* SMLALD (A8-628), SMLSLD (A8-634) */
+							boolean subtract = ((op2 & 2) != 0);
+							boolean exchange = ((op2 & 1) != 0);
+							int RdHi = (iword >> 16) & 15;
+							int RdLo = (iword >> 12) & 15;
+							int Rm = (iword >> 8) & 15;
+							int n = readRegister(Rn);
+							int m = readRegister(Rm);
+							int loN = (short)n, hiN = (short)(n >> 16);
+							int loM = (short)m, hiM = (short)(m >> 16);
+							if(exchange) { int t = loM; loM = hiM; hiM = t; }
+							long product = (long)loN * loM + (long)hiN * hiM;
+							long acc = ((long)readRegister(RdHi) << 32)
+									| (readRegister(RdLo) & 0xFFFFFFFFL);
+							acc = subtract ? (acc - product) : (acc + product);
+							writeRegister(RdLo, (int)acc);
+							writeRegister(RdHi, (int)(acc >> 32));
+							return;
+						}
 						case 0x50:
-							if(A != 15) {
-								/* SMMLA (A8-636) */
-								throw new UnimplementedInstructionException(iword, "SMMLA");
-							} else {
-								/* SMMUL (A8-640) */
-								boolean round = ((iword >> 5) & 1) != 0;
-								int Rd = (iword >> 16) & 15;
-								int Rm = (iword >> 8) & 15;
-								long result = (long)readRegister(Rn) * readRegister(Rm);
-								// System.out.printf("\t%08X * %08X = %016X\n", readRegister(Rn), readRegister(Rm), result);
-								if(round) result += 0x80000000L;
-								writeRegister(Rd, (int)(result >> 32));
-								return;
-							}
-						case 0x56:
-							/* SMMLS (A8-638) */
-							throw new UnimplementedInstructionException(iword, "SMMLS");
+						case 0x56: {
+							/* SMMLA (A8-636), SMMUL (A8-640), SMMLS (A8-638) */
+							boolean subtract = (((iword >> 6) & 1) != 0);
+							boolean round = ((iword >> 5) & 1) != 0;
+							int Rd = (iword >> 16) & 15;
+							int Rm = (iword >> 8) & 15;
+							long product = (long)readRegister(Rn) * readRegister(Rm);
+							long acc = (A == 15) ? 0L : ((long)readRegister(A) << 32);
+							long result;
+							if(subtract) result = acc - product;
+							else result = acc + product;
+							if(round) result += 0x80000000L;
+							writeRegister(Rd, (int)(result >> 32));
+							return;
+						}
 						}
 					}
 				} else if((op1 & 8) != 0) {
@@ -1836,17 +1874,28 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
                                                 return;
                                             }
                                             else if(op2 == 3) {
-                                                if(Radd != 15) {
-                                                    /* SXTAB16 (A8-726) */
-                                                    throw new UnimplementedInstructionException(iword, "SXTAB16");
-                                                } else {
-                                                    /* SXTB16 (A8-732) */
-                                                    throw new UnimplementedInstructionException(iword, "SXTB16");
-                                                }
+                                                /* SXTAB16 (A8-726), SXTB16 (A8-732) */
+                                                int Rd = (iword >> 12) & 15;
+                                                int result = extendByte16(readRegister(Rn),
+                                                        (iword >> 7) & 24, false);
+                                                if(Radd != 15)
+                                                    result = addPackedHalfwords(result, readRegister(Radd));
+                                                writeRegister(Rd, result);
+                                                return;
                                             }
                                             else if(op2 == 5) {
                                                 /* SEL (A8-602) */
-                                                throw new UnimplementedInstructionException(iword, "SEL");
+                                                int Rd = (iword >> 12) & 15;
+                                                int first = readRegister(Radd);
+                                                int second = readRegister(Rn);
+                                                int result = 0;
+                                                for(int i = 0; i < 4; i++) {
+                                                    int source = (cpsr & (1 << (CPSR_SHIFT_GE + i))) != 0
+                                                            ? first : second;
+                                                    result |= source & (0xFF << (i * 8));
+                                                }
+                                                writeRegister(Rd, result);
+                                                return;
                                             }
                                             break;
                                     /* no valid instructions */
@@ -1857,9 +1906,32 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
                                             /* high nibble is low bits of op1, low nibble is op2, for ease of reading
                                             * wish I were compiling against Java 7 so I could use binary literals... */
                                             switch(op2 | ((op1 & 3) << 4)) {
-                                                case 0x21:
+                                                case 0x03: {
+                                                    /* UXTAB16 (A8-808), UXTB16 (A8-814) */
+                                                    int Rd = (iword >> 12) & 15;
+                                                    int result = extendByte16(readRegister(Rn),
+                                                            (iword >> 7) & 24, true);
+                                                    if(Radd != 15)
+                                                        result = addPackedHalfwords(result, readRegister(Radd));
+                                                    writeRegister(Rd, result);
+                                                    return;
+                                                }
+                                                case 0x21: {
                                                     /* SSAT16 (A8-654), USAT16 (A8-798) */
-                                                    throw new UnimplementedInstructionException(iword, "*SAT16");
+                                                    int satImm = (iword >> 16) & 15;
+                                                    int Rd = (iword >> 12) & 15;
+                                                    int value = readRegister(Rn);
+                                                    int lo = (short)value;
+                                                    int hi = (short)(value >> 16);
+                                                    int loResult = unsigned
+                                                            ? saturateUnsigned(lo, satImm)
+                                                            : saturateSigned(lo, satImm);
+                                                    int hiResult = unsigned
+                                                            ? saturateUnsigned(hi, satImm)
+                                                            : saturateSigned(hi, satImm);
+                                                    writeRegister(Rd, (loResult & 0xFFFF) | (hiResult << 16));
+                                                    return;
+                                                }
                                                 case 0x23: {
                                                     /* SXTAB (A8-724), UXTAB (A8-806) */
                                                     /* SXTB (A8-730), UXTB (A8-812) */
@@ -1914,9 +1986,25 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
                                                         return;
                                                     }
                                                 default:
-                                                    if((op1 & 6) == 2 && (op2 & 1) == 0) {
+                                                    if((op1 & 2) != 0 && (op2 & 1) == 0) {
                                                         /* SSAT (A8-652), USAT (A8-796) */
-                                                        throw new UnimplementedInstructionException(iword, "*SAT");
+                                                        int satImm = (iword >> 16) & 31;
+                                                        int Rd = (iword >> 12) & 15;
+                                                        int value = readRegister(Rn);
+                                                        boolean asr = ((iword >> 6) & 1) != 0;
+                                                        int shift = (iword >> 7) & 31;
+                                                        int shifted;
+                                                        if(asr) {
+                                                            if(shift == 0) shifted = value < 0 ? -1 : 0;
+                                                            else shifted = value >> shift;
+                                                        } else {
+                                                            shifted = shift == 0 ? value : value << shift;
+                                                        }
+                                                        int result = unsigned
+                                                                ? saturateUnsigned(shifted, satImm)
+                                                                : saturateSigned(shifted, satImm);
+                                                        writeRegister(Rd, result);
+                                                        return;
                                                     }
                                             }
                                             break;
@@ -1947,17 +2035,24 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						}
 						int loD = loN + loM;
 						int hiD = hiN + hiM;
+						if(unsigned) {
+							setGE(0, loD >= 0x10000);
+							setGE(1, hiD >= 0x10000);
+						} else {
+							setGE(0, loD >= 0);
+							setGE(1, hiD >= 0);
+						}
 						if(half) {
 							loD >>= 1;
 							hiD >>= 1;
 						}
 						if(saturate) {
 							if(unsigned) {
-								loD = clamp(loD, 0, 0xFFFF);
-								hiD = clamp(hiD, 0, 0xFFFF);
+								loD = saturateClamp(loD, 0, 0xFFFF);
+								hiD = saturateClamp(hiD, 0, 0xFFFF);
 							} else {
-								loD = clamp(loD, -0x8000, 0x7FFF);
-								hiD = clamp(hiD, -0x8000, 0x7FFF);
+								loD = saturateClamp(loD, -0x8000, 0x7FFF);
+								hiD = saturateClamp(hiD, -0x8000, 0x7FFF);
 							}
 						}
 						writeRegister(Rd, (loD&0xFFFF)|(hiD<<16));
@@ -1976,17 +2071,24 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						}
 						int loD = loN - hiM;
 						int hiD = hiN + loM;
+						if(unsigned) {
+							setGE(0, loD >= 0);
+							setGE(1, hiD >= 0x10000);
+						} else {
+							setGE(0, loD >= 0);
+							setGE(1, hiD >= 0);
+						}
 						if(half) {
 							loD >>= 1;
 							hiD >>= 1;
 						}
 						if(saturate) {
 							if(unsigned) {
-								loD = clamp(loD, 0, 0xFFFF);
-								hiD = clamp(hiD, 0, 0xFFFF);
+								loD = saturateClamp(loD, 0, 0xFFFF);
+								hiD = saturateClamp(hiD, 0, 0xFFFF);
 							} else {
-								loD = clamp(loD, -0x8000, 0x7FFF);
-								hiD = clamp(hiD, -0x8000, 0x7FFF);
+								loD = saturateClamp(loD, -0x8000, 0x7FFF);
+								hiD = saturateClamp(hiD, -0x8000, 0x7FFF);
 							}
 						}
 						writeRegister(Rd, (loD&0xFFFF)|(hiD<<16));
@@ -2005,17 +2107,24 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						}
 						int loD = loN + hiM;
 						int hiD = hiN - loM;
+						if(unsigned) {
+							setGE(0, loD >= 0x10000);
+							setGE(1, hiD >= 0);
+						} else {
+							setGE(0, loD >= 0);
+							setGE(1, hiD >= 0);
+						}
 						if(half) {
 							loD >>= 1;
 							hiD >>= 1;
 						}
 						if(saturate) {
 							if(unsigned) {
-								loD = clamp(loD, 0, 0xFFFF);
-								hiD = clamp(hiD, 0, 0xFFFF);
+								loD = saturateClamp(loD, 0, 0xFFFF);
+								hiD = saturateClamp(hiD, 0, 0xFFFF);
 							} else {
-								loD = clamp(loD, -0x8000, 0x7FFF);
-								hiD = clamp(hiD, -0x8000, 0x7FFF);
+								loD = saturateClamp(loD, -0x8000, 0x7FFF);
+								hiD = saturateClamp(hiD, -0x8000, 0x7FFF);
 							}
 						}
 						writeRegister(Rd, (loD&0xFFFF)|(hiD<<16));
@@ -2034,17 +2143,24 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						}
 						int loD = loN - loM;
 						int hiD = hiN - hiM;
+						if(unsigned) {
+							setGE(0, loD >= 0);
+							setGE(1, hiD >= 0);
+						} else {
+							setGE(0, loD >= 0);
+							setGE(1, hiD >= 0);
+						}
 						if(half) {
 							loD >>= 1;
 							hiD >>= 1;
 						}
 						if(saturate) {
 							if(unsigned) {
-								loD = clamp(loD, 0, 0xFFFF);
-								hiD = clamp(hiD, 0, 0xFFFF);
+								loD = saturateClamp(loD, 0, 0xFFFF);
+								hiD = saturateClamp(hiD, 0, 0xFFFF);
 							} else {
-								loD = clamp(loD, -0x8000, 0x7FFF);
-								hiD = clamp(hiD, -0x8000, 0x7FFF);
+								loD = saturateClamp(loD, -0x8000, 0x7FFF);
+								hiD = saturateClamp(hiD, -0x8000, 0x7FFF);
 							}
 						}
 						writeRegister(Rd, (loD&0xFFFF)|(hiD<<16));
@@ -2073,6 +2189,10 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						int d1 = n1+m1;
 						int d2 = n2+m2;
 						int d3 = n3+m3;
+						for(int i = 0; i < 4; i++) {
+							int d = (i == 0) ? d0 : (i == 1) ? d1 : (i == 2) ? d2 : d3;
+							setGE(i, unsigned ? d >= 0x100 : d >= 0);
+						}
 						if(half) {
 							d0 >>= 1;
 							d1 >>= 1;
@@ -2081,15 +2201,15 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						}
 						if(saturate) {
 							if(unsigned) {
-								d0 = clamp(d0, 0, 0xFF);
-								d1 = clamp(d1, 0, 0xFF);
-								d2 = clamp(d2, 0, 0xFF);
-								d3 = clamp(d3, 0, 0xFF);
+								d0 = saturateClamp(d0, 0, 0xFF);
+								d1 = saturateClamp(d1, 0, 0xFF);
+								d2 = saturateClamp(d2, 0, 0xFF);
+								d3 = saturateClamp(d3, 0, 0xFF);
 							} else {
-								d0 = clamp(d0, -0x80, 0x7F);
-								d1 = clamp(d1, -0x80, 0x7F);
-								d2 = clamp(d2, -0x80, 0x7F);
-								d3 = clamp(d3, -0x80, 0x7F);
+								d0 = saturateClamp(d0, -0x80, 0x7F);
+								d1 = saturateClamp(d1, -0x80, 0x7F);
+								d2 = saturateClamp(d2, -0x80, 0x7F);
+								d3 = saturateClamp(d3, -0x80, 0x7F);
 							}
 						}
 						writeRegister(Rd, (d0&0xFF)|((d1&0xFF)<<8)|((d2&0xFF)<<16)|(d3<<24));
@@ -2118,6 +2238,10 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						int d1 = n1-m1;
 						int d2 = n2-m2;
 						int d3 = n3-m3;
+						for(int i = 0; i < 4; i++) {
+							int d = (i == 0) ? d0 : (i == 1) ? d1 : (i == 2) ? d2 : d3;
+							setGE(i, d >= 0);
+						}
 						if(half) {
 							d0 >>= 1;
 							d1 >>= 1;
@@ -2126,15 +2250,15 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 						}
 						if(saturate) {
 							if(unsigned) {
-								d0 = clamp(d0, 0, 0xFF);
-								d1 = clamp(d1, 0, 0xFF);
-								d2 = clamp(d2, 0, 0xFF);
-								d3 = clamp(d3, 0, 0xFF);
+								d0 = saturateClamp(d0, 0, 0xFF);
+								d1 = saturateClamp(d1, 0, 0xFF);
+								d2 = saturateClamp(d2, 0, 0xFF);
+								d3 = saturateClamp(d3, 0, 0xFF);
 							} else {
-								d0 = clamp(d0, -0x80, 0x7F);
-								d1 = clamp(d1, -0x80, 0x7F);
-								d2 = clamp(d2, -0x80, 0x7F);
-								d3 = clamp(d3, -0x80, 0x7F);
+								d0 = saturateClamp(d0, -0x80, 0x7F);
+								d1 = saturateClamp(d1, -0x80, 0x7F);
+								d2 = saturateClamp(d2, -0x80, 0x7F);
+								d3 = saturateClamp(d3, -0x80, 0x7F);
 							}
 						}
 						writeRegister(Rd, (d0&0xFF)|((d1&0xFF)<<8)|((d2&0xFF)<<16)|(d3<<24));
@@ -2591,10 +2715,61 @@ public final class CPU extends nl.lxtreme.arm.CPU implements ARMConstants {
 	public Coprocessor getCoprocessor(int id){
 		return coprocessors[id];
 	}
-	private int clamp(int x, int min, int max) {
-		if(x < min) return min;
-		else if(x > max) return max;
-		else return x;
+	private int saturateClamp(int x, int min, int max) {
+		if(x < min) {
+			cpsr |= 1 << CPSR_BIT_Q;
+			return min;
+		} else if(x > max) {
+			cpsr |= 1 << CPSR_BIT_Q;
+			return max;
+		} else return x;
+	}
+	private int extendByte16(int value, int rotation, boolean unsigned) {
+		int rotated = Integer.rotateRight(value, rotation);
+		int lo, hi;
+		if(unsigned) {
+			lo = rotated & 0xFF;
+			hi = (rotated >>> 16) & 0xFF;
+		} else {
+			lo = (int)(byte)rotated & 0xFFFF;
+			hi = (int)(byte)(rotated >> 16) & 0xFFFF;
+		}
+		return (lo & 0xFFFF) | (hi << 16);
+	}
+	private int addPackedHalfwords(int a, int b) {
+		int lo = ((a & 0xFFFF) + (b & 0xFFFF)) & 0xFFFF;
+		int hi = (((a >>> 16) & 0xFFFF) + ((b >>> 16) & 0xFFFF)) & 0xFFFF;
+		return lo | (hi << 16);
+	}
+	private int saturateSigned(int value, int satImm) {
+		long min = -(1L << satImm);
+		long max = (1L << satImm) - 1;
+		if(value < min) {
+			cpsr |= 1 << CPSR_BIT_Q;
+			return (int)min;
+		}
+		if(value > max) {
+			cpsr |= 1 << CPSR_BIT_Q;
+			return (int)max;
+		}
+		return value;
+	}
+	private int saturateUnsigned(int value, int satImm) {
+		long max = (1L << satImm) - 1;
+		if(value < 0) {
+			cpsr |= 1 << CPSR_BIT_Q;
+			return 0;
+		}
+		if(value > max) {
+			cpsr |= 1 << CPSR_BIT_Q;
+			return (int)max;
+		}
+		return value;
+	}
+	private void setGE(int bit, boolean value) {
+		int mask = 1 << (CPSR_SHIFT_GE + bit);
+		if(value) cpsr |= mask;
+		else cpsr &= ~mask;
 	}
 }
 /* Note to self: Exception return forms of the data-processing instructions are noted on B4-1613 */

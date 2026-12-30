@@ -30,6 +30,17 @@ public final class Pi2 {
 	 * @return a CPU with the image loaded at address 0 (not yet reset)
 	 */
 	public static CPU loadImage(byte[] image) {
+		if (Pi2DiskImage.isDiskImage(image)) {
+			try {
+				return loadKernel(Pi2DiskImage.readKernel7Image(image));
+			} catch (IOException ex) {
+				throw new IllegalArgumentException(ex.getMessage(), ex);
+			}
+		}
+		return loadKernel(image);
+	}
+
+	private static CPU loadKernel(byte[] image) {
 		CPU cpu = new CPU();
 		SparseRamRegion mem = cpu.getMemorySpace();
 
@@ -60,6 +71,66 @@ public final class Pi2 {
 	}
 
 	/**
+	 * Loads a raw Raspberry Pi SD card disk image (MBR/GPT or unpartitioned
+	 * FAT), extracts {@code kernel7.img} from the FAT boot partition and maps
+	 * it into RAM at {@link Pi2MemoryMap#RAM_BASE}. The disk image is also
+	 * attached as the board's SD card through {@link EmmcController}.
+	 *
+	 * @param diskImagePath path to the raw disk image file
+	 * @return a CPU with kernel7.img loaded and the SD controller registered
+	 *         (not yet reset)
+	 * @throws IOException if the image cannot be read or contains no kernel7.img
+	 */
+	public static CPU loadDiskImage(String diskImagePath) throws IOException {
+		byte[] kernel = Pi2DiskImage.readKernel7Image(diskImagePath);
+		CPU cpu = loadKernel(kernel);
+		attachSd(cpu, diskImagePath);
+		return cpu;
+	}
+
+	/**
+	 * Loads {@code kernel7.img} from in-memory raw disk image bytes into RAM at
+	 * {@link Pi2MemoryMap#RAM_BASE}.
+	 */
+	public static CPU loadDiskImage(byte[] diskImage) throws IOException {
+		return loadKernel(Pi2DiskImage.readKernel7Image(diskImage));
+	}
+
+    /**
+     * Loads {@code kernel7.img} from a disk image into an existing CPU,
+     * leaving its CPU state (PC, registers) to the caller. Used by the GUI.
+     *
+     * @param cpu
+     * @param diskImagePath
+     * @return number of kernel bytes copied into RAM
+     * @throws java.io.IOException
+     */
+    public static int loadDiskImageInto(CPU cpu, String diskImagePath) throws IOException {
+        byte[] kernel = Pi2DiskImage.readKernel7Image(diskImagePath);
+        cpu.getMemorySpace().load(kernel);
+        attachSd(cpu, diskImagePath);
+        return kernel.length;
+    }
+
+	/** Loads {@code kernel7.img} from raw disk image bytes into an existing CPU. */
+	public static int loadDiskImageInto(CPU cpu, byte[] diskImage) throws IOException {
+		byte[] kernel = Pi2DiskImage.readKernel7Image(diskImage);
+		cpu.getMemorySpace().load(kernel);
+		return kernel.length;
+	}
+
+	/**
+	 * Loads either a flat kernel image or a disk image (extracting
+	 * {@code kernel7.img} when the bytes are a disk image).
+	 */
+	public static CPU loadImageOrDisk(byte[] data) throws IOException {
+		if (Pi2DiskImage.isDiskImage(data)) {
+			return loadDiskImage(data);
+		}
+		return loadKernel(data);
+	}
+
+	/**
 	 * Loads {@code image} and wires an {@link EmmcController} backed by
 	 * {@code sdPath} over the EMMC register range at
 	 * {@link Pi2MemoryMap#EMMC_BASE}. The system timer is also wired at
@@ -70,10 +141,14 @@ public final class Pi2 {
 	 */
 	public static CPU loadImageWithSd(byte[] image, String sdPath) throws IOException {
 		CPU cpu = loadImage(image);
+		attachSd(cpu, sdPath);
+		return cpu;
+	}
+
+	private static void attachSd(CPU cpu, String sdPath) throws IOException {
 		SdCard card = new SdCard(sdPath);
 		EmmcController ctl = new EmmcController(card, cpu);
 		cpu.getVirtualMemorySpace().registerPeripheral(Pi2MemoryMap.EMMC_BASE, 0x1000, ctl);
-		return cpu;
 	}
 
 	public static void wireTimer(CPU cpu) {
@@ -92,13 +167,25 @@ public final class Pi2 {
 	}
 
 	public static void main(String[] args) throws Exception {
-		/*if (args.length < 1) {
-			System.err.println("Usage: Pi2 <kernel.img> [sd.img]");
+		if (args.length < 1) {
+			System.err.println("Usage: Pi2 <kernel7.img|disk.img> [sd.img]");
 			System.exit(1);
 		}
-		byte[] image = readImage(args[0]);
-		CPU cpu = args.length >= 2 ? loadImageWithSd(image, args[1]) : loadImage(image);*/
-                CPU cpu = loadImage(readImage("/Users/xuyi/Downloads/OVMF-X64-r15214/rpi-kernel/native-emuation/5.4.51/kernel7.img"));
+		CPU cpu;
+		try (Pi2DiskImage disk = new Pi2DiskImage(args[0])) {
+			if (disk.isDiskImage()) {
+				byte[] kernel = disk.readKernel7Image();
+				if (args.length >= 2) {
+					cpu = loadImageWithSd(kernel, args[1]);
+				} else {
+					cpu = loadKernel(kernel);
+					attachSd(cpu, args[0]);
+				}
+			} else {
+				byte[] image = readImage(args[0]);
+				cpu = args.length >= 2 ? loadImageWithSd(image, args[1]) : loadKernel(image);
+			}
+		}
 		cpu.reset();
 		cpu.go(0);
 	}

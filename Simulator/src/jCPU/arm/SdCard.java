@@ -6,10 +6,20 @@ import java.io.RandomAccessFile;
 public class SdCard implements AutoCloseable {
     public static final int SECTOR_SIZE = 512;
     private final RandomAccessFile file;
+    private final boolean writable;
     private final int sectorCount;
 
     public SdCard(String imagePath) throws IOException {
-        file = new RandomAccessFile(imagePath, "rw");
+        RandomAccessFile f;
+        boolean rw = true;
+        try {
+            f = new RandomAccessFile(imagePath, "rw");
+        } catch (IOException e) {
+            f = new RandomAccessFile(imagePath, "r");
+            rw = false;
+        }
+        file = f;
+        writable = rw;
         sectorCount = (int) (file.length() / SECTOR_SIZE);
     }
 
@@ -40,6 +50,9 @@ public class SdCard implements AutoCloseable {
         }
         if (data == null || data.length != SECTOR_SIZE) {
             throw new IllegalArgumentException("data must be 512 bytes");
+        }
+        if (!writable) {
+            throw new IllegalStateException("SD image is read-only");
         }
         try {
             file.seek((long) sector * SECTOR_SIZE);
