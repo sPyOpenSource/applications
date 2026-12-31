@@ -19,7 +19,7 @@ public class PPMParser
     
     /** Reads a complete line from the input stream. */
     private String readLine(MemoryInputStream memStream) {
-	StringBuffer s = new StringBuffer();
+	StringBuilder s = new StringBuilder();
 	char c;
 	do {
 	    c = (char) memStream.read();
@@ -60,6 +60,7 @@ public class PPMParser
      * if fitting, reads the picture's dimensions and sets the seek pointer
      * to the start position of the file's picture data.
      */
+    @Override
     public void readImageFile(String name) {
 	// get stream for file
 	mem = getFileStream(name);
@@ -88,6 +89,7 @@ public class PPMParser
     /**
      * Implemented from JXImageParser. Gets the width of the picture.
      */
+    @Override
     public int getImageWidth() {
 	return width;
     }
@@ -95,6 +97,7 @@ public class PPMParser
     /**
      * Implemented from JXImageParser. Gets the height of the picture.
      */
+    @Override
     public int getImageHeight() {
 	return height;
     }
@@ -104,6 +107,7 @@ public class PPMParser
      * Note that this implementation would not work if the loading
      * algorithm in JXImageLoader would be altered too much!
      */
+    @Override
     public int getRedAt(int x, int y) {
 	return mem.read();
     }
@@ -112,6 +116,7 @@ public class PPMParser
      * Note that this implementation would not work if the loading
      * algorithm in JXImageLoader would be altered too much!
      */
+    @Override
     public int getGreenAt(int x, int y) {
 	return mem.read();
     }
@@ -120,6 +125,7 @@ public class PPMParser
      * Note that this implementation would not work if the loading
      * algorithm in JXImageLoader would be altered too much!
      */
+    @Override
     public int getBlueAt(int x, int y) {
 	return mem.read();
     }

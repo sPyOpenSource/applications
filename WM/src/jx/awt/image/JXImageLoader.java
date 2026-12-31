@@ -40,6 +40,8 @@ public class JXImageLoader {
      * then the associated parser class is called to prepare the file for
      * import. In the last step, the file content is transformed into an
      * image.
+     * @param name
+     * @return 
      */
     public JXImage loadImage(String name) {
 	JXImage image;

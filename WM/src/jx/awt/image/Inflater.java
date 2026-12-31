@@ -182,16 +182,19 @@ final class Inflater {
             }
             int value = 0;
             int repeat;
-            if (symbol == 16) {
-                if (i == 0) {
-                    throw damaged();
-                }
-                value = lengths[i - 1];
-                repeat = 3 + bits(2);
-            } else if (symbol == 17) {
-                repeat = 3 + bits(3);
-            } else {
-                repeat = 11 + bits(7);
+            switch (symbol) {
+                case 16:
+                    if (i == 0) {
+                        throw damaged();
+                    }   value = lengths[i - 1];
+                    repeat = 3 + bits(2);
+                    break;
+                case 17:
+                    repeat = 3 + bits(3);
+                    break;
+                default:
+                    repeat = 11 + bits(7);
+                    break;
             }
             if (i + repeat > literals + distances) {
                 throw damaged();

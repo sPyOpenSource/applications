@@ -21,6 +21,8 @@ public class JXImageCreator
      * Gets the image from the producer. This method starts the 
      * production process of the producer and lets it do the work.
      * After its work is finished, the new image is returned.
+     * @param producer
+     * @return 
      */
     public JXImage createImage(ImageProducer producer) {
 	complete = false;
@@ -39,6 +41,7 @@ public class JXImageCreator
     /**
      * Called by the producer when the picture's dimensions are known.
      */
+    @Override
     public void setDimensions(int width, int height) {
 	//System.out.println("got image size " + width + "x" + height);
 	image = JXImage.createImage(width, height);
@@ -47,7 +50,16 @@ public class JXImageCreator
     /**
      * Loads the pixels into the image. This method is not used, but it
      * would be useful to load grayscaled pictures.
+     * @param x
+     * @param y
+     * @param h
+     * @param w
+     * @param model
+     * @param pixels
+     * @param offset
+     * @param scansize
      */
+    @Override
     public void setPixels(int x, int y, int w, int h, 
 			  ColorModel model, byte[] pixels, int offset, int scansize) {
 	int index;
@@ -68,7 +80,13 @@ public class JXImageCreator
      * Called by the producer to load the pixels into the image. This
      * method fills the image with a similar algorithm like the one
      * used in JXImageLoader. 
+     * @param x
+     * @param y
+     * @param model
+     * @param h
+     * @param w
      */
+    @Override
     public void setPixels(int x, int y, int w, int h, 
 			  ColorModel model, int[] pixels, int offset, int scansize) {
 	int index;

@@ -33,11 +33,13 @@ public class SvgParser implements JXImageParser {
     public SvgParser() {
     }
 
+    @Override
     public void readImageFile(String name) {
         // Not used by the browser image pipeline; bytes are supplied via decode().
     }
 
-    /** Decodes a complete SVG document from bytes; pixel() accessors expose ARGB values. */
+    /** Decodes a complete SVG document from bytes; pixel() accessors expose ARGB values.
+     * @param data */
     public void decode(byte[] data) {
         file = data;
         width = height = viewBoxX = viewBoxY = viewBoxW = viewBoxH = 0;
@@ -116,24 +118,29 @@ public class SvgParser implements JXImageParser {
         }
     }
 
+    @Override
     public int getImageWidth() {
         return width;
     }
 
+    @Override
     public int getImageHeight() {
         return height;
     }
 
+    @Override
     public int getRedAt(int x, int y) {
         int p = getPixel(x, y);
         return (p >>> 16) & 0xff;
     }
 
+    @Override
     public int getGreenAt(int x, int y) {
         int p = getPixel(x, y);
         return (p >>> 8) & 0xff;
     }
 
+    @Override
     public int getBlueAt(int x, int y) {
         int p = getPixel(x, y);
         return p & 0xff;
@@ -390,7 +397,7 @@ public class SvgParser implements JXImageParser {
             if (py < 0 || py >= height) {
                 continue;
             }
-            ArrayList<Integer> xs = new ArrayList<Integer>();
+            ArrayList<Integer> xs = new ArrayList<>();
             int n = pts.length;
             for (int i = 0; i < n; i += 2) {
                 int x1 = pts[i];
@@ -482,7 +489,7 @@ public class SvgParser implements JXImageParser {
             if (py < 0 || py >= height) {
                 continue;
             }
-            ArrayList<Integer> xs = new ArrayList<Integer>();
+            ArrayList<Integer> xs = new ArrayList<>();
             float cx = 0, cy = 0;
             boolean haveStart = false;
             float sx = 0, sy = 0;
@@ -707,24 +714,34 @@ public class SvgParser implements JXImageParser {
         if (v.startsWith("#")) {
             String hex = v.substring(1);
             int rgb;
-            if (hex.length() == 3) {
-                int r = Integer.parseInt(hex.substring(0, 1) + hex.substring(0, 1), 16);
-                int g = Integer.parseInt(hex.substring(1, 2) + hex.substring(1, 2), 16);
-                int b = Integer.parseInt(hex.substring(2, 3) + hex.substring(2, 3), 16);
-                rgb = 0xff000000 | (r << 16) | (g << 8) | b;
-            } else if (hex.length() == 6) {
-                int r = Integer.parseInt(hex.substring(0, 2), 16);
-                int g = Integer.parseInt(hex.substring(2, 4), 16);
-                int b = Integer.parseInt(hex.substring(4, 6), 16);
-                rgb = 0xff000000 | (r << 16) | (g << 8) | b;
-            } else if (hex.length() == 8) {
-                int a = Integer.parseInt(hex.substring(0, 2), 16);
-                int r = Integer.parseInt(hex.substring(2, 4), 16);
-                int g = Integer.parseInt(hex.substring(4, 6), 16);
-                int b = Integer.parseInt(hex.substring(6, 8), 16);
-                rgb = (a << 24) | (r << 16) | (g << 8) | b;
-            } else {
-                throw new IllegalArgumentException("bad color: " + v);
+            switch (hex.length()) {
+                case 3:
+                    {
+                        int r = Integer.parseInt(hex.substring(0, 1) + hex.substring(0, 1), 16);
+                        int g = Integer.parseInt(hex.substring(1, 2) + hex.substring(1, 2), 16);
+                        int b = Integer.parseInt(hex.substring(2, 3) + hex.substring(2, 3), 16);
+                        rgb = 0xff000000 | (r << 16) | (g << 8) | b;
+                        break;
+                    }
+                case 6:
+                    {
+                        int r = Integer.parseInt(hex.substring(0, 2), 16);
+                        int g = Integer.parseInt(hex.substring(2, 4), 16);
+                        int b = Integer.parseInt(hex.substring(4, 6), 16);
+                        rgb = 0xff000000 | (r << 16) | (g << 8) | b;
+                        break;
+                    }
+                case 8:
+                    {
+                        int a = Integer.parseInt(hex.substring(0, 2), 16);
+                        int r = Integer.parseInt(hex.substring(2, 4), 16);
+                        int g = Integer.parseInt(hex.substring(4, 6), 16);
+                        int b = Integer.parseInt(hex.substring(6, 8), 16);
+                        rgb = (a << 24) | (r << 16) | (g << 8) | b;
+                        break;
+                    }
+                default:
+                    throw new IllegalArgumentException("bad color: " + v);
             }
             return rgb;
         }
@@ -822,7 +839,7 @@ public class SvgParser implements JXImageParser {
     }
 
     private static String[] splitCommaOrSpace(String v) {
-        ArrayList<String> parts = new ArrayList<String>();
+        ArrayList<String> parts = new ArrayList<>();
         StringBuilder b = new StringBuilder();
         int n = v.length();
         for (int i = 0; i < n; i++) {
@@ -847,7 +864,7 @@ public class SvgParser implements JXImageParser {
     }
 
     private static int[] parsePoints(String points) {
-        ArrayList<Integer> vals = new ArrayList<Integer>();
+        ArrayList<Integer> vals = new ArrayList<>();
         StringBuilder b = new StringBuilder();
         int n = points.length();
         for (int i = 0; i < n; i++) {
@@ -878,7 +895,7 @@ public class SvgParser implements JXImageParser {
     }
 
     private static float[] parsePath(String d) {
-        ArrayList<Float> vals = new ArrayList<Float>();
+        ArrayList<Float> vals = new ArrayList<>();
         StringBuilder b = new StringBuilder();
         int n = d.length();
         for (int i = 0; i < n; i++) {
@@ -887,7 +904,7 @@ public class SvgParser implements JXImageParser {
                     || c == 'V' || c == 'v' || c == 'Z' || c == 'z') {
                 if (b.length() > 0) {
                     try {
-                        vals.add(Float.parseFloat(b.toString()));
+                        vals.add(Float.valueOf(b.toString()));
                     } catch (NumberFormatException ignored) {
                     }
                     b.setLength(0);
@@ -898,7 +915,7 @@ public class SvgParser implements JXImageParser {
             } else {
                 if (b.length() > 0) {
                     try {
-                        vals.add(Float.parseFloat(b.toString()));
+                        vals.add(Float.valueOf(b.toString()));
                     } catch (NumberFormatException ignored) {
                     }
                     b.setLength(0);
@@ -907,7 +924,7 @@ public class SvgParser implements JXImageParser {
         }
         if (b.length() > 0) {
             try {
-                vals.add(Float.parseFloat(b.toString()));
+                vals.add(Float.valueOf(b.toString()));
             } catch (NumberFormatException ignored) {
             }
         }

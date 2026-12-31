@@ -40,6 +40,7 @@ public class PNGParser implements JXImageParser {
     private int transparencySize;
     private int[] pixels;
 
+    @Override
     public void readImageFile(String name) {
         final BootFS bootFS = (BootFS) InitialNaming.getInitialNaming().lookup("BootFS");
         if (bootFS == null) {
@@ -54,7 +55,8 @@ public class PNGParser implements JXImageParser {
         decode(data);
     }
 
-    /** Decodes a complete PNG from bytes; pixel() accessors expose ARGB values. */
+    /** Decodes a complete PNG from bytes; pixel() accessors expose ARGB values.
+     * @param data */
     public void decode(byte[] data) {
         file = data;
         width = height = depth = type = channels = 0;
@@ -67,6 +69,7 @@ public class PNGParser implements JXImageParser {
         final byte[] packed = new byte[data.length];
         int packedSize = 0;
         int position = 8;
+        OUTER:
         while (position <= data.length - 12) {
             final int size = int32(position);
             final int chunk = int32(position + 4);
@@ -74,19 +77,26 @@ public class PNGParser implements JXImageParser {
             if (size < 0 || size > data.length - start - 4) {
                 throw new Error("damaged PNG file");
             }
-            if (chunk == IHDR) {
-                readHeader(start, size);
-            } else if (chunk == PLTE) {
-                palette = start;
-                paletteSize = size / 3;
-            } else if (chunk == TRNS) {
-                transparency = start;
-                transparencySize = size;
-            } else if (chunk == IDAT) {
-                System.arraycopy(data, start, packed, packedSize, size);
-                packedSize += size;
-            } else if (chunk == IEND) {
-                break;
+            switch (chunk) {
+                case IHDR:
+                    readHeader(start, size);
+                    break;
+                case PLTE:
+                    palette = start;
+                    paletteSize = size / 3;
+                    break;
+                case TRNS:
+                    transparency = start;
+                    transparencySize = size;
+                    break;
+                case IDAT:
+                    System.arraycopy(data, start, packed, packedSize, size);
+                    packedSize += size;
+                    break;
+                case IEND:
+                    break OUTER;
+                default:
+                    break;
             }
             position = start + size + 4;
         }
@@ -185,15 +195,20 @@ public class PNGParser implements JXImageParser {
                 final int left = i < distance ? 0 : raw[line + i - distance] & 0xFF;
                 final int up = y == 0 ? 0 : raw[line + i - lineSize - 1] & 0xFF;
                 int add;
-                if (filter == 1) {
-                    add = left;
-                } else if (filter == 2) {
-                    add = up;
-                } else if (filter == 3) {
-                    add = (left + up) >> 1;
-                } else {
-                    add = paeth(left, up,
-                        i < distance || y == 0 ? 0 : raw[line + i - lineSize - 1 - distance] & 0xFF);
+                switch (filter) {
+                    case 1:
+                        add = left;
+                        break;
+                    case 2:
+                        add = up;
+                        break;
+                    case 3:
+                        add = (left + up) >> 1;
+                        break;
+                    default:
+                        add = paeth(left, up,
+                                i < distance || y == 0 ? 0 : raw[line + i - lineSize - 1 - distance] & 0xFF);
+                        break;
                 }
                 raw[line + i] = (byte) ((raw[line + i] & 0xFF) + add);
             }
@@ -272,32 +287,43 @@ public class PNGParser implements JXImageParser {
         return int16(offset) << 16 | int16(offset + 2);
     }
 
-    /** @return alpha, red, green and blue */
+    /**
+     * @param x *  
+     * @return alpha, red, green and blue
+     * @param y */
     public int getPixel(int x, int y) {
         return pixels[y * width + x];
     }
 
+    @Override
     public int getImageWidth() {
         return width;
     }
 
+    @Override
     public int getImageHeight() {
         return height;
     }
 
+    @Override
     public int getRedAt(int x, int y) {
         return getPixel(x, y) >> 16 & 0xFF;
     }
 
+    @Override
     public int getGreenAt(int x, int y) {
         return getPixel(x, y) >> 8 & 0xFF;
     }
 
+    @Override
     public int getBlueAt(int x, int y) {
         return getPixel(x, y) & 0xFF;
     }
 
-    /** The screen knows no half transparent pixels */
+    /** The screen knows no half transparent pixels
+     * @param x
+     * @param y
+     * @return  */
     public boolean isTransparentAt(int x, int y) {
         return getPixel(x, y) >>> 24 < OPAQUE;
     }

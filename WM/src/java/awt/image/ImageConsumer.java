@@ -163,6 +163,14 @@ public interface ImageConsumer
      * This function delivers a rectangle of pixels where any
      * pixel(m,n) is stored in the array as a <code>byte</code> at
      * index (n * scansize + m + offset).  
+     * @param x
+     * @param y
+     * @param h
+     * @param w
+     * @param model
+     * @param pixels
+     * @param offset
+     * @param scansize
      */
     public abstract void setPixels(int x, int y, int w, int h, 
 				   ColorModel model, byte[] pixels, int offset, int scansize);
@@ -171,6 +179,14 @@ public interface ImageConsumer
      * This function delivers a rectangle of pixels where any
      * pixel(m,n) is stored in the array as an <code>int</code> at
      * index (n * scansize + m + offset).  
+     * @param x
+     * @param y
+     * @param model
+     * @param h
+     * @param w
+     * @param offset
+     * @param pixels
+     * @param scansize
      */
     public abstract void setPixels(int x, int y, int w, int h, 
 				   ColorModel model, int[] pixels, int offset, int scansize);
@@ -180,6 +196,7 @@ public interface ImageConsumer
      * single frame or the entire image is complete.  The method is
      * also used to indicate an error in loading or producing the
      * image.  
+     * @param status
      */
     public abstract void imageComplete(int status);
 }
