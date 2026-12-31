@@ -54,7 +54,7 @@ public class BrowserImageTest {
         DecodedImage image = ImageDecoder.decode(svg);
         checkEquals(2, image.width, "SVG width");
         checkEquals(2, image.height, "SVG height");
-        checkEquals(0xffffff00, image.pixels[0], "SVG yellow pixel");
+        checkEquals(0xffff0000, image.pixels[0], "SVG red pixel");
 
         // SVG with XML declaration
         byte[] svgXml = bytes(

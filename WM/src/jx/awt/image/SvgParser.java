@@ -597,12 +597,17 @@ public class SvgParser implements JXImageParser {
 
     private static String tagName(String tag) {
         int i = 0;
+        // Skip the leading '<' of the tag
+        if (i < tag.length() && tag.charAt(i) == '<') {
+            i++;
+        }
+        int start = i;
         while (i < tag.length() && tag.charAt(i) != ' ' && tag.charAt(i) != '\t'
                 && tag.charAt(i) != '\n' && tag.charAt(i) != '\r' && tag.charAt(i) != '/'
                 && tag.charAt(i) != '>') {
             i++;
         }
-        return i > 0 ? tag.substring(0, i).toLowerCase() : null;
+        return i > start ? tag.substring(start, i).toLowerCase() : null;
     }
 
     private static String attrValue(String tag, String name) {
