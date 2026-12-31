@@ -1,8 +1,9 @@
 package jx.browser;
 
 import jx.awt.image.PNGParser;
+import jx.awt.image.SvgParser;
 
-/** Detect and decode browser-supported images: PNG and binary PPM (P6, maxval 255). */
+/** Detect and decode browser-supported images: PNG, binary PPM (P6, maxval 255), and SVG. */
 final class ImageDecoder {
     static final int MAX_PIXELS = 16 * 1024 * 1024;
 
@@ -18,6 +19,9 @@ final class ImageDecoder {
         }
         if (data[0] == 'P' && data[1] == '6') {
             return decodePpm(data);
+        }
+        if (isSvg(data)) {
+            return decodeSvg(data);
         }
         throw new Exception("unsupported image format");
     }
@@ -86,6 +90,43 @@ final class ImageDecoder {
             pixels[p] = 0xff000000 | (r << 16) | (g << 8) | b;
         }
         return new DecodedImage(w, h, pixels);
+    }
+
+    private static boolean isSvg(byte[] data) {
+        if (data.length < 4) {
+            return false;
+        }
+        // SVG documents start with an XML declaration or the <svg element.
+        if (data[0] == '<' && data[1] == '?') {
+            return data.length > 5 && data[2] == 'x' && data[3] == 'm' && data[4] == 'l';
+        }
+        if (data[0] == '<' && data[1] == 's') {
+            return data.length > 3 && (data[2] == 'v' || data[2] == 'V')
+                && (data[3] == 'g' || data[3] == 'G');
+        }
+        return false;
+    }
+
+    private static DecodedImage decodeSvg(byte[] data) throws Exception {
+        try {
+            SvgParser parser = new SvgParser();
+            parser.decode(data);
+            int w = parser.getImageWidth();
+            int h = parser.getImageHeight();
+            if (w <= 0 || h <= 0 || (long) w * h > MAX_PIXELS) {
+                throw new Exception("SVG dimensions not supported");
+            }
+            int[] pixels = new int[w * h];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    pixels[y * w + x] = parser.getPixel(x, y);
+                }
+            }
+            return new DecodedImage(w, h, pixels);
+        } catch (Throwable t) {
+            throw new Exception("damaged SVG: "
+                + (t.getMessage() != null ? t.getMessage() : t.getClass().getName()));
+        }
     }
 
     private static int readNumber(byte[] data, int[] pos) throws Exception {

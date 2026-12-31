@@ -6,6 +6,7 @@ public class BrowserImageTest {
     public static void main(String[] args) throws Exception {
         testPngDecode();
         testPpmDecode();
+        testSvgDecode();
         testRejectsUnsupportedAndTruncated();
         testImageResourceStore();
         testImageStoreClaimsAndQueuesNewResources();
@@ -39,6 +40,34 @@ public class BrowserImageTest {
         checkEquals(1, image.height, "PPM height");
         checkEquals(0xffff0000, image.pixels[0], "PPM red");
         checkEquals(0xff00ff00, image.pixels[1], "PPM green");
+    }
+
+    private static void testSvgDecode() throws Exception {
+        // Simple red square SVG
+        byte[] svg = bytes(
+            60, 115, 118, 103, 32, 119, 105, 100, 116, 104, 61, 34, 50, 34, 32, 104,
+            101, 105, 103, 104, 116, 61, 34, 50, 34, 62, 60, 114, 101, 99, 116, 32,
+            120, 61, 34, 48, 34, 32, 121, 61, 34, 48, 34, 32, 119, 105, 100, 116,
+            104, 61, 34, 50, 34, 32, 104, 101, 105, 103, 104, 116, 61, 34, 50, 34,
+            32, 102, 105, 108, 108, 61, 34, 35, 102, 102, 48, 48, 48, 48, 34, 62,
+            60, 47, 115, 118, 103, 62);
+        DecodedImage image = ImageDecoder.decode(svg);
+        checkEquals(2, image.width, "SVG width");
+        checkEquals(2, image.height, "SVG height");
+        checkEquals(0xffffff00, image.pixels[0], "SVG yellow pixel");
+
+        // SVG with XML declaration
+        byte[] svgXml = bytes(
+            60, 63, 120, 109, 108, 32, 118, 101, 114, 115, 105, 111, 110, 61, 34,
+            49, 46, 48, 34, 63, 62, 60, 115, 118, 103, 32, 119, 105, 100, 116, 104,
+            61, 34, 49, 34, 32, 104, 101, 105, 103, 104, 116, 61, 34, 49, 34, 62,
+            60, 99, 105, 114, 99, 108, 101, 32, 99, 120, 61, 34, 48, 46, 50, 34,
+            32, 99, 121, 61, 34, 48, 46, 50, 34, 32, 114, 61, 34, 48, 46, 50, 34,
+            32, 102, 105, 108, 108, 61, 34, 35, 102, 102, 48, 48, 48, 48, 34, 62,
+            60, 47, 115, 118, 103, 62);
+        DecodedImage image2 = ImageDecoder.decode(svgXml);
+        checkEquals(1, image2.width, "SVG with XML decl width");
+        checkEquals(1, image2.height, "SVG with XML decl height");
     }
 
     private static void testRejectsUnsupportedAndTruncated() {
