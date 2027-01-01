@@ -13,6 +13,8 @@ public class BrowserUnicodeTest {
         testCodePointToString();
         testVisibleKeepsLatin1();
         testVisibleReplacesBeyondLatin1();
+        testBreakAfterCjk();
+        testCollapseIdeographicSpace();
         System.out.println("PASS");
     }
 
@@ -89,6 +91,27 @@ public class BrowserUnicodeTest {
         check("a?b".equals(BrowserWindow.visible("a\u0416b")), "visible replaces beyond Latin-1");
         check("??".equals(BrowserWindow.visible("\u0416\u0416")),
             "visible replaces multiple beyond Latin-1");
+    }
+
+    private static void testBreakAfterCjk() throws Exception {
+        check(HtmlDocument.isBreakAfter('\u4e00'), "break after CJK unified ideograph");
+        check(HtmlDocument.isBreakAfter('\u9fff'), "break after CJK unified ideograph end");
+        check(HtmlDocument.isBreakAfter('\u3400'), "break after CJK extension A");
+        check(HtmlDocument.isBreakAfter('\u4dbf'), "break after CJK extension A end");
+        check(HtmlDocument.isBreakAfter('\uac00'), "break after Hangul syllable");
+        check(HtmlDocument.isBreakAfter('\u3042'), "break after Hiragana");
+        check(HtmlDocument.isBreakAfter('\u30a2'), "break after Katakana");
+        check(!HtmlDocument.isBreakAfter('a'), "no break after Latin");
+        check(!HtmlDocument.isBreakAfter(' '), "no break after space");
+        check(!HtmlDocument.isBreakAfter('\u00e9'), "no break after Latin-1 e-acute");
+    }
+
+    private static void testCollapseIdeographicSpace() throws Exception {
+        // U+3000 IDEOGRAPHIC SPACE is treated as whitespace and collapsed
+        check("abc".equals(HtmlDocument.collapse("\u3000abc\u3000")),
+            "collapse ideographic space: " + escape(HtmlDocument.collapse("\u3000abc\u3000")));
+        check("a b".equals(HtmlDocument.collapse("a\u3000\u3000b")),
+            "collapse multiple ideographic spaces");
     }
 
     private static byte[] bytes(int... values) {

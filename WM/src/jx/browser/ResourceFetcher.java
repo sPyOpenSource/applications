@@ -12,13 +12,13 @@ import jx.net.NetInit;
 import jx.net.tls.Bytes;
 import jx.net.tls.Entropy;
 import jx.net.tls.TlsClient;
+
 import jx.zero.CPUManager;
 import jx.zero.Clock;
 import jx.zero.LookupHelper;
 import jx.zero.Memory;
 import jx.zero.MemoryManager;
 import jx.zero.Naming;
-import jx.zero.Debug;
 
 /**
  * Raw byte fetching shared by page/CSS loading and image loading.

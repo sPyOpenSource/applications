@@ -853,7 +853,35 @@ final class HtmlDocument {
     }
 
     private static boolean isSpace(char c) {
-        return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f';
+        return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == 0x3000;
+    }
+
+    /** True for characters after which a line break is allowed: CJK ideographs,
+     * Hangul syllables, and kana. These scripts write without spaces, so a break
+     * after any such character lets multilanguage text wrap instead of being
+     * hard-cut mid-run. */
+    static boolean isBreakAfter(char c) {
+        // CJK Unified Ideographs
+        if (c >= 0x4e00 && c <= 0x9fff) {
+            return true;
+        }
+        // CJK Unified Ideographs Extension A
+        if (c >= 0x3400 && c <= 0x4dbf) {
+            return true;
+        }
+        // Hangul syllables
+        if (c >= 0xac00 && c <= 0xd7a3) {
+            return true;
+        }
+        // Hiragana
+        if (c >= 0x3040 && c <= 0x309f) {
+            return true;
+        }
+        // Katakana
+        if (c >= 0x30a0 && c <= 0x30ff) {
+            return true;
+        }
+        return false;
     }
 
     private void word(String text) {
@@ -965,9 +993,20 @@ final class HtmlDocument {
                             col++;
                         }
                     }
-                    // A word longer than the line is cut
+                    // A word longer than the line is cut. Prefer breaking after a
+                    // CJK/Hangul/kana character so multilanguage text wraps at
+                    // character boundaries instead of being hard-cut mid-run.
                     while (col + text.length() > cols && text.length() > cols - itemIndent) {
-                        final int fit = Math.max(1, cols - col);
+                        int fit = Math.max(1, cols - col);
+                        if (fit < text.length()) {
+                            int best = fit;
+                            while (best > 1 && !isBreakAfter(text.charAt(best - 1))) {
+                                best--;
+                            }
+                            if (best > 1) {
+                                fit = best;
+                            }
+                        }
                         addRun(runs, col, text.substring(0, fit), item, false, offset);
                         text = text.substring(fit);
                         offset += fit;

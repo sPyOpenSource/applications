@@ -492,7 +492,7 @@ final class BrowserWindow extends WWindow {
                 }
             }
         }
-        if (hmxAutoLoadQueue.size() > 0) {
+        if (!hmxAutoLoadQueue.isEmpty()) {
             processNextHtmxAutoLoad();
         }
     }
