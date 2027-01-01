@@ -838,7 +838,11 @@ final class BrowserWindow extends WWindow {
         if (glyph == null || glyph.m_anRaster == null) {
             // No glyph available (e.g. a non-Latin character): draw a visible
             // fallback box instead of skipping, so multilanguage text is visible.
-            fill(x, y + 1, CHAR_W - 2, CHAR_H - 2, r, g, b);
+            // Clamp to window bounds to avoid ArrayIndexOutOfBoundsException
+            // near the view edge.
+            if (x >= 0 && y + 1 >= 0 && x < width() && y + 1 < height()) {
+                fill(x, y + 1, CHAR_W - 2, CHAR_H - 2, r, g, b);
+            }
             return;
         }
         setFgColor(r, g, b);

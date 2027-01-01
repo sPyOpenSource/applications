@@ -542,13 +542,23 @@ public class WView
                     // No glyph available (e.g. a non-Latin character outside the
                     // font's Latin-1 range): draw a visible fallback box so the
                     // character is not silently dropped, then advance by a
-                    // default glyph width.
-                    fillRect(new PixelRect(cPos.m_nX + 1, cPos.m_nY + 1,
-                            cPos.m_nX + 8, cPos.m_nY + 13));
+                    // default glyph width. Clamp to bitmap bounds to avoid
+                    // ArrayIndexOutOfBoundsException near the view edge.
+                    int x0 = cPos.m_nX + 1;
+                    int y0 = cPos.m_nY + 1;
+                    int x1 = cPos.m_nX + 8;
+                    int y1 = cPos.m_nY + 13;
+                    if (m_cBitmap != null
+                            && x0 >= 0 && y0 >= 0
+                            && x0 < m_cBitmap.getWidth() && y0 < m_cBitmap.getHeight()
+                            && x1 > 0 && y1 > 0)
+                    {
+                        fillRect(new PixelRect(x0, y0, x1, y1));
+                    }
                     cPos.m_nX += 9;
                     m_cPenPos.m_nX += 9;
                     continue;
-                        }      
+                }
       
 			for (int j = 0; j < cReg.countRects(); j++)
   			{
