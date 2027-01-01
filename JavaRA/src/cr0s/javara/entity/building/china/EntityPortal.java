@@ -9,8 +9,8 @@ import cr0s.javara.entity.building.BibType;
 import cr0s.javara.entity.building.EntityBuilding;
 import cr0s.javara.render.EntityBlockingMap.SubCell;
 import cr0s.javara.gameplay.Team.Alignment;
-import cr0s.javara.render.World;
 import cr0s.javara.util.Pos;
+
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;

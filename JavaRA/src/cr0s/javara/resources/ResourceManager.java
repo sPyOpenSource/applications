@@ -100,17 +100,13 @@ public class ResourceManager {
 	    return cached;
 	}
 	try {
-	    //List<Path> mixFiles = listDirectoryMixes(Paths.get(RESOURCE_FOLDER));
+            FileChannel inChannel = assets.getFileChannel(path);
 
-	    //for (Path f : mixFiles) {
-		FileChannel inChannel = assets.getFileChannel(path);
+            MixFile mix = new MixFile(path, inChannel);
 
-		MixFile mix = new MixFile(path, inChannel);
-
-		mixes.put(mix.getFileName(), mix);
-		mixesByPath.put(path, mix);
-                return mix;
-	    //}
+            mixes.put(mix.getFileName(), mix);
+            mixesByPath.put(path, mix);
+            return mix;
 	} catch (IOException e) {
 	    e.printStackTrace();
 	}
