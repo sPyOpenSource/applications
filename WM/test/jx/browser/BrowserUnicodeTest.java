@@ -1,0 +1,121 @@
+package jx.browser;
+
+public class BrowserUnicodeTest {
+    public static void main(String[] args) throws Exception {
+        testDecodeAscii();
+        testDecodeLatin1Utf8();
+        testDecodeCyrillicUtf8();
+        testDecodeEuroUtf8();
+        testDecodeSupplementaryUtf8();
+        testDecodeNonUtf8FallsBackToBytes();
+        testDecodeEntities();
+        testDecodeEntitiesNumericUnicode();
+        testCodePointToString();
+        testVisibleKeepsLatin1();
+        testVisibleReplacesBeyondLatin1();
+        System.out.println("PASS");
+    }
+
+    private static void testDecodeAscii() throws Exception {
+        String s = ResourceFetcher.decode(bytes('h', 'e', 'l', 'l', 'o'), 0, 5);
+        check("hello".equals(s), "decode ascii: " + s);
+    }
+
+    private static void testDecodeLatin1Utf8() throws Exception {
+        // U+00E9 LATIN SMALL LETTER E WITH ACUTE, UTF-8: 0xC3 0xA9
+        String s = ResourceFetcher.decode(bytes(195, 169), 0, 2);
+        check("\u00e9".equals(s), "decode e-acute: " + escape(s));
+    }
+
+    private static void testDecodeCyrillicUtf8() throws Exception {
+        // U+0416 CYRILLIC CAPITAL LETTER ZHE, UTF-8: 0xD0 0x96
+        String s = ResourceFetcher.decode(bytes(208, 150), 0, 2);
+        check("\u0416".equals(s), "decode ZHE: " + escape(s));
+    }
+
+    private static void testDecodeEuroUtf8() throws Exception {
+        // U+20AC EURO SIGN, UTF-8: 0xE2 0x82 0xAC
+        String s = ResourceFetcher.decode(bytes(226, 130, 172), 0, 3);
+        check("\u20ac".equals(s), "decode euro: " + escape(s));
+    }
+
+    private static void testDecodeSupplementaryUtf8() throws Exception {
+        // U+1F600 GRINNING FACE, UTF-8: 0xF0 0x9F 0x98 0x80 -> surrogate pair d83d de00
+        String s = ResourceFetcher.decode(bytes(240, 159, 152, 128), 0, 4);
+        check(s.length() == 2, "decode supplementary length: " + s.length());
+        check(s.charAt(0) == 0xd83d && s.charAt(1) == 0xde00,
+            "decode supplementary surrogates: " + escape(s));
+    }
+
+    private static void testDecodeNonUtf8FallsBackToBytes() throws Exception {
+        // 0xC3 followed by '(' is not valid UTF-8 continuation; decodes as Latin-1 bytes
+        String s = ResourceFetcher.decode(bytes(195, 40), 0, 2);
+        check(s.length() == 2 && s.charAt(0) == 0xc3 && s.charAt(1) == '(',
+            "decode non-utf8 fallback: " + escape(s));
+    }
+
+    private static void testDecodeEntities() throws Exception {
+        check("&".equals(HtmlDocument.decodeEntities("&amp;")), "entity amp");
+        check("<".equals(HtmlDocument.decodeEntities("&lt;")), "entity lt");
+        check("A".equals(HtmlDocument.decodeEntities("&#65;")), "entity decimal A");
+        check("plain".equals(HtmlDocument.decodeEntities("plain")), "no entities unchanged");
+        check("a < b".equals(HtmlDocument.decodeEntities("a &lt; b")), "entity in text");
+    }
+
+    private static void testDecodeEntitiesNumericUnicode() throws Exception {
+        check("\u0416".equals(HtmlDocument.decodeEntities("&#x416;")), "entity hex ZHE: "
+            + escape(HtmlDocument.decodeEntities("&#x416;")));
+        check("\u20ac".equals(HtmlDocument.decodeEntities("&#x20ac;")), "entity hex euro: "
+            + escape(HtmlDocument.decodeEntities("&#x20ac;")));
+        check("\u00e9".equals(HtmlDocument.decodeEntities("&#233;")), "entity decimal e-acute: "
+            + escape(HtmlDocument.decodeEntities("&#233;")));
+    }
+
+    private static void testCodePointToString() throws Exception {
+        check("A".equals(HtmlDocument.codePointToString(0x41)), "codePoint BMP");
+        check("\u0416".equals(HtmlDocument.codePointToString(0x416)), "codePoint BMP unicode");
+        String sup = HtmlDocument.codePointToString(0x1f600);
+        check(sup.length() == 2 && sup.charAt(0) == 0xd83d && sup.charAt(1) == 0xde00,
+            "codePoint supplementary: " + escape(sup));
+    }
+
+    private static void testVisibleKeepsLatin1() throws Exception {
+        check("a\u00e9b".equals(BrowserWindow.visible("a\u00e9b")), "visible keeps Latin-1");
+        check("abc".equals(BrowserWindow.visible("abc")), "visible ascii unchanged");
+    }
+
+    private static void testVisibleReplacesBeyondLatin1() throws Exception {
+        // U+0416 is beyond Latin-1 (0xff) and has no glyph -> '?'
+        check("a?b".equals(BrowserWindow.visible("a\u0416b")), "visible replaces beyond Latin-1");
+        check("??".equals(BrowserWindow.visible("\u0416\u0416")),
+            "visible replaces multiple beyond Latin-1");
+    }
+
+    private static byte[] bytes(int... values) {
+        byte[] out = new byte[values.length];
+        for (int i = 0; i < values.length; i++) {
+            out[i] = (byte) values[i];
+        }
+        return out;
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) {
+            throw new AssertionError(message);
+        }
+    }
+
+    private static String escape(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            int v = c;
+            b.append("\\u");
+            b.append(Character.forDigit((v >> 12) & 0xf, 16));
+            b.append(Character.forDigit((v >> 8) & 0xf, 16));
+            b.append(Character.forDigit((v >> 4) & 0xf, 16));
+            b.append(Character.forDigit(v & 0xf, 16));
+        }
+        return b.toString();
+    }
+}

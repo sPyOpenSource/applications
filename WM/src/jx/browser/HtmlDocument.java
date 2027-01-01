@@ -1310,7 +1310,7 @@ final class HtmlDocument {
                     return "?";
                 }
             }
-            return toLatin1(v);
+            return codePointToString(v);
         }
         // No switch on strings: the native compiler gets that wrong
         for (int i = 0; i < ENTITY_NAMES.length; i++) {
@@ -1357,6 +1357,18 @@ final class HtmlDocument {
             return "?";
         }
         return String.valueOf((char) c);
+    }
+
+    /** Converts a Unicode code point to a UTF-16 String (one char for BMP, a surrogate pair beyond). */
+    static String codePointToString(int v) {
+        if (v < 0x10000) {
+            return String.valueOf((char) v);
+        }
+        v -= 0x10000;
+        return new String(new char[] {
+            (char) (0xd800 | (v >> 10)),
+            (char) (0xdc00 | (v & 0x3ff))
+        });
     }
 
     // ---------------------------------------------------------------- CSS

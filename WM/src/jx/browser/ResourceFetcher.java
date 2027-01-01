@@ -504,7 +504,7 @@ final class ResourceFetcher {
         return b;
     }
 
-    /** UTF-8 if valid, else Latin-1; characters the font lacks become '?'. */
+    /** UTF-8 if valid, else Latin-1; Unicode code points are preserved as characters. */
     static String decode(byte[] d, int off, int len) {
         final StringBuffer b = new StringBuffer(len);
         final int end = off + len;
@@ -536,7 +536,13 @@ final class ResourceFetcher {
             for (int k = 1; k <= n && i + k < end; k++) {
                 v = (v << 6) | (d[i + k] & 0x3f);
             }
-            b.append(HtmlDocument.toLatin1(v));
+            if (v < 0x10000) {
+                b.append((char) v);
+            } else {
+                v -= 0x10000;
+                b.append((char) (0xd800 | (v >> 10)));
+                b.append((char) (0xdc00 | (v & 0x3ff)));
+            }
             i += n + 1;
         }
         return b.toString();

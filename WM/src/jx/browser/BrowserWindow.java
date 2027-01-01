@@ -818,7 +818,7 @@ final class BrowserWindow extends WWindow {
     }
 
     /** No-break spaces and control characters as blanks */
-    private static String visible(String s) {
+    static String visible(String s) {
         StringBuffer b = null;
         for (int i = 0; i < s.length(); i++) {
             final char c = s.charAt(i);
@@ -827,6 +827,12 @@ final class BrowserWindow extends WWindow {
                     b = new StringBuffer(s);
                 }
                 b.setCharAt(i, ' ');
+            } else if (c > '\u00ff') {
+                // The bitmap font only covers Latin-1 (0..0xff); show '?' for anything beyond.
+                if (b == null) {
+                    b = new StringBuffer(s);
+                }
+                b.setCharAt(i, '?');
             }
         }
         return b == null ? s : b.toString();
