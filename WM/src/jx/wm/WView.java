@@ -539,8 +539,15 @@ public class WView
 
   			if (cGlyph == null) 
    	 		{
-                            Debug.out.println ("Error: WView::drawString() failed to load glyph");
-                            continue;
+                    // No glyph available (e.g. a non-Latin character outside the
+                    // font's Latin-1 range): draw a visible fallback box so the
+                    // character is not silently dropped, then advance by a
+                    // default glyph width.
+                    fillRect(new PixelRect(cPos.m_nX + 1, cPos.m_nY + 1,
+                            cPos.m_nX + 8, cPos.m_nY + 13));
+                    cPos.m_nX += 9;
+                    m_cPenPos.m_nX += 9;
+                    continue;
                         }      
       
 			for (int j = 0; j < cReg.countRects(); j++)

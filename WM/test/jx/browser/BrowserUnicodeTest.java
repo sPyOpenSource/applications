@@ -12,7 +12,7 @@ public class BrowserUnicodeTest {
         testDecodeEntitiesNumericUnicode();
         testCodePointToString();
         testVisibleKeepsLatin1();
-        testVisibleReplacesBeyondLatin1();
+        testVisiblePreservesBeyondLatin1();
         testBreakAfterCjk();
         testCollapseIdeographicSpace();
         System.out.println("PASS");
@@ -86,11 +86,16 @@ public class BrowserUnicodeTest {
         check("abc".equals(BrowserWindow.visible("abc")), "visible ascii unchanged");
     }
 
-    private static void testVisibleReplacesBeyondLatin1() throws Exception {
-        // U+0416 is beyond Latin-1 (0xff) and has no glyph -> '?'
-        check("a?b".equals(BrowserWindow.visible("a\u0416b")), "visible replaces beyond Latin-1");
-        check("??".equals(BrowserWindow.visible("\u0416\u0416")),
-            "visible replaces multiple beyond Latin-1");
+    private static void testVisiblePreservesBeyondLatin1() throws Exception {
+        // Non-Latin characters are preserved (no longer replaced with '?')
+        // so the renderer can draw a visible fallback box for them.
+        check("a\u0416b".equals(BrowserWindow.visible("a\u0416b")), "visible preserves Cyrillic");
+        check("\u4e00\u4e01".equals(BrowserWindow.visible("\u4e00\u4e01")),
+            "visible preserves CJK");
+        check("a\u0416b".equals(BrowserWindow.visible("a\u0416b")),
+            "visible preserves multiple beyond Latin-1");
+        // Control characters still become spaces
+        check("a b".equals(BrowserWindow.visible("a\nb")), "visible converts newline to space");
     }
 
     private static void testBreakAfterCjk() throws Exception {

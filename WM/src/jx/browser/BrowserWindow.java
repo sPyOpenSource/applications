@@ -827,12 +827,6 @@ final class BrowserWindow extends WWindow {
                     b = new StringBuffer(s);
                 }
                 b.setCharAt(i, ' ');
-            } else if (c > '\u00ff') {
-                // The bitmap font only covers Latin-1 (0..0xff); show '?' for anything beyond.
-                if (b == null) {
-                    b = new StringBuffer(s);
-                }
-                b.setCharAt(i, '?');
             }
         }
         return b == null ? s : b.toString();
@@ -842,6 +836,9 @@ final class BrowserWindow extends WWindow {
     private void overprint(int x, int y, char c, int r, int g, int b) {
         final jx.wm.Glyph glyph = FONT.getGlyph(c);
         if (glyph == null || glyph.m_anRaster == null) {
+            // No glyph available (e.g. a non-Latin character): draw a visible
+            // fallback box instead of skipping, so multilanguage text is visible.
+            fill(x, y + 1, CHAR_W - 2, CHAR_H - 2, r, g, b);
             return;
         }
         setFgColor(r, g, b);
