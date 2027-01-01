@@ -1,5 +1,7 @@
 package jx.browser;
 
+import jx.wm.WFont;
+
 public class BrowserUnicodeTest {
     public static void main(String[] args) throws Exception {
         testDecodeAscii();
@@ -15,6 +17,7 @@ public class BrowserUnicodeTest {
         testVisiblePreservesBeyondLatin1();
         testBreakAfterCjk();
         testCollapseIdeographicSpace();
+        testCjkFontMapping();
         System.out.println("PASS");
     }
 
@@ -96,6 +99,24 @@ public class BrowserUnicodeTest {
             "visible preserves multiple beyond Latin-1");
         // Control characters still become spaces
         check("a b".equals(BrowserWindow.visible("a\nb")), "visible converts newline to space");
+    }
+
+    private static void testCjkFontMapping() throws Exception {
+        // CJK code points have extended glyph mappings in WFont
+        check(WFont.hasExtendedGlyph(0x4E00), "CJK one U+4E00 mapped");
+        check(WFont.hasExtendedGlyph(0x4E8C), "CJK two U+4E8C mapped");
+        check(WFont.hasExtendedGlyph(0x4E09), "CJK three U+4E09 mapped");
+        check(WFont.hasExtendedGlyph(0x5341), "CJK ten U+5341 mapped");
+        check(WFont.hasExtendedGlyph(0x53E3), "CJK mouth U+53E3 mapped");
+        check(WFont.hasExtendedGlyph(0x65E5), "CJK sun U+65E5 mapped");
+        check(WFont.hasExtendedGlyph(0x4EBA), "CJK person U+4EBA mapped");
+        check(WFont.hasExtendedGlyph(0x4E2D), "CJK middle U+4E2D mapped");
+        check(WFont.hasExtendedGlyph(0x5C71), "CJK mountain U+5C71 mapped");
+        check(WFont.hasExtendedGlyph(0x91D1), "CJK gold U+91D1 mapped");
+        // Latin-1 and unmapped code points are not extended glyphs
+        check(!WFont.hasExtendedGlyph(0x0041), "Latin A not extended");
+        check(!WFont.hasExtendedGlyph(0x00E9), "Latin e-acute not extended");
+        check(!WFont.hasExtendedGlyph(0x4E01), "Unmapped CJK not extended");
     }
 
     private static void testBreakAfterCjk() throws Exception {
